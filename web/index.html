@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Career Lab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="dot"></span> CAREER&nbsp;LAB</div>
+
+  <nav class="tabs">
+    <button class="tab on" data-view="profile">Профиль</button>
+    <button class="tab" data-view="tests">Тесты</button>
+    <button class="tab" data-view="portrait">Портрет</button>
+    <button class="tab" data-view="people">Люди</button>
+  </nav>
+
+  <div class="who">
+    <select id="who" title="Активный профиль"></select>
+    <span id="saved" class="saved"></span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- ======================================================= sidebar -->
+  <aside class="sidebar">
+    <h2>Данные рождения</h2>
+    <form id="form" autocomplete="off">
+      <label>Имя
+        <input name="name" type="text" value="Валерий" required>
+      </label>
+      <label>Дата рождения
+        <input name="date" type="date" value="1991-04-11" required>
+      </label>
+      <label>Время рождения
+        <input name="time" type="time" value="14:00" required>
+      </label>
+      <label>Место рождения
+        <select name="place" id="city"></select>
+      </label>
+      <div class="row">
+        <label>Широта
+          <input name="lat" type="number" step="0.0001" value="55.7558">
+        </label>
+        <label>Долгота
+          <input name="lon" type="number" step="0.0001" value="37.6173">
+        </label>
+      </div>
+      <label>Часовой пояс (UTC+)
+        <input name="utc" type="number" step="1" min="-12" max="14" value="3">
+      </label>
+
+      <button type="submit" class="primary">Сохранить профиль</button>
+      <button type="button" id="newPerson" class="ghost">Новый человек</button>
+    </form>
+
+    <div class="hint">
+      <b>Время важно.</b> Сдвиг на час может сменить асцендент —
+      приложение показывает, насколько вывод устойчив.
+    </div>
+  </aside>
+
+  <!-- ======================================================= content -->
+  <section class="content">
+
+    <!-- ---------------------------------------------------- profile -->
+    <div id="view-profile" class="view">
+      <div class="empty">Загрузка…</div>
+    </div>
+
+    <!-- ------------------------------------------------------ tests -->
+    <div id="view-tests" class="view hidden">
+      <div class="card">
+        <h3>Тесты <span class="tag" id="testsStatus"></span></h3>
+        <p class="note" style="margin:0 0 14px">
+          Три инструмента: <b>Big Five</b> — 50 утверждений о характере,
+          <b>RIASEC</b> — 60 занятий, <b>обучаемость</b> — 12 задач на время.
+          Всего около 20 минут. Можно проходить по одному и возвращаться:
+          ответы сохраняются в профиль после каждого теста.
+        </p>
+        <div class="testCards" id="testCards"></div>
+      </div>
+      <div id="testRunner"></div>
+    </div>
+
+    <!-- --------------------------------------------------- portrait -->
+    <div id="view-portrait" class="view hidden">
+      <div class="card">
+        <h3>Портрет <span class="tag" id="portraitMode"></span></h3>
+        <div class="seg" id="portraitToggle">
+          <button data-mode="0" class="on">Без тестов</button>
+          <button data-mode="1">С тестами</button>
+        </div>
+        <p class="note" style="margin:12px 0 0">
+          «Без тестов» — только дата рождения, имя и B-ac.
+          «С тестами» — добавляются измеренные показатели.
+          Сравнение двух версий показывает, что именно уточнили тесты.
+        </p>
+      </div>
+      <div id="portraitBody"></div>
+    </div>
+
+    <!-- ----------------------------------------------------- people -->
+    <div id="view-people" class="view hidden">
+      <div class="card">
+        <h3>Профили <span class="tag" id="peopleCount"></span></h3>
+        <p class="note" style="margin:0 0 14px">
+          Каждый человек — отдельный файл в <code>career_lab/data/profiles/</code>.
+          Файл самодостаточен: его можно скопировать на другую машину
+          и загрузить кнопкой «Импорт».
+        </p>
+        <div class="peopleActions">
+          <label class="fileBtn">
+            Импорт из файла
+            <input type="file" id="importFile" accept="application/json" hidden>
+          </label>
+          <button type="button" class="ghost" id="exportAll">Экспорт всех</button>
+        </div>
+        <div id="peopleList"></div>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<div id="tip" class="tip" role="tooltip"></div>
+<script src="app.js"></script>
+<script src="tests.js"></script>
+</body>
+</html>

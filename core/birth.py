@@ -1,0 +1,270 @@
+"""Birth layer: matrix of destiny, sky positions, Chinese calendar.
+
+Every value is computed from the birth date, time and place.
+Nothing is read from external files, so any date works, not just one.
+"""
+from __future__ import annotations
+
+import math
+from datetime import date
+
+ZODIAC = ["Овен", "Телец", "Близнецы", "Рак", "Лев", "Дева",
+          "Весы", "Скорпион", "Стрелец", "Козерог", "Водолей", "Рыбы"]
+
+ANIMALS = ["Крыса", "Бык", "Тигр", "Кролик", "Дракон", "Змея",
+           "Лошадь", "Коза", "Обезьяна", "Петух", "Собака", "Свинья"]
+
+STEMS = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"]
+STEMS_RU = ["ян-Дерево", "инь-Дерево", "ян-Огонь", "инь-Огонь",
+            "ян-Земля", "инь-Земля", "ян-Металл", "инь-Металл",
+            "ян-Вода", "инь-Вода"]
+BRANCHES = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"]
+
+# Arcana 1..22 as used by the matrix of destiny.
+ARCANA = {
+    1: ("Маг", "воля, слово, начало"),
+    2: ("Жрица", "интуиция, тайна, знание"),
+    3: ("Императрица", "рост, забота, плодородие"),
+    4: ("Император", "структура, порядок, управление"),
+    5: ("Иерофант", "учение, традиция, смысл"),
+    6: ("Влюблённые", "выбор, отношения, сердце"),
+    7: ("Колесница", "движение, воля, победа"),
+    8: ("Справедливость", "баланс, закон, ответственность"),
+    9: ("Отшельник", "глубина, анализ, знание"),
+    10: ("Колесо Фортуны", "поток, циклы, удача"),
+    11: ("Сила", "энергия, лидерство, страсть"),
+    12: ("Повешенный", "пауза, смена угла, жертва"),
+    13: ("Смерть", "трансформация, перестройка"),
+    14: ("Умеренность", "гармония, дозировка, терпение"),
+    15: ("Дьявол", "власть, деньги, искушение"),
+    16: ("Башня", "разрушение старого, структура"),
+    17: ("Звезда", "надежда, вдохновение, образ"),
+    18: ("Луна", "интуиция, образы, визуал"),
+    19: ("Солнце", "публичность, лидерство, тепло"),
+    20: ("Суд", "род, призвание, пробуждение"),
+    21: ("Мир", "завершение, масштаб, целостность"),
+    22: ("Шут", "свобода, старт, непредсказуемость"),
+}
+
+
+def arcana(n: int) -> dict:
+    name, meaning = ARCANA.get(n, ("—", ""))
+    return {"value": n, "name": name, "meaning": meaning}
+
+
+# ------------------------------------------------------------------- matrix
+
+def digit_sum(n: int) -> int:
+    return sum(int(c) for c in str(abs(n)))
+
+
+def reduce_22(n: int) -> int:
+    """Fold a number into 1..22 by subtracting 22 (major arcana)."""
+    n = abs(n)
+    while n > 22:
+        n -= 22
+    return n or 22
+
+
+def matrix_of_destiny(d: date) -> dict:
+    """Matrix numbers. Formulas verified against the source "матрица.docx"."""
+    day, month = d.day, d.month
+    year = digit_sum(d.year)                                  # 1991 -> 20
+    karma = reduce_22(day + month + year)                     # 35 -> 13
+    center = reduce_22(day + month + year + karma)            # 48 -> 4
+    comfort = digit_sum(day + month + year + karma + center)  # 52 -> 7
+    career = reduce_22(day + year)                            # 31 -> 9
+    money = reduce_22(reduce_22(month + year) + center)       # 2 + 4 -> 6
+    father_male = reduce_22(day + month)                      # 15
+    father_female = money
+    mother_male = reduce_22(father_female + center)           # 10
+    mother_female = reduce_22(father_male + center)           # 19
+    return {
+        "day": day,
+        "month": month,
+        "year": year,
+        "karma": karma,
+        "center": center,
+        "comfort": comfort,
+        "career": career,
+        "money": money,
+        "talents": [day, reduce_22(day + comfort)],           # 11, 18
+        "ancestral": {
+            "father_male": father_male,
+            "mother_male": mother_male,
+            "father_female": father_female,
+            "mother_female": mother_female,
+        },
+    }
+
+
+# ---------------------------------------------------------- sky (astronomy)
+
+def julian_day(d: date, hour_ut: float) -> float:
+    y, m = d.year, d.month
+    if m <= 2:
+        y -= 1
+        m += 12
+    a = y // 100
+    b = 2 - a + a // 4
+    return (math.floor(365.25 * (y + 4716)) + math.floor(30.6001 * (m + 1))
+            + d.day + b - 1524.5 + hour_ut / 24.0)
+
+
+def gmst_deg(jd: float) -> float:
+    return (280.46061837 + 360.98564736629 * (jd - 2451545.0)) % 360.0
+
+
+def sun_longitude(jd: float) -> float:
+    d = jd - 2451545.0
+    mean = 280.460 + 0.9856474 * d
+    g = math.radians(357.528 + 0.9856003 * d)
+    return (mean + 1.915 * math.sin(g) + 0.020 * math.sin(2 * g)) % 360.0
+
+
+def moon_longitude(jd: float) -> float:
+    d = jd - 2451545.0
+    mean = 218.316 + 13.176396 * d
+    m = math.radians(134.963 + 13.064993 * d)      # Moon anomaly
+    ms = math.radians(357.529 + 0.98560028 * d)    # Sun anomaly
+    d_el = math.radians(297.850 + 12.190749 * d)   # elongation
+    f = math.radians(93.272 + 13.229350 * d)       # argument of latitude
+    return (mean + 6.289 * math.sin(m) + 1.274 * math.sin(2 * d_el - m)
+            + 0.658 * math.sin(2 * d_el) + 0.214 * math.sin(2 * m)
+            - 0.186 * math.sin(ms) - 0.114 * math.sin(2 * f)) % 360.0
+
+
+def angles(jd: float, lat: float, lon: float) -> dict:
+    ramc = math.radians((gmst_deg(jd) + lon) % 360.0)
+    eps = math.radians(23.4393)
+    phi = math.radians(lat)
+    asc = math.degrees(math.atan2(
+        math.cos(ramc),
+        -(math.sin(ramc) * math.cos(eps) + math.tan(phi) * math.sin(eps))))
+    mc = math.degrees(math.atan2(math.sin(ramc), math.cos(ramc) * math.cos(eps)))
+    return {"asc": asc % 360.0, "mc": mc % 360.0}
+
+
+def sign_of(lon: float) -> tuple[str, float]:
+    idx = int(lon // 30) % 12
+    return ZODIAC[idx], lon - idx * 30
+
+
+def celestial(d: date, hh: int, mm: int, utc_offset: float,
+              lat: float, lon: float) -> dict:
+    jd = julian_day(d, hh + mm / 60 - utc_offset)
+    ang = angles(jd, lat, lon)
+    out = {}
+    for key, lon_deg in (("sun", sun_longitude(jd)),
+                         ("moon", moon_longitude(jd)),
+                         ("asc", ang["asc"]),
+                         ("mc", ang["mc"])):
+        sign, deg = sign_of(lon_deg)
+        out[key] = {"sign": sign, "degree": round(deg, 1)}
+    return out
+
+
+def ascendant_sensitivity(d: date, hh: int, mm: int, utc_offset: float,
+                          lat: float, lon: float) -> dict:
+    """How much the ascendant depends on the time zone.
+
+    This is the honest part of the reading: near a sign border the
+    ascendant can flip within one hour of offset error.
+    """
+    out = {}
+    for delta in (-1, 0, 1):
+        off = utc_offset + delta
+        sign, deg = sign_of(
+            angles(julian_day(d, hh + mm / 60 - off), lat, lon)["asc"])
+        out[f"UTC+{off:g}"] = {"sign": sign, "degree": round(deg, 1)}
+    return out
+
+
+# ------------------------------------------------------------ Chinese year
+
+def new_moon_jde(k: float) -> float:
+    """Meeus, Astronomical Algorithms, ch. 49. Accuracy is a few minutes."""
+    t = k / 1236.85
+    jde = (2451550.09766 + 29.530588861 * k + 0.00015437 * t ** 2
+           - 0.000000150 * t ** 3 + 0.00000000073 * t ** 4)
+    e = 1 - 0.002516 * t - 0.0000074 * t ** 2
+    m = math.radians((2.5534 + 29.10535670 * k - 0.0000014 * t ** 2
+                      - 0.00000011 * t ** 3) % 360)
+    mp = math.radians((201.5643 + 385.81693528 * k + 0.0107582 * t ** 2
+                       + 0.00001238 * t ** 3 - 0.000000058 * t ** 4) % 360)
+    f = math.radians((160.7108 + 390.67050284 * k - 0.0016118 * t ** 2
+                      - 0.00000227 * t ** 3 + 0.000000011 * t ** 4) % 360)
+    om = math.radians((124.7746 - 1.56375588 * k + 0.0020672 * t ** 2
+                       + 0.00000215 * t ** 3) % 360)
+    corr = (-0.40720 * math.sin(mp)
+            + 0.17241 * e * math.sin(m)
+            + 0.01608 * math.sin(2 * mp)
+            + 0.01039 * math.sin(2 * f)
+            + 0.00739 * e * math.sin(mp - m)
+            - 0.00514 * e * math.sin(mp + m)
+            + 0.00208 * e * e * math.sin(2 * m)
+            - 0.00111 * math.sin(mp - 2 * f)
+            - 0.00057 * math.sin(mp + 2 * f)
+            + 0.00056 * e * math.sin(2 * mp + m)
+            - 0.00042 * math.sin(3 * mp)
+            + 0.00042 * e * math.sin(m + 2 * f)
+            + 0.00038 * e * math.sin(m - 2 * f)
+            - 0.00024 * e * math.sin(2 * mp - m)
+            - 0.00017 * math.sin(om)
+            - 0.00007 * math.sin(mp + 2 * m)
+            + 0.00004 * math.sin(2 * mp - 2 * f)
+            + 0.00004 * math.sin(3 * m)
+            + 0.00003 * math.sin(mp + m - 2 * f)
+            + 0.00003 * math.sin(2 * mp + 2 * f)
+            - 0.00003 * math.sin(mp + m + 2 * f)
+            + 0.00003 * math.sin(mp - m + 2 * f)
+            - 0.00002 * math.sin(mp - m - 2 * f)
+            - 0.00002 * math.sin(3 * mp + m)
+            + 0.00002 * math.sin(4 * mp))
+    return jde + corr
+
+
+def jd_to_date(jd: float) -> date:
+    z = int(jd + 0.5)
+    f = jd + 0.5 - z
+    if z < 2299161:
+        a = z
+    else:
+        alpha = int((z - 1867216.25) / 36524.25)
+        a = z + 1 + alpha - alpha // 4
+    b = a + 1524
+    c = int((b - 122.1) / 365.25)
+    dd = int(365.25 * c)
+    e = int((b - dd) / 30.6001)
+    day = b - dd - int(30.6001 * e) + f
+    month = e - 1 if e < 14 else e - 13
+    year = c - 4716 if month > 2 else c - 4715
+    return date(year, month, int(day))
+
+
+def chinese_new_year(year: int) -> date:
+    """First new moon between 21 Jan and 21 Feb, in China standard time."""
+    k0 = math.floor((year - 2000) * 12.3685) - 2
+    for k in range(k0, k0 + 6):
+        d = jd_to_date(new_moon_jde(k) + 8 / 24)
+        if d.year == year and date(year, 1, 21) <= d <= date(year, 2, 21):
+            return d
+    return date(year, 2, 4)
+
+
+def chinese(d: date) -> dict:
+    cny = chinese_new_year(d.year)
+    y = d.year if d >= cny else d.year - 1
+    stem = (y - 4) % 10
+    branch = (y - 4) % 12
+    return {
+        "year": y,
+        "new_year": cny.isoformat(),
+        "animal": ANIMALS[branch],
+        "element": STEMS_RU[stem].split("-")[1],
+        "yin_yang": "ян" if stem % 2 == 0 else "инь",
+        "stem": STEMS[stem],
+        "branch": BRANCHES[branch],
+        "pillar": f"{STEMS[stem]}{BRANCHES[branch]}",
+        "pillar_ru": STEMS_RU[stem],
+    }

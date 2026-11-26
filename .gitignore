@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Personal profiles and saved data
+data/
+*.log
+
+# IDE / OS
+.idea/
+.DS_Store
