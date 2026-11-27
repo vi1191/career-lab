@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Career Lab</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,6 +16,7 @@
     <button class="tab on" data-view="profile">Профиль</button>
     <button class="tab" data-view="tests">Тесты</button>
     <button class="tab" data-view="portrait">Портрет</button>
+    <button class="tab" data-view="jobs">Вакансии</button>
     <button class="tab" data-view="people">Люди</button>
   </nav>
 
@@ -104,6 +106,64 @@
       <div id="portraitBody"></div>
     </div>
 
+    <!-- ----------------------------------------------------- jobs -->
+    <div id="view-jobs" class="view hidden">
+      <div class="card">
+        <h3>Вакансии hh.ru <span class="tag" id="jobsStatus"></span></h3>
+
+        <div class="jobsControls">
+          <input id="jobsQuery" type="text" placeholder="Python, аналитик, дизайнер…" value="Python">
+          <select id="jobsArea" title="Регион"></select>
+          <select id="jobsPages" title="Сколько вакансий собрать">
+            <option value="1">20 вакансий</option>
+            <option value="2" selected>40 вакансий</option>
+            <option value="3">60 вакансий</option>
+            <option value="5">100 вакансий</option>
+          </select>
+          <input id="jobsSalary" type="number" min="0" step="10000" placeholder="Зарплата от ₽">
+          <select id="jobsFormat" title="Формат работы">
+            <option value="any">Любой формат</option>
+            <option value="remote">Удалёнка</option>
+            <option value="hybrid">Гибрид</option>
+            <option value="office">Офис</option>
+          </select>
+          <button id="jobsGo" class="primary">Искать</button>
+          <button id="jobsClear" class="ghost" title="Сбросить кэш и запросить заново">Сбросить кэш</button>
+        </div>
+
+        <div class="jobsRange">
+          <label for="jobsMin">Порог совпадения</label>
+          <input type="range" id="jobsMin" min="60" max="100" value="60" step="1">
+          <b id="jobsMinLabel">60%</b>
+          <span class="note" id="jobsCount"></span>
+        </div>
+
+        <p class="note" style="margin:10px 0 0">
+          Совпадение считается по пяти блокам: интересы 35%, обучаемость 20%,
+          черты 20%, условия 15%, архетип 10%. Опыт не учитывается.
+          Показываются только вакансии от 60% — это рабочий диапазон,
+          где совпадение уже осмысленно.
+          <br>
+          100% — теоретический максимум: вакансия должна требовать ровно твои
+          сильнейшие черты, совпадать с запросом и по условиям. На реальных
+          данных лучшее совпадение обычно 85–92%, и это нормально.
+          <span class="has-tip" id="jobsWeightsTip">Как считается %</span>
+        </p>
+      </div>
+
+      <div class="card jobsMapCard">
+        <div id="jobsMap"></div>
+        <div class="jobsLegend">
+          <span><i class="dotScore s90"></i> 90–100</span>
+          <span><i class="dotScore s80"></i> 80–89</span>
+          <span><i class="dotScore s70"></i> 70–79</span>
+          <span><i class="dotScore s60"></i> 60–69</span>
+        </div>
+      </div>
+
+      <div id="jobsList"></div>
+    </div>
+
     <!-- ----------------------------------------------------- people -->
     <div id="view-people" class="view hidden">
       <div class="card">
@@ -128,6 +188,7 @@
 </main>
 
 <div id="tip" class="tip" role="tooltip"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="tests.js"></script>
 </body>

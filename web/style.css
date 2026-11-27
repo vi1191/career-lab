@@ -437,10 +437,127 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 .tip.on { opacity: 1; visibility: visible; transform: translateY(0); }
 .tip b { display: block; color: var(--accent); margin-bottom: 4px; font-size: 12px; }
 
+/* ------------------------------------------------------------- vacancies */
+
+.jobsControls {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px;
+}
+
+.jobsControls input,
+.jobsControls select {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  font: inherit; font-size: 13px;
+  padding: 8px 10px;
+}
+
+.jobsControls #jobsQuery { flex: 1 1 200px; min-width: 160px; }
+.jobsControls #jobsSalary { width: 150px; }
+.jobsControls button { white-space: nowrap; }
+
+.jobsRange {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; font-size: 13px; color: var(--muted);
+}
+
+.jobsRange input[type="range"] { flex: 1; max-width: 320px; accent-color: var(--accent); }
+.jobsRange b { color: var(--accent); font-size: 15px; min-width: 42px; }
+
+.jobsMapCard { padding: 12px; }
+
+#jobsMap {
+  height: 430px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #0e1728;
+}
+
+.jobsLegend {
+  display: flex; flex-wrap: wrap; gap: 16px;
+  margin-top: 10px; font-size: 12px; color: var(--muted);
+}
+
+.jobsLegend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.dotScore { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.dotScore.s90 { background: #22c55e; }
+.dotScore.s80 { background: #84cc16; }
+.dotScore.s70 { background: #eab308; }
+.dotScore.s60 { background: #f97316; }
+
+.jobCard {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 13px 15px;
+  margin-bottom: 9px;
+  transition: border-color .13s;
+}
+
+.jobCard:hover { border-color: var(--accent); }
+
+.jobTop { display: flex; gap: 13px; align-items: flex-start; }
+
+.jobScore {
+  flex: 0 0 62px;
+  text-align: center;
+  font-size: 19px; font-weight: 800;
+  padding: 9px 0;
+  border-radius: 11px;
+  background: rgba(148, 163, 184, .08);
+}
+
+.jobScore.s90 { color: #22c55e; box-shadow: inset 0 0 0 1px rgba(34, 197, 94, .4); }
+.jobScore.s80 { color: #84cc16; box-shadow: inset 0 0 0 1px rgba(132, 204, 22, .35); }
+.jobScore.s70 { color: #eab308; box-shadow: inset 0 0 0 1px rgba(234, 179, 8, .3); }
+.jobScore.s60 { color: #f97316; box-shadow: inset 0 0 0 1px rgba(249, 115, 22, .3); }
+
+.jobMain { flex: 1; min-width: 0; }
+
+.jobName { color: var(--text); font-weight: 700; font-size: 15px; text-decoration: none; }
+.jobName:hover { color: var(--accent); }
+
+.jobMeta { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.jobSal { color: var(--ok); margin-left: 6px; }
+.jobAddr { margin-left: 6px; }
+
+.jobBar {
+  height: 6px; border-radius: 99px;
+  background: rgba(148, 163, 184, .13);
+  margin: 9px 0 8px; overflow: hidden;
+}
+
+.jobBar i { display: block; height: 100%; border-radius: 99px; }
+
+.jobChips { display: flex; flex-wrap: wrap; gap: 5px; }
+
+.chip {
+  font-size: 11px; color: var(--muted);
+  background: rgba(148, 163, 184, .1);
+  border-radius: 6px; padding: 2px 7px;
+}
+
+.jobNotes { margin: 8px 0 0; padding-left: 17px; font-size: 12.5px; color: var(--muted); }
+.jobNotes li { margin-bottom: 2px; }
+
+/* Leaflet popup inside a dark UI */
+.jobPop { font-size: 12.5px; line-height: 1.5; color: #16223a; }
+.jobPop .popScore { font-size: 17px; font-weight: 800; }
+.jobPop .popEmp { color: #55688a; margin-top: 2px; }
+.jobPop .popSal { color: #0f8a5f; margin-top: 3px; }
+.jobPop .popAddr { color: #55688a; margin-top: 2px; }
+.jobPop .popNotes { margin: 6px 0; padding-left: 16px; }
+.jobPop a { color: #0b7ec2; }
+
+.leaflet-popup-content-wrapper { border-radius: 11px; }
+
 @media (max-width: 1000px) {
   .layout { grid-template-columns: 1fr; }
   .sidebar { position: static; }
   .axis { grid-template-columns: 125px minmax(0, 1fr) 46px; }
   .topbar { flex-wrap: wrap; }
   .who { margin-left: 0; }
+  #jobsMap { height: 320px; }
 }

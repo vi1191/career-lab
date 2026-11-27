@@ -559,6 +559,7 @@ function switchView(name) {
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
   if (name === "portrait") loadPortrait();
   if (name === "tests" && window.Tests) window.Tests.render();
+  if (name === "jobs") initJobs();
   if (name === "people") loadPeople();
 }
 
@@ -593,7 +594,251 @@ async function boot() {
   await loadPeople();
 }
 
-// ------------------------------------------------------------------- init
+// -------------------------------------------------------------------- jobs
+
+const jobsState = {
+  meta: null,
+  map: null,
+  layer: null,
+  data: null,
+  min: 60,
+  busy: false,
+};
+
+const scoreColor = (s) => s >= 90 ? "#22c55e" : s >= 80 ? "#84cc16"
+  : s >= 70 ? "#eab308" : "#f97316";
+
+const scoreClass = (s) => s >= 90 ? "s90" : s >= 80 ? "s80" : s >= 70 ? "s70" : "s60";
+
+function jobsPrefs() {
+  return {
+    query: $("#jobsQuery").value.trim() || "Python",
+    area: $("#jobsArea").value || "1",
+    pages: $("#jobsPages").value || "2",
+    min_salary: $("#jobsSalary").value || "0",
+    work_format: $("#jobsFormat").value || "any",
+  };
+}
+
+function saveJobsPrefs() {
+  try { localStorage.setItem("careerlab.jobs", JSON.stringify(jobsPrefs())); } catch (e) {}
+}
+
+function restoreJobsPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem("careerlab.jobs") || "{}");
+    if (p.query) $("#jobsQuery").value = p.query;
+    if (p.pages) $("#jobsPages").value = p.pages;
+    if (p.min_salary) $("#jobsSalary").value = p.min_salary;
+    if (p.work_format) $("#jobsFormat").value = p.work_format;
+    if (p.area) $("#jobsArea").value = p.area;
+  } catch (e) {}
+}
+
+async function loadJobsMeta() {
+  try {
+    jobsState.meta = await api.get("/api/vacancies/meta");
+  } catch (e) {
+    jobsState.meta = { areas: [], weights: {}, playwright: false };
+  }
+
+  const sel = $("#jobsArea");
+  const areas = jobsState.meta.areas || [];
+  sel.innerHTML = areas.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+  if (!areas.length) sel.innerHTML = '<option value="1">Москва</option>';
+
+  const wt = $("#jobsWeightsTip");
+  if (wt && jobsState.meta.weights) {
+    const body = Object.values(jobsState.meta.weights).join(" ");
+    wt.setAttribute("data-tip-h", "Из чего складывается процент");
+    wt.setAttribute("data-tip", body);
+    wt.setAttribute("tabindex", "0");
+  }
+
+  const st = $("#jobsStatus");
+  if (!jobsState.meta.playwright) {
+    st.textContent = "нет Playwright";
+    st.className = "tag bad";
+  } else {
+    st.textContent = "готово";
+    st.className = "tag ok";
+  }
+  restoreJobsPrefs();
+}
+
+function initJobsMap(lat = 55.7558, lon = 37.6173) {
+  if (jobsState.map) return;
+  if (typeof L === "undefined") return;
+  const el = $("#jobsMap");
+  if (!el) return;
+  jobsState.map = L.map(el, { scrollWheelZoom: true }).setView([lat, lon], 11);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(jobsState.map);
+  jobsState.layer = L.layerGroup().addTo(jobsState.map);
+}
+
+// Vacancies in the same city share one coordinate — spread them in a small ring
+// so that every pin stays clickable.
+function spreadMarkers(list) {
+  const groups = new Map();
+  for (const v of list) {
+    const g = v.geo || {};
+    if (g.lat == null || g.lon == null) continue;
+    const key = `${g.lat.toFixed(3)},${g.lon.toFixed(3)}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(v);
+  }
+  const out = [];
+  for (const arr of groups.values()) {
+    arr.forEach((v, i) => {
+      const g = { ...v.geo };
+      if (arr.length > 1) {
+        const a = (2 * Math.PI * i) / arr.length;
+        const r = 0.0035 + 0.0012 * Math.floor(i / 12);
+        g.lat += r * Math.sin(a);
+        g.lon += r * Math.cos(a) / Math.cos((g.lat * Math.PI) / 180);
+      }
+      out.push({ v, lat: g.lat, lon: g.lon });
+    });
+  }
+  return out;
+}
+
+function jobPopup(v) {
+  const sal = v.salary ? `<div class="popSal">${esc(v.salary)}</div>` : "";
+  const addr = v.address ? `<div class="popAddr">${esc(v.address)}</div>` : "";
+  const notes = (v.notes || []).length
+    ? `<ul class="popNotes">${v.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
+  return `<div class="jobPop">
+    <div class="popScore" style="color:${scoreColor(v.score)}">${v.score}%</div>
+    <b>${esc(v.name)}</b>
+    <div class="popEmp">${esc(v.employer || "")}</div>
+    ${sal}${addr}${notes}
+    <a href="${esc(v.url)}" target="_blank" rel="noopener">Открыть на hh.ru →</a>
+  </div>`;
+}
+
+function drawJobMarkers(list) {
+  if (!jobsState.map || !jobsState.layer) return;
+  jobsState.layer.clearLayers();
+  const pts = spreadMarkers(list);
+  for (const { v, lat, lon } of pts) {
+    const mk = L.circleMarker([lat, lon], {
+      radius: 6 + Math.round((v.score - 60) / 7),
+      color: scoreColor(v.score),
+      weight: 2,
+      fillColor: scoreColor(v.score),
+      fillOpacity: 0.5,
+    });
+    mk.bindPopup(jobPopup(v), { maxWidth: 300 });
+    mk.addTo(jobsState.layer);
+  }
+  if (pts.length) {
+    const bounds = L.latLngBounds(pts.map((p) => [p.lat, p.lon]));
+    jobsState.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+  }
+}
+
+function renderJobList(list) {
+  const box = $("#jobsList");
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">Нет вакансий в этом диапазоне. '
+      + 'Снизьте порог или измените запрос.</div>';
+    return;
+  }
+  box.innerHTML = list.map((v) => {
+    const w = Math.max(0, Math.min(100, ((v.score - 60) / 40) * 100));
+    const b = v.breakdown || {};
+    const chips = [
+      ["интерес", b.interest], ["обучаемость", b.learning],
+      ["черты", b.traits], ["условия", b.conditions], ["архетип", b.archetype],
+    ].map(([k, val]) => `<span class="chip">${k} ${val}</span>`).join("");
+    const sal = v.salary ? `<span class="jobSal">${esc(v.salary)}</span>` : "";
+    const addr = v.address ? `<span class="jobAddr">${esc(v.address)}</span>` : "";
+    return `<article class="jobCard">
+      <div class="jobTop">
+        <div class="jobScore ${scoreClass(v.score)}">${v.score}%</div>
+        <div class="jobMain">
+          <a class="jobName" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.name)}</a>
+          <div class="jobMeta">${esc(v.employer || "")} ${sal} ${addr}</div>
+          <div class="jobBar"><i style="width:${w}%;background:${scoreColor(v.score)}"></i></div>
+          <div class="jobChips">${chips}</div>
+          ${(v.notes || []).length ? `<ul class="jobNotes">${v.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+        </div>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+function renderJobs(data) {
+  jobsState.data = data;
+  const all = data.vacancies || [];
+  const list = all.filter((v) => v.score >= jobsState.min);
+  $("#jobsCount").textContent = `${list.length} из ${data.fetched} · ${data.area_name || ""}`;
+  renderJobList(list);
+  drawJobMarkers(list);
+}
+
+async function runJobs(refresh = false) {
+  if (jobsState.busy) return;
+  jobsState.busy = true;
+  const btn = $("#jobsGo");
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Ищу…";
+  $("#jobsStatus").textContent = "поиск";
+  $("#jobsStatus").className = "tag";
+  $("#jobsList").innerHTML = '<div class="empty">Собираю вакансии с hh.ru — '
+    + 'первый запрос занимает 15–40 секунд…</div>';
+
+  const p = jobsPrefs();
+  saveJobsPrefs();
+  const qs = new URLSearchParams({
+    query: p.query, area: p.area, pages: p.pages,
+    min_salary: p.min_salary, work_format: p.work_format,
+    min_score: "0", refresh: refresh ? "1" : "0",
+  });
+  if (state.profileId) qs.set("profile", state.profileId);
+
+  try {
+    const data = await api.get("/api/vacancies?" + qs.toString());
+    renderJobs(data);
+    $("#jobsStatus").textContent = "готово";
+    $("#jobsStatus").className = "tag ok";
+  } catch (e) {
+    $("#jobsList").innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
+    $("#jobsStatus").textContent = "ошибка";
+    $("#jobsStatus").className = "tag bad";
+  } finally {
+    jobsState.busy = false;
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+function initJobs() {
+  if (!jobsState.meta) loadJobsMeta().then(() => initJobsMap());
+  else initJobsMap();
+  if (jobsState.map) setTimeout(() => jobsState.map.invalidateSize(), 60);
+}
+
+$("#jobsGo").onclick = () => runJobs(false);
+$("#jobsClear").onclick = async () => {
+  try { await api.post("/api/vacancies/clear_cache", {}); } catch (e) {}
+  runJobs(true);
+};
+$("#jobsMin").oninput = (e) => {
+  jobsState.min = +e.target.value;
+  $("#jobsMinLabel").textContent = jobsState.min + "%";
+  if (jobsState.data) renderJobs(jobsState.data);
+};
+$("#jobsQuery").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") runJobs(false);
+});
+
+
 
 $("#form").addEventListener("submit", submitForm);
 

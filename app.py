@@ -21,6 +21,7 @@ sys.path.insert(0, HERE)
 
 from core import storage, portrait, tests as testbank, glossary   # noqa: E402
 from core.profile import build, CITIES, _default_profile           # noqa: E402
+from core import hh, vacancy, geocode as geo                       # noqa: E402
 
 WEB = os.path.join(HERE, "web")
 PORT = 8010
@@ -38,6 +39,7 @@ RE_PROFILE = re.compile(r"^/api/profiles/([^/]+)$")
 RE_PORTRAIT = re.compile(r"^/api/profiles/([^/]+)/portrait$")
 RE_TESTS = re.compile(r"^/api/profiles/([^/]+)/tests$")
 RE_EXPORT = re.compile(r"^/api/profiles/([^/]+)/export$")
+RE_VACANCIES = re.compile(r"^/api/vacancies(/meta)?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -100,6 +102,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/default":
             return self._json(_default_profile())
 
+        if path == "/api/vacancies/meta":
+            py = hh.find_playwright_python()
+            return self._json({
+                "areas": hh.area_list(),
+                "weights": vacancy.explain_weights(),
+                "cache": hh.cache_stats(),
+                "playwright": bool(py),
+                "playwright_python": py or "",
+            })
+
+        if path == "/api/vacancies":
+            return self._vacancies(query)
+
         m = RE_PORTRAIT.match(path)
         if m:
             prof = storage.load_profile(m.group(1))
@@ -141,6 +156,52 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
 
+    # -------------------------------------------------------- vacancies
+    def _vacancies(self, query: dict):
+        q = (query.get("query", ["Python"])[0] or "Python").strip()
+        try:
+            area = int(query.get("area", ["1"])[0])
+            pages = max(1, min(5, int(query.get("pages", ["2"])[0])))
+            min_score = max(0, min(100, int(query.get("min_score", ["60"])[0])))
+            min_salary = max(0, int(query.get("min_salary", ["0"])[0]))
+        except ValueError:
+            return self._error("некорректные параметры поиска")
+        work_format = (query.get("work_format", ["any"])[0] or "any").lower()
+        refresh = query.get("refresh", ["0"])[0] == "1"
+
+        pid = query.get("profile", [None])[0]
+        if pid:
+            prof = storage.load_profile(pid)
+        else:
+            items = storage.list_profiles()
+            prof = storage.load_profile(items[0]["id"]) if items else None
+        if not prof:
+            return self._error("профиль не найден", 404)
+
+        try:
+            raw = hh.search(q, area, pages, min_salary, refresh=refresh)
+        except RuntimeError as exc:
+            return self._json({"error": str(exc), "need_playwright": True}, 503)
+
+        prefs = {"min_salary": min_salary, "work_format": work_format}
+        ranked = vacancy.rank(raw, prof, prefs, min_score, query=q)
+
+        # Geocode only what the map will actually show (Nominatim is 1 req/sec).
+        for v in ranked[:40]:
+            v["geo"] = geo.geocode(v.get("address", ""), hh.area_name(area))
+
+        return self._json({
+            "query": q,
+            "area": area,
+            "area_name": hh.area_name(area),
+            "fetched": len(raw),
+            "kept": len(ranked),
+            "vacancies": ranked,
+            "distribution": vacancy.distribution(ranked),
+            "weights": vacancy.explain_weights(),
+            "cache": hh.cache_stats(),
+        })
+
     # ------------------------------------------------------------- POST
     def do_POST(self):
         try:
@@ -174,6 +235,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self._error(f"{type(exc).__name__}: {exc}")
             return self._json(prof)
+
+        if path == "/api/vacancies/clear_cache":
+            hh.clear_cache()
+            return self._json({"cleared": True, "cache": hh.cache_stats()})
 
         m = RE_TESTS.match(path)
         if m:
