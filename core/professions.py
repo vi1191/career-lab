@@ -1,0 +1,1169 @@
+"""Профессии и их требования к чертам / умениям.
+
+Каждая профессия описывает, какие % от неё требуется по 12 осям и 6 RIASEC.
+Оси (traits): structure, analysis, creativity, communication, leadership,
+              empathy, risk, detail, autonomy, learning, stability, physical
+RIASEC: R(реалист), I(исследователь), A(художник), S(помощник), E(организатор), C(систематизатор)
+
+Веса 0–100. Сумма по осям не нормируется — одна профессия может требовать 90%
+анализа и 80% точности одновременно.
+
+База построена на основе классификаторов ОКОПФ / ОКЗ (Россия), ISCO-08,
+O*NET (США) и реальных вакансий hh.ru / linkedin.com.
+"""
+from __future__ import annotations
+
+# ---------------------------------------------------------------------------
+# 12 осей и их подписи
+# ---------------------------------------------------------------------------
+
+AXES = (
+    "structure", "analysis", "creativity", "communication", "leadership",
+    "empathy", "risk", "detail", "autonomy", "learning", "stability",
+    "physical",
+)
+
+AXES_RU = {
+    "structure": "Структура и порядок",
+    "analysis": "Анализ и глубина",
+    "creativity": "Творчество и образы",
+    "communication": "Общение и контакт",
+    "leadership": "Лидерство и воля",
+    "empathy": "Эмпатия и чувство",
+    "risk": "Скорость и риск",
+    "detail": "Точность и детали",
+    "autonomy": "Самостоятельность",
+    "learning": "Обучаемость",
+    "stability": "Устойчивость и рутина",
+    "physical": "Движение и тело",
+}
+
+RIASEC = ("R", "I", "A", "S", "E", "C")
+
+RIASEC_NAMES = {
+    "R": "Реалист (работа с техникой/инструментом)",
+    "I": "Исследователь (анализ/исследование)",
+    "A": "Художник (творчество/образы)",
+    "S": "Помощник (люди/помощь)",
+    "E": "Организатор (управление/убеждение)",
+    "C": "Систематизатор (порядок/учёт)",
+}
+
+# ---------------------------------------------------------------------------
+# Направления профессий
+# ---------------------------------------------------------------------------
+
+DIRECTIONS = [
+    {"id": "it",           "name": "IT и технологии"},
+    {"id": "science",      "name": "Наука и исследования"},
+    {"id": "engineering",  "name": "Инженерия и производство"},
+    {"id": "medicine",     "name": "Медицина и здоровье"},
+    {"id": "management",   "name": "Управление и бизнес"},
+    {"id": "finance",      "name": "Финансы и экономика"},
+    {"id": "law",          "name": "Юриспруденция и право"},
+    {"id": "education",    "name": "Образование и обучение"},
+    {"id": "arts",         "name": "Творчество и искусство"},
+    {"id": "design",       "name": "Дизайн и медиа"},
+    {"id": "marketing",    "name": "Маркетинг и реклама"},
+    {"id": "sales",        "name": "Продажи и клиентский сервис"},
+    {"id": "logistics",    "name": "Логистика и транспорт"},
+    {"id": "construction", "name": "Строительство и недвижимость"},
+    {"id": "agriculture",  "name": "Сельское хозяйство и экология"},
+    {"id": "security",     "name": "Военное дело и безопасность"},
+    {"id": "hospitality",  "name": "Гостиницы и туризм"},
+    {"id": "social",       "name": "Социальная работа и HR"},
+    {"id": "sports",       "name": "Спорт и фитнес"},
+    {"id": "culinary",     "name": "Кулинария и пищевое производство"},
+]
+
+# ---------------------------------------------------------------------------
+# База профессий: {name, direction, axes, riasec}
+# ---------------------------------------------------------------------------
+
+# Каждая профессия — словарь с полями:
+#   name    — название
+#   direction — ключ из DIRECTIONS
+#   axes    — {ось: 0..100}  (0 = не требуется, 100 = критично)
+#   riasec  — {код: 0..100}
+#
+# Веса отражают типичные требования рынка. Реальная профессия может отличаться
+# в зависимости от компании, уровня, региона.
+
+PROFESSIONS_MANUAL: list[dict] = [
+
+# ================================================================
+# IT и технологии
+# ================================================================
+    {
+        "name": "Программист-разработчик (Frontend)",
+        "direction": "it",
+        "axes": {"structure": 60, "analysis": 70, "creativity": 75, "detail": 70, "autonomy": 65, "learning": 80, "communication": 40},
+        "riasec": {"A": 80, "I": 70, "C": 60},
+    },
+    {
+        "name": "Программист-разработчик (Backend)",
+        "direction": "it",
+        "axes": {"structure": 75, "analysis": 85, "creativity": 40, "detail": 70, "autonomy": 75, "learning": 80, "communication": 30},
+        "riasec": {"I": 85, "C": 70, "R": 20},
+    },
+    {
+        "name": "Fullstack-разработчик",
+        "direction": "it",
+        "axes": {"structure": 65, "analysis": 75, "creativity": 60, "detail": 65, "autonomy": 70, "learning": 85, "communication": 50},
+        "riasec": {"I": 75, "A": 55, "C": 60},
+    },
+    {
+        "name": "DevOps-инженер",
+        "direction": "it",
+        "axes": {"structure": 80, "analysis": 70, "detail": 75, "autonomy": 85, "learning": 75, "risk": 40, "stability": 60},
+        "riasec": {"I": 60, "C": 75, "R": 50},
+    },
+    {
+        "name": "Data Scientist / ML-инженер",
+        "direction": "it",
+        "axes": {"analysis": 95, "learning": 90, "structure": 70, "detail": 80, "autonomy": 75, "creativity": 60, "communication": 40},
+        "riasec": {"I": 95, "C": 60, "A": 30},
+    },
+    {
+        "name": "Аналитик данных (Data Analyst)",
+        "direction": "it",
+        "axes": {"analysis": 85, "detail": 75, "structure": 65, "communication": 60, "learning": 70, "creativity": 40},
+        "riasec": {"I": 85, "C": 70, "S": 30},
+    },
+    {
+        "name": "QA-инженер (тестировщик)",
+        "direction": "it",
+        "axes": {"detail": 90, "structure": 75, "analysis": 70, "stability": 65, "creativity": 40, "communication": 50},
+        "riasec": {"C": 80, "I": 55, "R": 30},
+    },
+    {
+        "name": "Системный аналитик",
+        "direction": "it",
+        "axes": {"analysis": 90, "structure": 75, "communication": 70, "detail": 70, "learning": 75, "autonomy": 60},
+        "riasec": {"I": 80, "C": 65, "S": 40},
+    },
+    {
+        "name": "Системный администратор / Сетевой инженер",
+        "direction": "it",
+        "axes": {"structure": 85, "detail": 75, "stability": 70, "autonomy": 65, "analysis": 60, "learning": 60},
+        "riasec": {"R": 60, "C": 70, "I": 50},
+    },
+    {
+        "name": "Инженер по кибербезопасности",
+        "direction": "it",
+        "axes": {"analysis": 85, "detail": 80, "risk": 60, "structure": 75, "learning": 80, "autonomy": 65},
+        "riasec": {"I": 70, "C": 75, "R": 50},
+    },
+    {
+        "name": "Мобильный разработчик (iOS/Android)",
+        "direction": "it",
+        "axes": {"creativity": 65, "analysis": 75, "detail": 70, "learning": 80, "structure": 60, "autonomy": 60},
+        "riasec": {"I": 70, "A": 60, "C": 55},
+    },
+    {
+        "name": "Инженер по машинному обучению",
+        "direction": "it",
+        "axes": {"analysis": 95, "learning": 95, "structure": 70, "creativity": 65, "detail": 75, "autonomy": 70},
+        "riasec": {"I": 95, "C": 50, "A": 40},
+    },
+    {
+        "name": "Тестировщик ручного (Manual QA)",
+        "direction": "it",
+        "axes": {"detail": 80, "structure": 60, "communication": 55, "stability": 60, "analysis": 55},
+        "riasec": {"C": 65, "S": 35, "R": 30},
+    },
+    {
+        "name": "Технический писатель",
+        "direction": "it",
+        "axes": {"structure": 75, "detail": 80, "communication": 65, "analysis": 55, "creativity": 40, "stability": 60},
+        "riasec": {"A": 50, "C": 70, "I": 45},
+    },
+    {
+        "name": "Архитектор ПО / Tech Lead",
+        "direction": "it",
+        "axes": {"analysis": 90, "leadership": 75, "structure": 85, "communication": 70, "learning": 80, "autonomy": 80, "detail": 70},
+        "riasec": {"I": 80, "E": 65, "C": 60},
+    },
+
+# ================================================================
+# Наука и исследования
+# ================================================================
+    {
+        "name": "Научный сотрудник (исследователь)",
+        "direction": "science",
+        "axes": {"analysis": 95, "learning": 90, "autonomy": 85, "creativity": 70, "detail": 80, "structure": 50, "communication": 50},
+        "riasec": {"I": 95, "A": 40, "C": 30},
+    },
+    {
+        "name": "Физик / Астроном",
+        "direction": "science",
+        "axes": {"analysis": 95, "learning": 85, "autonomy": 80, "creativity": 70, "detail": 75, "structure": 40},
+        "riasec": {"I": 95, "A": 30, "C": 20},
+    },
+    {
+        "name": "Химик",
+        "direction": "science",
+        "axes": {"analysis": 85, "detail": 90, "structure": 75, "learning": 75, "stability": 60, "creativity": 40},
+        "riasec": {"I": 85, "C": 70, "R": 30},
+    },
+    {
+        "name": "Биолог / Биохимик",
+        "direction": "science",
+        "axes": {"analysis": 85, "detail": 85, "structure": 70, "learning": 80, "creativity": 40, "stability": 55},
+        "riasec": {"I": 85, "C": 60, "S": 20},
+    },
+    {
+        "name": "Математик / Статистик",
+        "direction": "science",
+        "axes": {"analysis": 95, "learning": 85, "autonomy": 80, "detail": 80, "structure": 60, "creativity": 60},
+        "riasec": {"I": 90, "C": 50, "A": 40},
+    },
+    {
+        "name": "Эколог",
+        "direction": "science",
+        "axes": {"analysis": 75, "detail": 65, "learning": 70, "physical": 40, "structure": 50, "communication": 45},
+        "riasec": {"I": 70, "R": 50, "S": 30},
+    },
+
+# ================================================================
+# Инженерия и производство
+# ================================================================
+    {
+        "name": "Инженер-конструктор",
+        "direction": "engineering",
+        "axes": {"analysis": 80, "detail": 85, "structure": 75, "creativity": 60, "learning": 65, "autonomy": 60},
+        "riasec": {"R": 70, "I": 75, "C": 65},
+    },
+    {
+        "name": "Инженер-энергетик",
+        "direction": "engineering",
+        "axes": {"analysis": 80, "detail": 80, "structure": 70, "risk": 40, "stability": 60, "learning": 60},
+        "riasec": {"R": 75, "I": 70, "C": 60},
+    },
+    {
+        "name": "Инженер-строитель / Прораб",
+        "direction": "engineering",
+        "axes": {"structure": 85, "leadership": 70, "detail": 75, "communication": 60, "physical": 40, "analysis": 65},
+        "riasec": {"R": 65, "E": 60, "C": 65},
+    },
+    {
+        "name": "Механик / Автомеханик",
+        "direction": "engineering",
+        "axes": {"physical": 75, "detail": 70, "structure": 65, "analysis": 60, "autonomy": 60, "learning": 50},
+        "riasec": {"R": 90, "I": 40, "C": 45},
+    },
+    {
+        "name": "Электрик",
+        "direction": "engineering",
+        "axes": {"physical": 80, "detail": 80, "structure": 75, "risk": 50, "stability": 55, "learning": 45},
+        "riasec": {"R": 90, "C": 60, "I": 30},
+    },
+    {
+        "name": "Сварщик",
+        "direction": "engineering",
+        "axes": {"physical": 90, "detail": 70, "structure": 60, "stability": 65, "learning": 30, "autonomy": 50},
+        "riasec": {"R": 95, "C": 40, "I": 15},
+    },
+    {
+        "name": "Технолог производства",
+        "direction": "engineering",
+        "axes": {"structure": 80, "detail": 80, "analysis": 70, "communication": 55, "learning": 65, "stability": 60},
+        "riasec": {"I": 60, "C": 70, "R": 50},
+    },
+    {
+        "name": "Наладчик оборудования",
+        "direction": "engineering",
+        "axes": {"physical": 70, "detail": 75, "analysis": 65, "structure": 60, "learning": 60, "autonomy": 65},
+        "riasec": {"R": 85, "I": 45, "C": 40},
+    },
+    {
+        "name": "Геолог / Горный инженер",
+        "direction": "engineering",
+        "axes": {"physical": 70, "analysis": 75, "risk": 45, "learning": 65, "structure": 50, "detail": 60},
+        "riasec": {"R": 75, "I": 65, "C": 30},
+    },
+
+# ================================================================
+# Медицина и здоровье
+# ================================================================
+    {
+        "name": "Врач-терапевт / Семейный врач",
+        "direction": "medicine",
+        "axes": {"analysis": 80, "empathy": 85, "communication": 75, "detail": 75, "stability": 70, "learning": 75, "structure": 60},
+        "riasec": {"S": 85, "I": 80, "A": 20},
+    },
+    {
+        "name": "Хирург",
+        "direction": "medicine",
+        "axes": {"analysis": 85, "detail": 90, "risk": 70, "physical": 60, "stability": 70, "learning": 80, "structure": 75},
+        "riasec": {"I": 75, "R": 65, "S": 60},
+    },
+    {
+        "name": "Врач-психиатр / Психотерапевт",
+        "direction": "medicine",
+        "axes": {"empathy": 90, "analysis": 80, "communication": 85, "learning": 85, "stability": 60, "detail": 65},
+        "riasec": {"S": 90, "I": 75, "A": 40},
+    },
+    {
+        "name": "Психолог / Клинический психолог",
+        "direction": "medicine",
+        "axes": {"empathy": 95, "communication": 90, "analysis": 70, "learning": 80, "stability": 60, "detail": 55},
+        "riasec": {"S": 95, "I": 55, "A": 35},
+    },
+    {
+        "name": "Фармацевт / Провизор",
+        "direction": "medicine",
+        "axes": {"detail": 85, "structure": 75, "analysis": 65, "stability": 70, "communication": 50, "learning": 60},
+        "riasec": {"C": 75, "I": 55, "S": 40},
+    },
+    {
+        "name": "Медсестра / Фельдшер",
+        "direction": "medicine",
+        "axes": {"empathy": 80, "communication": 70, "detail": 70, "stability": 75, "physical": 50, "structure": 65},
+        "riasec": {"S": 85, "C": 60, "R": 30},
+    },
+    {
+        "name": "Стоматолог",
+        "direction": "medicine",
+        "axes": {"detail": 90, "physical": 60, "analysis": 70, "communication": 55, "stability": 70, "learning": 65},
+        "riasec": {"R": 70, "I": 55, "C": 65},
+    },
+    {
+        "name": "Ветеринар",
+        "direction": "medicine",
+        "axes": {"analysis": 75, "empathy": 70, "detail": 75, "physical": 50, "learning": 70, "communication": 55},
+        "riasec": {"I": 65, "S": 70, "R": 50},
+    },
+    {
+        "name": "Физиотерапевт / Реабилитолог",
+        "direction": "medicine",
+        "axes": {"empathy": 80, "physical": 65, "communication": 75, "detail": 60, "learning": 60, "stability": 65},
+        "riasec": {"S": 80, "R": 55, "A": 30},
+    },
+    {
+        "name": "Диетолог / Нутрициолог",
+        "direction": "medicine",
+        "axes": {"analysis": 70, "communication": 70, "empathy": 65, "learning": 70, "detail": 60, "creativity": 50},
+        "riasec": {"S": 65, "I": 60, "A": 45},
+    },
+    {
+        "name": "Главный врач / Медицинский директор",
+        "direction": "medicine",
+        "axes": {"leadership": 85, "analysis": 75, "communication": 75, "risk": 50, "structure": 70, "empathy": 55, "detail": 60},
+        "riasec": {"E": 85, "I": 60, "S": 50},
+    },
+
+# ================================================================
+# Управление и бизнес
+# ================================================================
+    {
+        "name": "Генеральный директор (CEO)",
+        "direction": "management",
+        "axes": {"leadership": 95, "risk": 75, "communication": 80, "analysis": 70, "autonomy": 90, "detail": 50, "stability": 40},
+        "riasec": {"E": 95, "I": 50, "A": 30},
+    },
+    {
+        "name": "Руководитель проектов (Project Manager)",
+        "direction": "management",
+        "axes": {"leadership": 80, "communication": 85, "structure": 75, "detail": 65, "risk": 40, "learning": 60, "autonomy": 65},
+        "riasec": {"E": 85, "S": 50, "C": 60},
+    },
+    {
+        "name": "Менеджер по продукту (Product Manager)",
+        "direction": "management",
+        "axes": {"leadership": 75, "analysis": 75, "communication": 80, "creativity": 65, "risk": 50, "learning": 75, "detail": 55},
+        "riasec": {"E": 75, "I": 70, "A": 55},
+    },
+    {
+        "name": "Менеджер по продажам",
+        "direction": "management",
+        "axes": {"communication": 90, "leadership": 70, "risk": 60, "empathy": 60, "stability": 50, "detail": 40, "autonomy": 65},
+        "riasec": {"E": 90, "S": 60, "A": 20},
+    },
+    {
+        "name": "HR-менеджер / Рекрутер",
+        "direction": "management",
+        "axes": {"empathy": 80, "communication": 85, "structure": 60, "detail": 55, "stability": 65, "analysis": 50},
+        "riasec": {"S": 85, "E": 55, "C": 50},
+    },
+    {
+        "name": "Операционный директор (COO)",
+        "direction": "management",
+        "axes": {"structure": 85, "leadership": 80, "detail": 75, "communication": 70, "stability": 70, "analysis": 65},
+        "riasec": {"E": 80, "C": 70, "S": 40},
+    },
+    {
+        "name": "Предприниматель / Основатель стартапа",
+        "direction": "management",
+        "axes": {"risk": 90, "leadership": 85, "autonomy": 95, "communication": 80, "creativity": 70, "detail": 40, "stability": 20},
+        "riasec": {"E": 90, "A": 55, "I": 40},
+    },
+    {
+        "name": "Менеджер по работе с клиентами (Account Manager)",
+        "direction": "management",
+        "axes": {"communication": 85, "empathy": 75, "detail": 60, "stability": 55, "leadership": 50, "analysis": 45},
+        "riasec": {"S": 75, "E": 65, "C": 45},
+    },
+    {
+        "name": "Офис-менеджер",
+        "direction": "management",
+        "axes": {"structure": 80, "detail": 75, "communication": 70, "stability": 75, "creativity": 30, "analysis": 40},
+        "riasec": {"C": 80, "S": 55, "E": 35},
+    },
+
+# ================================================================
+# Финансы и экономика
+# ================================================================
+    {
+        "name": "Бухгалтер",
+        "direction": "finance",
+        "axes": {"detail": 90, "structure": 85, "stability": 80, "analysis": 60, "creativity": 20, "communication": 40},
+        "riasec": {"C": 90, "I": 30, "E": 20},
+    },
+    {
+        "name": "Финансовый аналитик",
+        "direction": "finance",
+        "axes": {"analysis": 90, "detail": 80, "structure": 70, "learning": 70, "communication": 50, "creativity": 30},
+        "riasec": {"I": 80, "C": 70, "E": 30},
+    },
+    {
+        "name": "Финансовый директор (CFO)",
+        "direction": "finance",
+        "axes": {"analysis": 85, "leadership": 80, "structure": 80, "detail": 75, "risk": 50, "communication": 65},
+        "riasec": {"E": 75, "C": 75, "I": 60},
+    },
+    {
+        "name": "Инвест-банкир / Аналитик",
+        "direction": "finance",
+        "axes": {"analysis": 90, "communication": 70, "risk": 60, "detail": 80, "stability": 50, "learning": 70, "creativity": 30},
+        "riasec": {"I": 75, "E": 65, "C": 70},
+    },
+    {
+        "name": "Аудитор",
+        "direction": "finance",
+        "axes": {"detail": 90, "structure": 85, "analysis": 75, "stability": 75, "communication": 50, "creativity": 20},
+        "riasec": {"C": 85, "I": 50, "S": 25},
+    },
+    {
+        "name": "Налоговый консультант",
+        "direction": "finance",
+        "axes": {"analysis": 80, "detail": 85, "structure": 80, "communication": 55, "learning": 65, "creativity": 25},
+        "riasec": {"C": 80, "I": 60, "E": 30},
+    },
+    {
+        "name": "Экономист",
+        "direction": "finance",
+        "axes": {"analysis": 80, "structure": 70, "detail": 65, "learning": 65, "communication": 50, "creativity": 35},
+        "riasec": {"I": 70, "C": 60, "E": 35},
+    },
+    {
+        "name": "Трейдер / Брокер",
+        "direction": "finance",
+        "axes": {"risk": 85, "analysis": 80, "detail": 70, "stability": 40, "learning": 70, "autonomy": 60, "communication": 40},
+        "riasec": {"E": 60, "I": 70, "C": 50},
+    },
+    {
+        "name": "Кредитный специалист / Кредитный аналитик",
+        "direction": "finance",
+        "axes": {"detail": 80, "analysis": 75, "structure": 75, "stability": 70, "communication": 50, "creativity": 25},
+        "riasec": {"C": 75, "I": 60, "S": 30},
+    },
+
+# ================================================================
+# Юриспруденция и право
+# ================================================================
+    {
+        "name": "Юрист / Правовой консультант",
+        "direction": "law",
+        "axes": {"analysis": 85, "structure": 80, "detail": 85, "communication": 70, "learning": 65, "creativity": 30},
+        "riasec": {"C": 75, "I": 70, "E": 40},
+    },
+    {
+        "name": "Адвокат / Защитник",
+        "direction": "law",
+        "axes": {"communication": 90, "leadership": 75, "analysis": 80, "risk": 60, "detail": 70, "empathy": 55},
+        "riasec": {"E": 80, "I": 65, "S": 40},
+    },
+    {
+        "name": "Судья",
+        "direction": "law",
+        "axes": {"analysis": 85, "detail": 85, "structure": 85, "stability": 80, "risk": 30, "communication": 60},
+        "riasec": {"C": 80, "I": 65, "E": 40},
+    },
+    {
+        "name": "Корпоративный юрист",
+        "direction": "law",
+        "axes": {"analysis": 80, "structure": 80, "detail": 80, "communication": 65, "learning": 60, "creativity": 25},
+        "riasec": {"C": 75, "I": 60, "E": 40},
+    },
+    {
+        "name": "Нотариус",
+        "direction": "law",
+        "axes": {"detail": 90, "structure": 85, "stability": 80, "analysis": 70, "communication": 55, "creativity": 15},
+        "riasec": {"C": 90, "I": 40, "S": 25},
+    },
+    {
+        "name": "Правоохранительный орган (следователь, оперативник)",
+        "direction": "law",
+        "axes": {"risk": 65, "analysis": 70, "detail": 75, "physical": 40, "communication": 60, "stability": 60, "autonomy": 55},
+        "riasec": {"R": 60, "I": 60, "C": 55},
+    },
+
+# ================================================================
+# Образование и обучение
+# ================================================================
+    {
+        "name": "Преподаватель вуза / Профессор",
+        "direction": "education",
+        "axes": {"communication": 80, "analysis": 80, "learning": 85, "creativity": 65, "autonomy": 75, "detail": 55},
+        "riasec": {"I": 75, "S": 65, "A": 50},
+    },
+    {
+        "name": "Школьный учитель (математика, физика и т.д.)",
+        "direction": "education",
+        "axes": {"communication": 80, "structure": 70, "empathy": 65, "creativity": 55, "stability": 65, "detail": 60},
+        "riasec": {"S": 75, "A": 45, "E": 40},
+    },
+    {
+        "name": "Преподаватель языков / Репетитор",
+        "direction": "education",
+        "axes": {"communication": 85, "creativity": 60, "empathy": 60, "structure": 55, "detail": 50, "autonomy": 65},
+        "riasec": {"S": 75, "A": 55, "E": 30},
+    },
+    {
+        "name": "Тренер / Наставник / Ментор",
+        "direction": "education",
+        "axes": {"communication": 85, "empathy": 70, "leadership": 65, "creativity": 55, "learning": 60, "stability": 50},
+        "riasec": {"S": 75, "E": 60, "A": 40},
+    },
+    {
+        "name": "Методист / Методист-преподаватель",
+        "direction": "education",
+        "axes": {"structure": 70, "analysis": 65, "detail": 65, "creativity": 60, "communication": 60, "learning": 65},
+        "riasec": {"A": 55, "I": 55, "S": 50},
+    },
+
+# ================================================================
+# Творчество и искусство
+# ================================================================
+    {
+        "name": "Писатель / Сценарист",
+        "direction": "arts",
+        "axes": {"creativity": 95, "autonomy": 85, "analysis": 50, "communication": 60, "detail": 55, "stability": 30, "structure": 35},
+        "riasec": {"A": 95, "I": 35, "S": 25},
+    },
+    {
+        "name": "Музыкант / Композитор",
+        "direction": "arts",
+        "axes": {"creativity": 95, "autonomy": 80, "detail": 60, "physical": 40, "communication": 50, "stability": 30},
+        "riasec": {"A": 95, "R": 35, "I": 20},
+    },
+    {
+        "name": "Актер / Актриса",
+        "direction": "arts",
+        "axes": {"creativity": 90, "communication": 85, "empathy": 75, "physical": 50, "risk": 55, "detail": 35},
+        "riasec": {"A": 90, "S": 55, "E": 40},
+    },
+    {
+        "name": "Художник / Иллюстратор",
+        "direction": "arts",
+        "axes": {"creativity": 95, "autonomy": 80, "detail": 65, "physical": 40, "communication": 30, "stability": 25},
+        "riasec": {"A": 95, "I": 20, "C": 15},
+    },
+    {
+        "name": "Фотограф",
+        "direction": "arts",
+        "axes": {"creativity": 85, "detail": 65, "physical": 50, "autonomy": 70, "communication": 45, "learning": 40},
+        "riasec": {"A": 85, "R": 45, "I": 25},
+    },
+    {
+        "name": "Режиссёр / Постановщик",
+        "direction": "arts",
+        "axes": {"creativity": 90, "leadership": 80, "communication": 80, "detail": 55, "risk": 50, "autonomy": 70},
+        "riasec": {"A": 85, "E": 70, "S": 45},
+    },
+    {
+        "name": "Хореограф / Танцор",
+        "direction": "arts",
+        "axes": {"creativity": 90, "physical": 90, "communication": 55, "detail": 50, "stability": 35, "autonomy": 50},
+        "riasec": {"A": 90, "R": 55, "S": 30},
+    },
+
+# ================================================================
+# Дизайн и медиа
+# ================================================================
+    {
+        "name": "UX/UI-дизайнер",
+        "direction": "design",
+        "axes": {"creativity": 85, "empathy": 75, "analysis": 65, "detail": 70, "communication": 65, "learning": 70, "structure": 50},
+        "riasec": {"A": 85, "S": 65, "I": 55},
+    },
+    {
+        "name": "Графический дизайнер / Иллюстратор",
+        "direction": "design",
+        "axes": {"creativity": 90, "detail": 65, "autonomy": 65, "communication": 45, "structure": 45, "physical": 35},
+        "riasec": {"A": 90, "C": 35, "I": 25},
+    },
+    {
+        "name": "Видеомонтажёр / Моушн-дизайнер",
+        "direction": "design",
+        "axes": {"creativity": 80, "detail": 65, "physical": 40, "learning": 65, "structure": 50, "autonomy": 55},
+        "riasec": {"A": 85, "R": 40, "C": 35},
+    },
+    {
+        "name": "Журналист / Корреспондент",
+        "direction": "design",
+        "axes": {"communication": 85, "creativity": 75, "analysis": 65, "risk": 45, "detail": 55, "learning": 60, "stability": 35},
+        "riasec": {"A": 75, "S": 50, "I": 55},
+    },
+    {
+        "name": "Копирайтер / Контент-менеджер",
+        "direction": "design",
+        "axes": {"creativity": 80, "communication": 80, "detail": 55, "structure": 50, "learning": 55, "analysis": 45},
+        "riasec": {"A": 80, "S": 45, "E": 30},
+    },
+    {
+        "name": "PR-менеджер / Связи с общественностью",
+        "direction": "design",
+        "axes": {"communication": 90, "creativity": 65, "risk": 50, "detail": 45, "leadership": 55, "empathy": 60},
+        "riasec": {"E": 70, "A": 60, "S": 55},
+    },
+    {
+        "name": "Фотожурналист",
+        "direction": "design",
+        "axes": {"creativity": 75, "communication": 70, "risk": 70, "physical": 55, "detail": 55, "learning": 50},
+        "riasec": {"A": 70, "R": 60, "I": 40},
+    },
+
+# ================================================================
+# Маркетинг и реклама
+# ================================================================
+    {
+        "name": "Маркетолог / Digital-маркетолог",
+        "direction": "marketing",
+        "axes": {"creativity": 75, "analysis": 70, "communication": 70, "learning": 75, "detail": 50, "risk": 45, "structure": 45},
+        "riasec": {"A": 70, "I": 65, "E": 55},
+    },
+    {
+        "name": "SMM-менеджер",
+        "direction": "marketing",
+        "axes": {"creativity": 80, "communication": 80, "detail": 55, "learning": 65, "stability": 45, "structure": 50},
+        "riasec": {"A": 80, "S": 55, "E": 40},
+    },
+    {
+        "name": "Бренд-менеджер",
+        "direction": "marketing",
+        "axes": {"creativity": 75, "leadership": 70, "analysis": 65, "communication": 70, "detail": 50, "risk": 45},
+        "riasec": {"E": 70, "A": 65, "I": 55},
+    },
+    {
+        "name": "Таргетолог / Контекстолог",
+        "direction": "marketing",
+        "axes": {"analysis": 75, "detail": 75, "structure": 65, "learning": 65, "creativity": 45, "communication": 35},
+        "riasec": {"I": 65, "C": 65, "A": 35},
+    },
+    {
+        "name": "Маркетинговый аналитик",
+        "direction": "marketing",
+        "axes": {"analysis": 85, "detail": 75, "structure": 70, "learning": 70, "communication": 50, "creativity": 35},
+        "riasec": {"I": 75, "C": 65, "E": 30},
+    },
+    {
+        "name": "Рекламный дизайнер / Арт-директор",
+        "direction": "marketing",
+        "axes": {"creativity": 90, "leadership": 70, "communication": 65, "detail": 60, "analysis": 45, "structure": 45},
+        "riasec": {"A": 90, "E": 65, "I": 30},
+    },
+
+# ================================================================
+# Продажи и клиентский сервис
+# ================================================================
+    {
+        "name": "Менеджер по продажам / Менеджер по работе с клиентами",
+        "direction": "sales",
+        "axes": {"communication": 90, "empathy": 70, "leadership": 60, "risk": 55, "detail": 45, "stability": 45, "creativity": 40},
+        "riasec": {"E": 85, "S": 65, "C": 30},
+    },
+    {
+        "name": "Оператор call-центра / Оператор поддержки",
+        "direction": "sales",
+        "axes": {"communication": 80, "empathy": 65, "stability": 75, "structure": 60, "detail": 45, "learning": 40},
+        "riasec": {"S": 75, "C": 55, "E": 30},
+    },
+    {
+        "name": "Консультант в розничной торговле",
+        "direction": "sales",
+        "axes": {"communication": 80, "empathy": 65, "physical": 45, "stability": 60, "detail": 40, "structure": 45},
+        "riasec": {"S": 70, "E": 45, "R": 35},
+    },
+    {
+        "name": "Менеджер по закупкам / Закупщик",
+        "direction": "sales",
+        "axes": {"analysis": 70, "communication": 70, "detail": 75, "structure": 70, "stability": 60, "creativity": 30},
+        "riasec": {"C": 70, "E": 55, "I": 55},
+    },
+
+# ================================================================
+# Логистика и транспорт
+# ================================================================
+    {
+        "name": "Логист / Менеджер по логистике",
+        "direction": "logistics",
+        "axes": {"structure": 75, "detail": 70, "communication": 70, "analysis": 65, "stability": 60, "learning": 55, "creativity": 35},
+        "riasec": {"C": 65, "E": 55, "I": 50},
+    },
+    {
+        "name": "Водитель / Курьер / Экспедитор",
+        "direction": "logistics",
+        "axes": {"physical": 70, "stability": 65, "autonomy": 60, "detail": 45, "learning": 30, "communication": 35},
+        "riasec": {"R": 85, "C": 35, "I": 20},
+    },
+    {
+        "name": "Диспетчер транспорта / Логистический диспетчер",
+        "direction": "logistics",
+        "axes": {"communication": 80, "detail": 70, "risk": 55, "structure": 65, "stability": 60, "analysis": 50},
+        "riasec": {"E": 60, "C": 55, "S": 45},
+    },
+    {
+        "name": "Складской менеджер / Управляющий складом",
+        "direction": "logistics",
+        "axes": {"structure": 80, "detail": 75, "leadership": 65, "stability": 70, "communication": 55, "physical": 30},
+        "riasec": {"C": 70, "E": 60, "R": 35},
+    },
+    {
+        "name": "Таможенный брокер",
+        "direction": "logistics",
+        "axes": {"detail": 85, "structure": 80, "analysis": 70, "stability": 75, "communication": 45, "creativity": 20},
+        "riasec": {"C": 85, "I": 50, "E": 30},
+    },
+    {
+        "name": "Пилот гражданской авиации",
+        "direction": "logistics",
+        "axes": {"detail": 85, "structure": 85, "risk": 40, "stability": 70, "physical": 50, "analysis": 65, "learning": 60},
+        "riasec": {"R": 65, "C": 70, "I": 50},
+    },
+
+# ================================================================
+# Строительство и недвижимость
+# ================================================================
+    {
+        "name": "Архитектор",
+        "direction": "construction",
+        "axes": {"creativity": 90, "analysis": 70, "detail": 70, "communication": 65, "structure": 60, "learning": 55},
+        "riasec": {"A": 90, "I": 50, "E": 40},
+    },
+    {
+        "name": "Прораб / Строительный мастер",
+        "direction": "construction",
+        "axes": {"leadership": 80, "structure": 75, "detail": 65, "communication": 60, "physical": 35, "risk": 40},
+        "riasec": {"E": 70, "R": 50, "C": 50},
+    },
+    {
+        "name": "Сметчик / Инженер-сметчик",
+        "direction": "construction",
+        "axes": {"detail": 90, "structure": 80, "analysis": 70, "stability": 75, "communication": 40, "creativity": 20},
+        "riasec": {"C": 85, "I": 55, "E": 25},
+    },
+    {
+        "name": "Риелтор / Менеджер по недвижимости",
+        "direction": "construction",
+        "axes": {"communication": 85, "risk": 55, "empathy": 60, "leadership": 55, "detail": 45, "stability": 40},
+        "riasec": {"E": 80, "S": 55, "A": 30},
+    },
+    {
+        "name": "Проектировщик (электрика, сантехника, вентиляция)",
+        "direction": "construction",
+        "axes": {"detail": 80, "structure": 75, "analysis": 70, "creativity": 40, "learning": 55, "autonomy": 55},
+        "riasec": {"I": 65, "C": 60, "R": 45},
+    },
+
+# ================================================================
+# Сельское хозяйство и экология
+# ================================================================
+    {
+        "name": "Агроном",
+        "direction": "agriculture",
+        "axes": {"analysis": 70, "detail": 65, "physical": 50, "learning": 65, "structure": 55, "creativity": 30},
+        "riasec": {"I": 65, "R": 55, "C": 40},
+    },
+    {
+        "name": "Зоотехник / Ветеринарный фельдшер",
+        "direction": "agriculture",
+        "axes": {"empathy": 60, "detail": 70, "physical": 55, "analysis": 60, "stability": 60, "learning": 55},
+        "riasec": {"S": 60, "R": 55, "I": 50},
+    },
+    {
+        "name": "Лесник / Охотовед",
+        "direction": "agriculture",
+        "axes": {"physical": 70, "autonomy": 75, "stability": 60, "detail": 45, "learning": 40, "communication": 30},
+        "riasec": {"R": 75, "I": 40, "S": 20},
+    },
+    {
+        "name": "Эколог-технолог / Эколог-лаборант",
+        "direction": "agriculture",
+        "axes": {"detail": 75, "structure": 65, "analysis": 65, "stability": 60, "learning": 55, "creativity": 25},
+        "riasec": {"I": 55, "C": 60, "R": 40},
+    },
+
+# ================================================================
+# Военное дело и безопасность
+# ================================================================
+    {
+        "name": "Военный / Военнослужащий",
+        "direction": "security",
+        "axes": {"physical": 85, "leadership": 70, "stability": 75, "structure": 80, "risk": 70, "detail": 55, "autonomy": 40},
+        "riasec": {"R": 80, "E": 65, "C": 60},
+    },
+    {
+        "name": "Полицейский / Сотрудник МВД",
+        "direction": "security",
+        "axes": {"physical": 75, "risk": 65, "communication": 65, "structure": 75, "stability": 70, "detail": 55, "leadership": 50},
+        "riasec": {"R": 70, "C": 65, "E": 50},
+    },
+    {
+        "name": "Частный охранник / Охранник",
+        "direction": "security",
+        "axes": {"physical": 70, "stability": 75, "structure": 70, "detail": 55, "risk": 50, "learning": 30, "communication": 40},
+        "riasec": {"R": 75, "C": 55, "E": 30},
+    },
+    {
+        "name": "Спасатель / Пожарный",
+        "direction": "security",
+        "axes": {"physical": 90, "risk": 75, "leadership": 55, "communication": 60, "stability": 60, "detail": 50},
+        "riasec": {"R": 80, "S": 55, "E": 40},
+    },
+
+# ================================================================
+# Гостиницы и туризм
+# ================================================================
+    {
+        "name": "Менеджер отеля / Управляющий гостиницей",
+        "direction": "hospitality",
+        "axes": {"leadership": 75, "communication": 80, "detail": 70, "structure": 70, "empathy": 60, "stability": 55},
+        "riasec": {"E": 75, "S": 60, "C": 60},
+    },
+    {
+        "name": "Официант / Бармен",
+        "direction": "hospitality",
+        "axes": {"communication": 75, "physical": 60, "detail": 45, "stability": 55, "empathy": 55, "structure": 40},
+        "riasec": {"S": 65, "R": 50, "E": 35},
+    },
+    {
+        "name": "Повар / Шеф-повар",
+        "direction": "hospitality",
+        "axes": {"creativity": 70, "detail": 75, "structure": 70, "physical": 65, "leadership": 60, "stability": 55},
+        "riasec": {"A": 65, "R": 60, "E": 50},
+    },
+    {
+        "name": "Кондитер / Пекарь",
+        "direction": "hospitality",
+        "axes": {"detail": 85, "structure": 80, "creativity": 55, "physical": 55, "stability": 65, "learning": 40},
+        "riasec": {"A": 60, "R": 60, "C": 65},
+    },
+    {
+        "name": "Тур-менеджер / Туроператор",
+        "direction": "hospitality",
+        "axes": {"communication": 80, "creativity": 60, "detail": 65, "structure": 60, "risk": 45, "learning": 50},
+        "riasec": {"E": 65, "A": 55, "S": 50},
+    },
+    {
+        "name": "Гид / Экскурсовод",
+        "direction": "hospitality",
+        "axes": {"communication": 90, "creativity": 70, "physical": 55, "detail": 45, "learning": 60, "empathy": 55},
+        "riasec": {"A": 70, "S": 60, "E": 50},
+    },
+    {
+        "name": "Сомелье / Бариста",
+        "direction": "hospitality",
+        "axes": {"detail": 70, "creativity": 60, "communication": 55, "physical": 50, "stability": 55, "learning": 50},
+        "riasec": {"A": 65, "R": 55, "S": 35},
+    },
+
+# ================================================================
+# Социальная работа и HR
+# ================================================================
+    {
+        "name": "Социальный работник",
+        "direction": "social",
+        "axes": {"empathy": 90, "communication": 80, "stability": 65, "detail": 55, "risk": 30, "creativity": 40, "analysis": 45},
+        "riasec": {"S": 90, "A": 35, "I": 25},
+    },
+    {
+        "name": "HR-директор / HRD",
+        "direction": "social",
+        "axes": {"leadership": 85, "empathy": 75, "communication": 80, "structure": 70, "analysis": 60, "detail": 55},
+        "riasec": {"E": 80, "S": 70, "C": 50},
+    },
+    {
+        "name": "Специалист по обучению и развитию (L&D)",
+        "direction": "social",
+        "axes": {"communication": 80, "empathy": 70, "creativity": 60, "learning": 75, "structure": 55, "detail": 50},
+        "riasec": {"S": 75, "A": 55, "I": 50},
+    },
+    {
+        "name": "Помощник / Ассистент руководителя / Секретарь",
+        "direction": "social",
+        "axes": {"detail": 80, "structure": 80, "communication": 70, "stability": 70, "creativity": 30, "analysis": 40},
+        "riasec": {"C": 75, "S": 55, "E": 30},
+    },
+
+# ================================================================
+# Спорт и фитнес
+# ================================================================
+    {
+        "name": "Тренер по фитнесу / Персональный тренер",
+        "direction": "sports",
+        "axes": {"physical": 80, "communication": 75, "empathy": 60, "leadership": 60, "learning": 55, "detail": 45},
+        "riasec": {"R": 75, "S": 55, "E": 50},
+    },
+    {
+        "name": "Спортсмен / Профессиональный спортсмен",
+        "direction": "sports",
+        "axes": {"physical": 95, "risk": 60, "autonomy": 70, "detail": 50, "stability": 45, "communication": 40},
+        "riasec": {"R": 90, "E": 40, "A": 30},
+    },
+    {
+        "name": "Спортивный судья / Арбитр",
+        "direction": "sports",
+        "axes": {"detail": 75, "structure": 70, "risk": 50, "communication": 60, "stability": 65, "leadership": 50},
+        "riasec": {"C": 65, "R": 50, "E": 45},
+    },
+
+# ================================================================
+# Кулинария и пищевое производство
+# ================================================================
+    {
+        "name": "Повар-универсал",
+        "direction": "culinary",
+        "axes": {"physical": 70, "detail": 70, "creativity": 60, "structure": 65, "stability": 55, "learning": 50},
+        "riasec": {"R": 70, "A": 55, "C": 50},
+    },
+    {
+        "name": "Кондитер",
+        "direction": "culinary",
+        "axes": {"detail": 85, "structure": 80, "creativity": 60, "physical": 55, "stability": 60, "learning": 40},
+        "riasec": {"A": 60, "R": 60, "C": 65},
+    },
+    {
+        "name": "Пекарь",
+        "direction": "culinary",
+        "axes": {"physical": 65, "detail": 75, "structure": 75, "stability": 70, "creativity": 40, "learning": 35},
+        "riasec": {"R": 70, "C": 60, "A": 35},
+    },
+    {
+        "name": "Сметанодел / Технолог пищевой продукции",
+        "direction": "culinary",
+        "axes": {"detail": 80, "structure": 75, "analysis": 70, "stability": 70, "learning": 55, "creativity": 30},
+        "riasec": {"I": 60, "C": 70, "R": 45},
+    },
+
+]
+
+# ---------------------------------------------------------------------------
+# Полный каталог hh.ru (524 профессии) — используется как основная база.
+# Ручной список выше (PROFESSIONS_MANUAL) сохранён как эталон/резерв.
+# ---------------------------------------------------------------------------
+
+from ._professions_gen import PROFESSIONS_HH  # noqa: E402
+
+PROFESSIONS: list[dict] = PROFESSIONS_HH
+
+# ---------------------------------------------------------------------------
+# Справочники
+# ---------------------------------------------------------------------------
+
+# direction_id -> {name, professions: [...]}
+DIRECTION_MAP: dict[str, dict] = {}
+for d in DIRECTIONS:
+    DIRECTION_MAP[d["id"]] = {"name": d["name"], "professions": []}
+
+for p in PROFESSIONS:
+    did = p["direction"]
+    if did in DIRECTION_MAP:
+        DIRECTION_MAP[did]["professions"].append(p["name"])
+    else:
+        DIRECTION_MAP[did] = {"name": d["name"], "professions": [p["name"]]}
+
+
+def get_directions() -> list[dict]:
+    """All directions with profession counts."""
+    out = []
+    for d in DIRECTIONS:
+        did = d["id"]
+        dm = DIRECTION_MAP.get(did, {"name": d["name"], "professions": []})
+        out.append({"id": did, "name": d["name"], "count": len(dm["professions"])})
+    return out
+
+
+def get_professions_by_direction(direction_id: str) -> list[str]:
+    """Return list of profession names in a direction."""
+    dm = DIRECTION_MAP.get(direction_id)
+    return dm["professions"] if dm else []
+
+
+def get_profession(name: str) -> dict | None:
+    """Look up a profession by exact name. Returns axes + riasec or None."""
+    for p in PROFESSIONS:
+        if p["name"] == name:
+            return p
+    return None
+
+
+def get_professions_matching_axis(axis_name: str, min_weight: int = 70) -> list[dict]:
+    """Return professions that require at least min_weight% of a given axis."""
+    results = []
+    for p in PROFESSIONS:
+        w = p["axes"].get(axis_name, 0)
+        if w >= min_weight:
+            results.append({"name": p["name"], "direction": p["direction"], "weight": w})
+    results.sort(key=lambda x: -x["weight"])
+    return results
+
+
+def get_professions_matching_riasec(riasec_code: str, min_weight: int = 70) -> list[dict]:
+    """Return professions that require at least min_weight% of a RIASEC code."""
+    results = []
+    for p in PROFESSIONS:
+        w = p["riasec"].get(riasec_code, 0)
+        if w >= min_weight:
+            results.append({"name": p["name"], "direction": p["direction"], "weight": w})
+    results.sort(key=lambda x: -x["weight"])
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Сравнение профиля с профессиями
+# ---------------------------------------------------------------------------
+
+def _profile_axes(profile: dict) -> dict[str, float]:
+    """12 axes 0..100 from the profile (tests included when present)."""
+    traits = profile.get("traits") or profile.get("traits_base") or {}
+    out = {a: 50.0 for a in AXES}
+    for item in traits.get("axes", []):
+        if item.get("axis") in out:
+            out[item["axis"]] = float(item.get("mean", 50))
+    return out
+
+
+def _profile_riasec(profile: dict) -> dict[str, float]:
+    """RIASEC 0..100. Falls back to a projection of the trait axes."""
+    tests = profile.get("tests") or {}
+    riasec = tests.get("riasec") or {}
+    out = {k: 0.0 for k in RIASEC}
+    if riasec:
+        for k in RIASEC:
+            out[k] = float(riasec.get(k, 0))
+        return out
+    # Fallback: project axes to RIASEC
+    axes = _profile_axes(profile)
+    AXIS_TO_RIASEC = {
+        "physical": "R", "analysis": "I", "creativity": "A",
+        "empathy": "S", "leadership": "E", "structure": "C",
+    }
+    for axis, code in AXIS_TO_RIASEC.items():
+        out[code] = axes.get(axis, 50.0)
+    return out
+
+
+def _dot_product(a: dict, b: dict, keys: tuple) -> float:
+    """Dot product of two dicts over given keys. Returns 0..100."""
+    sum_ab = 0.0
+    sum_b2 = 0.0
+    for k in keys:
+        va = a.get(k, 0)
+        vb = b.get(k, 0)
+        sum_ab += va * vb
+        sum_b2 += vb * vb
+    if sum_b2 == 0:
+        return 0.0
+    # Normalize by person's magnitude
+    sum_a2 = sum(v * v for v in [a.get(k, 0) for k in keys])
+    norm_a = sum_a2 ** 0.5
+    norm_b = sum_b2 ** 0.5
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return (sum_ab / (norm_a * norm_b)) * 100.0
+
+
+def match(profile: dict, direction_id: str | None = None,
+          limit: int = 50) -> list[dict]:
+    """Match a profile against all professions, return top matches.
+
+    For each profession we compute cosine similarity between the person's
+    axis vector and the profession's requirement vector. RIASEC similarity
+    is computed separately and blended (60% axes + 40% RIASEC).
+
+    Returns list of {name, direction, direction_name, score, axes_score,
+                     riasec_score, axes_breakdown, riasec_breakdown}.
+    """
+    axes = _profile_axes(profile)
+    riasec = _profile_riasec(profile)
+
+    axis_keys = tuple(AXES)
+    riasec_keys = tuple(RIASEC)
+
+    results: list[dict] = []
+
+    for p in PROFESSIONS:
+        if direction_id and p["direction"] != direction_id:
+            continue
+
+        pa = p["axes"]
+        pr = p["riasec"]
+
+        # Axes similarity (cosine)
+        axes_score = _dot_product(axes, pa, axis_keys)
+
+        # RIASEC similarity (cosine)
+        riasec_score = _dot_product(riasec, pr, riasec_keys)
+
+        # Blend: axes are more predictive, RIASEC is interest
+        if pa:
+            total = 0.6 * axes_score + 0.4 * riasec_score
+        else:
+            total = riasec_score
+
+        results.append({
+            "name": p["name"],
+            "direction": p["direction"],
+            "direction_name": DIRECTION_MAP.get(p["direction"], {}).get("name", ""),
+            "score": round(total),
+            "axes_score": round(axes_score),
+            "riasec_score": round(riasec_score),
+            "axes_breakdown": {k: pa.get(k, 0) for k in pa},
+            "riasec_breakdown": {k: pr.get(k, 0) for k in pr},
+            "salary_from": (p.get("salary") or {}).get("from"),
+            "salary_to": (p.get("salary") or {}).get("to"),
+            "area": p.get("area", ""),
+            "description": p.get("description", ""),
+            "duties": p.get("duties", []),
+        })
+
+    results.sort(key=lambda x: -x["score"])
+    return results[:limit]
+
+
+def match_by_name(profile: dict, profession_name: str) -> dict | None:
+    """Match a single profession against the profile."""
+    prof = get_profession(profession_name)
+    if not prof:
+        return None
+
+    axes = _profile_axes(profile)
+    riasec = _profile_riasec(profile)
+
+    axes_score = _dot_product(axes, prof["axes"], tuple(AXES))
+    riasec_score = _dot_product(riasec, prof["riasec"], tuple(RIASEC))
+
+    return {
+        "name": profession_name,
+        "direction": prof["direction"],
+        "direction_name": DIRECTION_MAP.get(prof["direction"], {}).get("name", ""),
+        "score": round(0.6 * axes_score + 0.4 * riasec_score),
+        "axes_score": round(axes_score),
+        "riasec_score": round(riasec_score),
+        "axes_breakdown": {k: prof["axes"].get(k, 0) for k in prof["axes"]},
+        "riasec_breakdown": {k: prof["riasec"].get(k, 0) for k in prof["riasec"]},
+        "description": prof.get("description", ""),
+        "duties": prof.get("duties", []),
+    }

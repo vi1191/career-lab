@@ -113,6 +113,8 @@ NAME_NUMBER_TRAITS = {
     7:  {"analysis": 85, "autonomy": 75, "learning": 75},
     8:  {"leadership": 80, "structure": 75, "risk": 65, "detail": 65},
     9:  {"empathy": 75, "creativity": 70, "leadership": 65, "communication": 70},
+    11: {"empathy": 85, "creativity": 80, "learning": 80, "analysis": 70},
+    22: {"structure": 85, "leadership": 80, "analysis": 75, "detail": 75},
 }
 
 

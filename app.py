@@ -1,6 +1,6 @@
 """Career Lab — local web application.
 
-    python career_lab/app.py
+    python app.py
 
 Serves the UI on http://127.0.0.1:8010 and opens the browser.
 Standard library only: nothing to install.
@@ -19,9 +19,9 @@ from urllib.parse import parse_qs, unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from core import storage, portrait, tests as testbank, glossary   # noqa: E402
+from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core.profile import build, CITIES, _default_profile           # noqa: E402
-from core import hh, vacancy, geocode as geo                       # noqa: E402
+from core import hh, vacancy, geocode as geo, space, forecast     # noqa: E402
 
 WEB = os.path.join(HERE, "web")
 PORT = 8010
@@ -38,8 +38,10 @@ MIME = {
 RE_PROFILE = re.compile(r"^/api/profiles/([^/]+)$")
 RE_PORTRAIT = re.compile(r"^/api/profiles/([^/]+)/portrait$")
 RE_TESTS = re.compile(r"^/api/profiles/([^/]+)/tests$")
+RE_SPACE = re.compile(r"^/api/profiles/([^/]+)/space$")
 RE_EXPORT = re.compile(r"^/api/profiles/([^/]+)/export$")
 RE_VACANCIES = re.compile(r"^/api/vacancies(/meta)?$")
+RE_FORECAST = re.compile(r"^/api/profiles/([^/]+)/forecast$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -102,14 +104,66 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/default":
             return self._json(_default_profile())
 
+        # -------------------------------------------------------- professions
+        if path == "/api/professions":
+            direction_id = query.get("direction", [None])[0]
+            if direction_id:
+                profs = professions.get_professions_by_direction(direction_id)
+                return self._json({"direction": direction_id, "professions": profs})
+            return self._json({"directions": professions.get_directions(),
+                               "count": len(professions.PROFESSIONS)})
+
+        if path == "/api/professions/match":
+            pid = query.get("profile", [None])[0]
+            if not pid:
+                return self._error("нужен profile")
+            prof = storage.load_profile(pid)
+            if not prof:
+                return self._error("профиль не найден", 404)
+            direction_id = query.get("direction", [None])[0]
+            limit = max(5, min(600, int(query.get("limit", ["50"])[0])))
+            results = professions.match(prof, direction_id, limit)
+            return self._json({
+                "matches": results,
+                "count": len(results),
+                "total": len(professions.PROFESSIONS),
+                "directions": professions.get_directions(),
+            })
+
+        if path == "/api/professions/axes":
+            return self._json({"axes": professions.AXES,
+                               "axes_ru": professions.AXES_RU,
+                               "riasec": professions.RIASEC_NAMES})
+
+        if path == "/api/professions/compare":
+            pid = query.get("profile", [None])[0]
+            pname = query.get("name", [None])[0]
+            if not pid or not pname:
+                return self._error("нужны profile и name")
+            prof = storage.load_profile(pid)
+            if not prof:
+                return self._error("профиль не найден", 404)
+            result = professions.match_by_name(prof, pname)
+            if not result:
+                return self._error(f"профессия не найдена: {pname}")
+            axes = professions._profile_axes(prof)
+            result["profile_axes"] = {k: round(v) for k, v in axes.items()}
+            return self._json(result)
+
         if path == "/api/vacancies/meta":
             py = hh.find_playwright_python()
+            pid = query.get("profile", [None])[0]
+            prof = storage.load_profile(pid) if pid else None
+            if not prof:
+                items = storage.list_profiles()
+                prof = storage.load_profile(items[0]["id"]) if items else None
             return self._json({
                 "areas": hh.area_list(),
                 "weights": vacancy.explain_weights(),
                 "cache": hh.cache_stats(),
                 "playwright": bool(py),
                 "playwright_python": py or "",
+                "suggestions": vacancy.suggest_queries(prof, 6) if prof else [],
             })
 
         if path == "/api/vacancies":
@@ -122,6 +176,36 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error("профиль не найден", 404)
             with_tests = (query.get("tests", ["0"])[0] == "1")
             return self._json(portrait.build(prof, with_tests=with_tests))
+
+        m = RE_SPACE.match(path)
+        if m:
+            prof = storage.load_profile(m.group(1))
+            if not prof:
+                return self._error("профиль не найден", 404)
+            try:
+                utc_raw = query.get("utc", [None])[0]
+                scene = space.scene(
+                    prof,
+                    date_iso=query.get("date", [None])[0],
+                    time_str=query.get("time", [None])[0],
+                    utc_override=float(utc_raw) if utc_raw not in (None, "") else None)
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}")
+            return self._json(scene)
+
+        m = RE_FORECAST.match(path)
+        if m:
+            prof = storage.load_profile(m.group(1))
+            if not prof:
+                return self._error("профиль не найден", 404)
+            try:
+                date_iso = query.get("date", [None])[0]
+                from datetime import date as _date
+                d = _date.fromisoformat(date_iso) if date_iso else _date.today()
+                f = forecast.build(prof, on_date=d)
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}")
+            return self._json(f)
 
         m = RE_EXPORT.match(path)
         if m:
@@ -158,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # -------------------------------------------------------- vacancies
     def _vacancies(self, query: dict):
-        q = (query.get("query", ["Python"])[0] or "Python").strip()
+        q = (query.get("query", [""])[0] or "").strip()
         try:
             area = int(query.get("area", ["1"])[0])
             pages = max(1, min(5, int(query.get("pages", ["2"])[0])))
@@ -178,20 +262,41 @@ class Handler(BaseHTTPRequestHandler):
         if not prof:
             return self._error("профиль не найден", 404)
 
+        # Empty query means "подбери по профилю": the matrix and traits are
+        # not IT-specific, so the search must not be either.
+        if q:
+            queries = [q]
+        else:
+            queries = vacancy.suggest_queries(prof, 3)
+            if not queries:
+                queries = ["менеджер"]
+
         try:
-            raw = hh.search(q, area, pages, min_salary, refresh=refresh)
+            raw = hh.search(queries, area, pages, min_salary, refresh=refresh)
         except RuntimeError as exc:
             return self._json({"error": str(exc), "need_playwright": True}, 503)
 
+        # The search list hides the street and map marker; fetch details for
+        # the strongest candidates before the final scoring pass.
         prefs = {"min_salary": min_salary, "work_format": work_format}
-        ranked = vacancy.rank(raw, prof, prefs, min_score, query=q)
+        prelim = vacancy.rank(raw, prof, prefs, 0, queries=queries)
+        hh.enrich(raw, ids=[v.get("id") for v in prelim[:40]], limit=40)
+
+        ranked = vacancy.rank(raw, prof, prefs, min_score, queries=queries)
 
         # Geocode only what the map will actually show (Nominatim is 1 req/sec).
+        # Detail pages already carry exact marker coordinates, so most points
+        # skip the network entirely.
         for v in ranked[:40]:
-            v["geo"] = geo.geocode(v.get("address", ""), hh.area_name(area))
+            if v.get("lat") is not None and v.get("lng") is not None:
+                v["geo"] = {"lat": v["lat"], "lon": v["lng"],
+                            "precision": "exact", "query": v.get("address", "")}
+            else:
+                v["geo"] = geo.geocode(v.get("address", ""), hh.area_name(area))
 
         return self._json({
             "query": q,
+            "queries_used": queries,
             "area": area,
             "area_name": hh.area_name(area),
             "fetched": len(raw),
@@ -223,10 +328,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(f"плохой JSON: {exc}")
 
         if path == "/api/profiles":
+            # Keep the tests and B-ac answers when the same person is saved
+            # again: editing the birth form must not wipe measured results.
+            pid = storage.slugify(data.get("name") or "Без имени",
+                                  data.get("date") or "1991-04-11")
+            old = storage.load_profile(pid)
+            if old:
+                if not data.get("tests") and old.get("tests"):
+                    data["tests"] = old["tests"]
+                if not data.get("bac") and old.get("bac"):
+                    data["bac"] = old["bac"]
+                data["id"] = pid
             try:
                 prof = build(data)
             except Exception as exc:
                 return self._error(f"{type(exc).__name__}: {exc}")
+            if old:
+                prof["id"] = pid
             return self._json(storage.save_profile(prof))
 
         if path == "/api/import":

@@ -371,6 +371,138 @@ function renderName(n) {
   return el;
 }
 
+const PLANET_RU = {
+  sun: "Солнце", moon: "Луна", mercury: "Меркурий", venus: "Венера",
+  mars: "Марс", jupiter: "Юпитер", saturn: "Сатурн", uranus: "Уран",
+  neptune: "Нептун", pluto: "Плутон",
+};
+
+const localIso = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` +
+  `-${String(d.getDate()).padStart(2, "0")}`;
+
+const dayRu = (iso) => {
+  const d = new Date(iso + "T12:00:00");
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+};
+
+// Daily forecast is computed on the server from real ephemerides, so it loads
+// on its own after the rest of the profile is already on screen.
+function renderForecast() {
+  const el = card("", null);
+  el.classList.add("fcCard");
+  const h = document.createElement("h3");
+  const title = document.createElement("span");
+  title.id = "fcTitle";
+  title.textContent = "Прогноз на сегодня";
+  h.appendChild(title);
+  const tag = document.createElement("span");
+  tag.className = "tag";
+  tag.textContent = "локальный расчёт";
+  h.appendChild(tag);
+  el.appendChild(h);
+
+  const bar = document.createElement("div");
+  bar.className = "fcBar";
+  bar.innerHTML =
+    `<span class="note">дата</span><input type="date" id="fcDate">` +
+    `<button id="fcToday" class="ghost">сегодня</button>` +
+    `<span class="note" id="fcStatus"></span>`;
+  el.appendChild(bar);
+
+  const body = document.createElement("div");
+  body.id = "fcBody";
+  body.className = "fcBody";
+  body.innerHTML = '<span class="note">считается…</span>';
+  el.appendChild(body);
+
+  el.querySelector("#fcToday").addEventListener("click", () => {
+    el.querySelector("#fcDate").value = localIso();
+    loadForecast();
+  });
+  el.querySelector("#fcDate").addEventListener("change", loadForecast);
+  el.querySelector("#fcDate").value = localIso();
+  return el;
+}
+
+async function loadForecast() {
+  const box = document.getElementById("fcBody");
+  const status = document.getElementById("fcStatus");
+  if (!box || !state.profileId) return;
+  const iso = (document.getElementById("fcDate") || {}).value || localIso();
+  box.innerHTML = '<span class="note">считается…</span>';
+  if (status) status.textContent = "";
+  try {
+    const f = await api.get(`/api/profiles/${state.profileId}/forecast?date=${iso}`);
+    paintForecast(box, f);
+  } catch (e) {
+    box.innerHTML = "";
+    const err = document.createElement("div");
+    err.className = "note";
+    err.textContent = "Прогноз не рассчитался: " + e.message;
+    box.appendChild(err);
+  }
+}
+
+function paintForecast(box, f) {
+  const t = document.getElementById("fcTitle");
+  if (t) t.textContent = f.date === localIso() ? "Прогноз на сегодня" : `Прогноз на ${dayRu(f.date)}`;
+
+  const m = f.moon || {};
+  const chips = [
+    `☽ ${esc(m.sign || "—")} · ${esc(m.phase || "")} · ${Math.round((m.illum || 0) * 100)}%`,
+    `стихия дня: ${esc(f.dominant_element || "—")}`,
+  ];
+  const retro = f.retrograde || [];
+  chips.push(retro.length
+    ? "ретро: " + retro.map((k) => esc(PLANET_RU[k] || k)).join(", ")
+    : "ретроградных планет нет");
+
+  box.innerHTML = "";
+
+  const cw = document.createElement("div");
+  cw.className = "fcChips";
+  cw.innerHTML = chips.map((c) => `<span class="fcChip">${c}</span>`).join("");
+  box.appendChild(cw);
+
+  const sum = document.createElement("p");
+  sum.className = "fcSummary";
+  sum.textContent = f.summary || "";
+  box.appendChild(sum);
+
+  const tr = f.transits || [];
+  if (tr.length) {
+    const cap = document.createElement("div");
+    cap.className = "fcCap";
+    cap.textContent = "Транзиты дня к натальной карте";
+    box.appendChild(cap);
+    const ul = document.createElement("ul");
+    ul.className = "fcTransits";
+    for (const line of tr) {
+      const li = document.createElement("li");
+      li.textContent = line;
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+  } else {
+    const p = document.createElement("p");
+    p.className = "note";
+    p.textContent = "Заметных аспектов к натальной карте сегодня нет — " +
+      "обычный день без астрологических акцентов.";
+    box.appendChild(p);
+  }
+
+  const det = document.createElement("details");
+  det.className = "fcDisc";
+  const s = document.createElement("summary");
+  s.textContent = "как это считается и почему это не предсказание";
+  const dp = document.createElement("p");
+  dp.textContent = f.disclaimer || "";
+  det.append(s, dp);
+  box.appendChild(det);
+}
+
 function renderProfile(p) {
   const c = $("#view-profile");
   c.innerHTML = "";
@@ -380,9 +512,11 @@ function renderProfile(p) {
     renderTraits(axes, p.tests && Object.keys(p.tests).length ? "Сводка черт · с тестами" : "Сводка черт · без тестов"),
     renderMatrix(p.matrix),
     renderSky(p),
+    renderForecast(),
     renderChinese(p.chinese),
     renderName(p.name)
   );
+  loadForecast();
 }
 
 // -------------------------------------------------------------- portrait
@@ -390,11 +524,12 @@ function renderProfile(p) {
 function renderPortrait(pt) {
   const c = $("#portraitBody");
   c.innerHTML = "";
+  const d = pt.diff || null;
 
   const head = card("", null);
   head.classList.add("hero");
   const h = document.createElement("div");
-  h.className = "portraitHead";
+  h.className = "portraitHead" + (d && d.headline_changed ? " pChanged" : "");
   h.textContent = pt.headline;
   head.appendChild(h);
   c.appendChild(head);
@@ -402,25 +537,67 @@ function renderPortrait(pt) {
   const sum = card("Коротко о тебе", null);
   const sp = document.createElement("div");
   sp.className = "portraitSummary";
-  sp.innerHTML = pt.summary.map((x) => `<p>${x}</p>`).join("");
+  const sumMarks = (d && d.summary) || [];
+  sp.innerHTML = pt.summary.map((x, i) =>
+    `<p${sumMarks.includes(i) ? ' class="pChanged"' : ""}>${x}</p>`).join("");
   sum.appendChild(sp);
   c.appendChild(sum);
 
+  if (d) {
+    const panel = document.createElement("div");
+    panel.className = "diffPanel";
+    const axes = d.axes || [];
+    const chips = axes.map((a) =>
+      `<span class="chip">${esc(a.label)}: ${a.base} → ${a.now}
+        <b class="${a.up ? "up" : "down"}">${a.delta > 0 ? "+" : ""}${a.delta}</b></span>`
+    ).join("");
+    const moved = d.sections_moved || [];
+    const added = d.sections_added || [];
+    const parts = [];
+    parts.push(axes.length
+      ? `Тесты сдвинули ${axes.length} из 12 осей. Сильнее всего: <b>${esc(axes[0].label)}</b> (${axes[0].delta > 0 ? "+" : ""}${axes[0].delta}).`
+      : "Оси не сдвинулись: тесты подтвердили базовый профиль.");
+    if (moved.length) parts.push(`Переписаны разделы: ${moved.map(esc).join(", ")}.`);
+    if (added.length) parts.push(`Добавлены разделы: ${added.map(esc).join(", ")}.`);
+    parts.push("Совпадения с профессиями и подбор вакансий считаются по этим же осям, поэтому после тестов проценты меняются.");
+    panel.innerHTML =
+      `<h4>Что изменили тесты</h4>` +
+      `<div>${parts.join(" ")}</div>` +
+      (chips ? `<div class="diffAxes">${chips}</div>` : "") +
+      `<div class="diffLegend">
+         <span><i style="background:#38bdf8"></i>изменено тестами</span>
+         <span><i style="background:#84cc16"></i>добавлено тестами</span>
+       </div>`;
+    c.appendChild(panel);
+  }
+
   for (const s of pt.sections) {
     const el = card(s.title, null);
+    if (s.added) el.classList.add("secAdded");
+    else if (s.changed) el.classList.add("secMoved");
+    const pMarks = (s.changed && s.changed.paragraphs) || [];
+    const bMarks = (s.changed && s.changed.bullets) || [];
+    const pCls = (i) => s.added ? "pAdded" : (pMarks.includes(i) ? "pChanged" : "");
+    const bCls = (i) => s.added ? "liAdded" : (bMarks.includes(i) ? "liChanged" : "");
     if (s.paragraphs && s.paragraphs.length) {
-      const d = document.createElement("div");
-      d.className = "psec";
-      d.style.marginTop = "0";
-      d.innerHTML = s.paragraphs.map((x) => `<p>${x}</p>`).join("");
-      el.appendChild(d);
+      const d2 = document.createElement("div");
+      d2.className = "psec";
+      d2.style.marginTop = "0";
+      d2.innerHTML = s.paragraphs.map((x, i) => {
+        const cls = pCls(i);
+        return `<p${cls ? ` class="${cls}"` : ""}>${x}</p>`;
+      }).join("");
+      el.appendChild(d2);
     }
     if (s.bullets && s.bullets.length) {
-      const d = document.createElement("div");
-      d.className = "psec";
-      d.style.marginTop = "0";
-      d.innerHTML = `<ul>${s.bullets.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
-      el.appendChild(d);
+      const d2 = document.createElement("div");
+      d2.className = "psec";
+      d2.style.marginTop = "0";
+      d2.innerHTML = `<ul>${s.bullets.map((x, i) => {
+        const cls = bCls(i);
+        return `<li${cls ? ` class="${cls}"` : ""}>${esc(x)}</li>`;
+      }).join("")}</ul>`;
+      el.appendChild(d2);
     }
     c.appendChild(el);
   }
@@ -498,39 +675,50 @@ function fillForm(b) {
   f.name.value = b.name;
   f.date.value = b.date;
   f.time.value = b.time;
+  f.place.value = b.place || "Москва";
   f.lat.value = b.lat;
   f.lon.value = b.lon;
   f.utc.value = b.utc;
-  const sel = $("#city");
-  sel.value = [...sel.options].some((o) => o.value === b.place) ? b.place : "";
+  f.gender.value = b.gender || "";
 }
 
 async function loadCities() {
   state.cities = await api.get("/api/cities");
-  const sel = $("#city");
-  sel.innerHTML = '<option value="">— другая точка —</option>' +
-    Object.keys(state.cities).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-  sel.onchange = () => {
-    const c = state.cities[sel.value];
-    if (!c) return;
+  const dl = $("#cityList");
+  dl.innerHTML = Object.keys(state.cities)
+    .map((c) => `<option value="${esc(c)}">`).join("");
+
+  // Choosing a known city fills coordinates; a free-form city keeps them
+  // empty and the server geocodes it through Nominatim.
+  $("#city").addEventListener("input", () => {
+    const val = $("#city").value.trim();
+    const c = state.cities[val];
     const f = $("#form").elements;
-    f.lat.value = c.lat;
-    f.lon.value = c.lon;
-    f.utc.value = c.utc;
-  };
+    if (c) {
+      f.lat.value = c.lat;
+      f.lon.value = c.lon;
+      f.utc.value = c.utc;
+    } else {
+      f.lat.value = "";
+      f.lon.value = "";
+    }
+  });
 }
 
 async function submitForm(ev) {
   ev.preventDefault();
   const f = $("#form").elements;
+  const auto = $("#utcAuto").checked;
+  const place = f.place.value.trim() || "Москва";
   const body = {
     name: f.name.value.trim() || "Без имени",
     date: f.date.value,
     time: f.time.value,
-    place: $("#city").value || "указано вручную",
+    place: place,
     lat: parseFloat(f.lat.value) || 0,
     lon: parseFloat(f.lon.value) || 0,
-    utc: parseInt(f.utc.value, 10) || 0,
+    utc: auto ? null : (parseInt(f.utc.value, 10) || 0),
+    gender: f.gender.value || null,
   };
   const btn = $("#form button.primary");
   btn.disabled = true;
@@ -542,7 +730,9 @@ async function submitForm(ev) {
     localStorage.setItem("careerlab.profile", prof.id);
     await loadPeople();
     renderProfile(prof);
-    $("#saved").textContent = "сохранено " + (prof.saved_at || "").replace("T", " ");
+    const note = prof.birth.utc_note ? " · " + prof.birth.utc_note : "";
+    $("#saved").textContent = "сохранено" + note;
+    if (window.Space) window.Space.onProfile();
     switchView("profile");
   } catch (e) {
     alert("Не вышло: " + e.message);
@@ -560,7 +750,12 @@ function switchView(name) {
   if (name === "portrait") loadPortrait();
   if (name === "tests" && window.Tests) window.Tests.render();
   if (name === "jobs") initJobs();
+  if (name === "professions") initProfessions();
   if (name === "people") loadPeople();
+  if (window.Space) {
+    if (name === "space") window.Space.open();
+    else window.Space.close();
+  }
 }
 
 async function selectProfile(id) {
@@ -573,6 +768,7 @@ async function selectProfile(id) {
   renderProfile(prof);
   $("#who").value = id;
   $("#saved").textContent = "профиль " + (prof.saved_at || "").replace("T", " ");
+  if (window.Space) window.Space.onProfile();
 }
 
 async function boot() {
@@ -612,7 +808,7 @@ const scoreClass = (s) => s >= 90 ? "s90" : s >= 80 ? "s80" : s >= 70 ? "s70" : 
 
 function jobsPrefs() {
   return {
-    query: $("#jobsQuery").value.trim() || "Python",
+    query: $("#jobsQuery").value.trim(),
     area: $("#jobsArea").value || "1",
     pages: $("#jobsPages").value || "2",
     min_salary: $("#jobsSalary").value || "0",
@@ -621,12 +817,12 @@ function jobsPrefs() {
 }
 
 function saveJobsPrefs() {
-  try { localStorage.setItem("careerlab.jobs", JSON.stringify(jobsPrefs())); } catch (e) {}
+  try { localStorage.setItem("careerlab.jobs.v2", JSON.stringify(jobsPrefs())); } catch (e) {}
 }
 
 function restoreJobsPrefs() {
   try {
-    const p = JSON.parse(localStorage.getItem("careerlab.jobs") || "{}");
+    const p = JSON.parse(localStorage.getItem("careerlab.jobs.v2") || "{}");
     if (p.query) $("#jobsQuery").value = p.query;
     if (p.pages) $("#jobsPages").value = p.pages;
     if (p.min_salary) $("#jobsSalary").value = p.min_salary;
@@ -637,9 +833,10 @@ function restoreJobsPrefs() {
 
 async function loadJobsMeta() {
   try {
-    jobsState.meta = await api.get("/api/vacancies/meta");
+    const qs = state.profileId ? "?profile=" + encodeURIComponent(state.profileId) : "";
+    jobsState.meta = await api.get("/api/vacancies/meta" + qs);
   } catch (e) {
-    jobsState.meta = { areas: [], weights: {}, playwright: false };
+    jobsState.meta = { areas: [], weights: {}, playwright: false, suggestions: [] };
   }
 
   const sel = $("#jobsArea");
@@ -655,6 +852,8 @@ async function loadJobsMeta() {
     wt.setAttribute("tabindex", "0");
   }
 
+  renderJobsChips(jobsState.meta.suggestions || []);
+
   const st = $("#jobsStatus");
   if (!jobsState.meta.playwright) {
     st.textContent = "нет Playwright";
@@ -664,6 +863,23 @@ async function loadJobsMeta() {
     st.className = "tag ok";
   }
   restoreJobsPrefs();
+}
+
+function renderJobsChips(list) {
+  const box = $("#jobsChips");
+  if (!box) return;
+  if (!list.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = '<span class="jobsChipsLabel">По профилю:</span>'
+    + list.map((q) => `<button class="jobChip" data-q="${esc(q)}">${esc(q)}</button>`).join("");
+  $$(".jobChip", box).forEach((b) => {
+    b.onclick = () => {
+      $("#jobsQuery").value = b.dataset.q;
+      runJobs(false);
+    };
+  });
 }
 
 function initJobsMap(lat = 55.7558, lon = 37.6173) {
@@ -777,6 +993,15 @@ function renderJobs(data) {
   const all = data.vacancies || [];
   const list = all.filter((v) => v.score >= jobsState.min);
   $("#jobsCount").textContent = `${list.length} из ${data.fetched} · ${data.area_name || ""}`;
+
+  const used = data.queries_used || [];
+  const qu = $("#jobsQueriesUsed");
+  if (qu) {
+    qu.textContent = used.length
+      ? (data.query ? `Запрос: ${used[0]}` : `Искали по профилю: ${used.join(", ")}`)
+      : "";
+  }
+
   renderJobList(list);
   drawJobMarkers(list);
 }
@@ -791,7 +1016,7 @@ async function runJobs(refresh = false) {
   $("#jobsStatus").textContent = "поиск";
   $("#jobsStatus").className = "tag";
   $("#jobsList").innerHTML = '<div class="empty">Собираю вакансии с hh.ru — '
-    + 'первый запрос занимает 15–40 секунд…</div>';
+    + 'первый запрос занимает 20–60 секунд…</div>';
 
   const p = jobsPrefs();
   saveJobsPrefs();
@@ -819,8 +1044,13 @@ async function runJobs(refresh = false) {
 }
 
 function initJobs() {
-  if (!jobsState.meta) loadJobsMeta().then(() => initJobsMap());
-  else initJobsMap();
+  const key = state.profileId || "";
+  if (!jobsState.meta || jobsState.profileKey !== key) {
+    jobsState.profileKey = key;
+    loadJobsMeta().then(() => initJobsMap());
+  } else {
+    initJobsMap();
+  }
   if (jobsState.map) setTimeout(() => jobsState.map.invalidateSize(), 60);
 }
 
@@ -894,6 +1124,155 @@ $("#exportAll").onclick = () => {
 $$("#portraitToggle button").forEach((b) => {
   b.classList.toggle("on", (b.dataset.mode === "1") === state.portraitMode);
 });
+
+// ---------------------------------------------------------------- professions
+
+const PROF_COLORS = ["#38bdf8", "#84cc16", "#eab308", "#f97316", "#ef4444",
+                     "#a78bfa", "#06b6d4", "#ec4899", "#14b8a6", "#f43f5e"];
+
+let profMatchesAll = [];  // all matches for filtering
+let profShown = [];       // currently rendered subset (for modal lookup)
+
+const AXIS_RU_SHORT = {
+  structure: "Структура", analysis: "Анализ", creativity: "Творчество",
+  communication: "Общение", leadership: "Лидерство", empathy: "Эмпатия",
+  risk: "Скорость и риск", detail: "Точность", autonomy: "Самостоятельность",
+  learning: "Обучаемость", stability: "Устойчивость", physical: "Движение",
+};
+
+function renderProfMatches(matches) {
+  const box = $("#profTop");
+  profShown = matches;
+  if (!matches.length) {
+    box.innerHTML = "<div class=\"empty\">Нет совпадений</div>";
+    return;
+  }
+  box.innerHTML = matches.map((m, i) => {
+    const color = PROF_COLORS[i % PROF_COLORS.length];
+    const bar = Math.max(0, Math.min(100, ((m.score - 50) / 50) * 100));
+    const axes = Object.entries(m.axes_breakdown || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: ${v}%</span>`)
+      .join("");
+    const salary = m.salary_from != null && m.salary_to != null
+      ? `<span style="font-size:12px;color:#94a3b8">₽${(m.salary_from/1e3).toFixed(0)}к–${(m.salary_to/1e3).toFixed(0)}к</span>`
+      : "";
+    return `<div class="profMatch" data-idx="${i}" title="Нажмите, чтобы узнать подробнее"
+        style="border-left:3px solid ${color}">
+      <div class="profMatchHead">
+        <span class="profScore" style="color:${color}">${m.score}%</span>
+        <span class="profName">${esc(m.name)}</span>
+        ${salary}
+        <span class="profScore" style="color:#888;font-size:12px">оси=${m.axes_score}% ри=${m.riasec_score}%</span>
+      </div>
+      <div class="profBar"><i style="width:${bar}%;background:${color}"></i></div>
+      <div class="profChips">${axes}</div>
+    </div>`;
+  }).join("");
+}
+
+function showProfModal(m) {
+  const modal = $("#profModal");
+  const body = $("#profModalBody");
+  if (!modal || !body) return;
+
+  const dir = m.direction_name || m.direction || "";
+  const salary = (m.salary_from != null && m.salary_to != null)
+    ? `<span class="chip">₽${Math.round(m.salary_from / 1e3)}к–${Math.round(m.salary_to / 1e3)}к</span>`
+    : "";
+  const area = m.area ? `<span class="chip">${esc(m.area)}</span>` : "";
+  const duties = (m.duties || []).length
+    ? `<div class="profModalSection"><h4>Примерные обязанности</h4>
+         <ul>${m.duties.map(d => `<li>${esc(d)}</li>`).join("")}</ul></div>`
+    : "";
+  const description = m.description
+    ? `<div class="profModalSection"><h4>Кратко о профессии</h4>
+         <p>${esc(m.description)}</p></div>`
+    : "";
+  const axes = Object.entries(m.axes_breakdown || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: <b>${v}%</b></span>`)
+    .join("");
+
+  body.innerHTML = `
+    <h3 class="profModalTitle">${esc(m.name)}</h3>
+    <div class="profModalMeta">
+      <span class="chip" style="color:#38bdf8">совпадение ${m.score}%</span>
+      ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
+      ${salary}${area}
+    </div>
+    ${description}
+    ${duties}
+    <div class="profModalSection"><h4>Требования по чертам</h4>
+      <div class="profModalAxes">${axes}</div></div>`;
+
+  modal.classList.remove("hidden");
+}
+
+function closeProfModal() {
+  const modal = $("#profModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+if ($("#profTop")) {
+  $("#profTop").addEventListener("click", (e) => {
+    const cardEl = e.target.closest(".profMatch");
+    if (!cardEl) return;
+    const m = profShown[Number(cardEl.dataset.idx)];
+    if (m) showProfModal(m);
+  });
+}
+
+if ($("#profModal")) {
+  $("#profModalClose").addEventListener("click", closeProfModal);
+  $("#profModal").addEventListener("click", (e) => {
+    if (e.target === $("#profModal")) closeProfModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeProfModal();
+  });
+}
+
+async function initProfessions() {
+  if (!state.profileId) return;
+  const st = $("#profStatus");
+  st.textContent = "загрузка";
+  st.className = "tag";
+  try {
+    // Загружаем все 524 совпадения
+    const d = await api.get(`/api/professions/match?profile=${state.profileId}&limit=524`);
+    profMatchesAll = (d.matches || []);
+
+    // Populate direction filter
+    const sel = $("#profDirection");
+    sel.innerHTML = '<option value="">Все направления</option>' +
+      (d.directions || []).map(dd =>
+        `<option value="${dd.id}">${dd.name} (${dd.count})</option>`
+      ).join("");
+
+    renderProfMatches(profMatchesAll);
+    st.textContent = profMatchesAll.length + " из " + (d.total || profMatchesAll.length);
+    st.className = "tag ok";
+  } catch (e) {
+    $("#profTop").innerHTML = "<div class=\"empty\">Ошибка: " + esc(e.message) + "</div>";
+    st.textContent = "ошибка";
+    st.className = "tag bad";
+  }
+}
+
+function filterProfessions() {
+  const query = ($("#profSearch").value || "").toLowerCase().trim();
+  const dir = $("#profDirection").value;
+  let filtered = profMatchesAll;
+  if (dir) filtered = filtered.filter(m => m.direction === dir);
+  if (query) filtered = filtered.filter(m => m.name.toLowerCase().includes(query));
+  renderProfMatches(filtered);
+}
+
+$("#profSearch").addEventListener("input", filterProfessions);
+$("#profDirection").addEventListener("change", filterProfessions);
 
 initTooltips();
 boot();

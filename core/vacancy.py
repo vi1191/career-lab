@@ -122,6 +122,53 @@ ARCANA_AXES: dict[int, dict[str, float]] = {
     22: {"risk": .9, "autonomy": .8, "creativity": .7},
 }
 
+# ---------------------------------------------------------------- directions
+#
+# Catalog of profession directions: (family, hh-query, {signal_weight}).
+# Used to derive non-IT search suggestions from the user's profile.
+# Family ensures diversity — only one direction per family is returned.
+
+DIRECTIONS: list[tuple[str, str, dict[str, float]]] = [
+    # IT / data
+    ("it", "разработчик", {"I": 1.0, "analysis": .9, "learning": .6}),
+    ("it", "аналитик данных", {"I": 1.0, "analysis": 1.0, "detail": .8}),
+    ("it", "системный аналитик", {"I": .9, "analysis": .9, "structure": .8}),
+    ("it", "тестировщик", {"C": .9, "detail": 1.0, "structure": .7}),
+    ("it", "системный администратор", {"C": .8, "structure": .8, "detail": .7}),
+    # management
+    ("management", "руководитель проектов", {"E": .9, "leadership": 1.0, "communication": .8, "structure": .6}),
+    ("management", "директор", {"E": 1.0, "leadership": 1.0, "risk": .7}),
+    ("management", "менеджер по продажам", {"E": 1.0, "communication": 1.0, "risk": .6}),
+    ("management", "менеджер по закупкам", {"C": .8, "structure": .8, "communication": .6}),
+    # creative
+    ("creative", "дизайнер", {"A": 1.0, "creativity": 1.0, "detail": .5}),
+    ("creative", "маркетолог", {"E": .7, "A": .8, "creativity": .9, "communication": .7}),
+    ("creative", "копирайтер", {"A": 1.0, "creativity": .9, "communication": .7}),
+    ("creative", "видеограф", {"A": 1.0, "creativity": 1.0, "physical": .4}),
+    # people
+    ("people", "преподаватель", {"S": 1.0, "communication": .9, "empathy": .8, "learning": .6}),
+    ("people", "психолог", {"S": 1.0, "empathy": 1.0, "analysis": .5}),
+    ("people", "hr-менеджер", {"S": .8, "E": .6, "communication": .9, "empathy": .8}),
+    ("people", "врач", {"S": 1.0, "empathy": 1.0, "detail": .8, "stability": .6}),
+    ("people", "социальный работник", {"S": 1.0, "empathy": .9, "stability": .6}),
+    # office / finance
+    ("office", "бухгалтер", {"C": 1.0, "structure": 1.0, "detail": .9}),
+    ("office", "юрист", {"C": .8, "analysis": .8, "detail": .9}),
+    ("office", "финансовый аналитик", {"C": .7, "I": .8, "analysis": .9, "detail": .7}),
+    ("office", "логист", {"C": .9, "structure": .8, "communication": .6}),
+    ("office", "офис-менеджер", {"C": .7, "communication": .7, "structure": .7}),
+    # engineering / physical
+    ("engineering", "инженер", {"R": .9, "I": .7, "analysis": .7, "physical": .6}),
+    ("engineering", "механик", {"R": 1.0, "physical": 1.0, "detail": .6}),
+    ("engineering", "электрик", {"R": 1.0, "physical": .9, "detail": .8}),
+    ("engineering", "прораб", {"R": .8, "leadership": .6, "structure": .7, "physical": .6}),
+    ("engineering", "технолог", {"R": .7, "structure": .8, "detail": .7}),
+    # service / transport
+    ("service", "менеджер по работе с клиентами", {"S": .8, "E": .6, "communication": 1.0, "empathy": .6}),
+    ("service", "администратор", {"C": .6, "communication": .8, "structure": .7}),
+    ("transport", "водитель", {"R": 1.0, "physical": .8, "autonomy": .8}),
+]
+
 RIASEC_NAMES = {
     "R": "Реалист", "I": "Исследователь", "A": "Художник",
     "S": "Помощник", "E": "Организатор", "C": "Систематизатор",
@@ -139,6 +186,44 @@ AXIS_TO_RIASEC = {
     "physical": "R", "analysis": "I", "creativity": "A",
     "empathy": "S", "leadership": "E", "structure": "C",
 }
+
+
+def suggest_queries(profile: dict, limit: int = 3) -> list[str]:
+    """Suggest hh.ru search queries from the person's profile.
+
+    Scores every direction in :data:`DIRECTIONS` against the person's
+    RIASEC and trait axes, then returns the top *limit* with family
+    diversity.
+    """
+    axes = _profile_axes(profile)
+    riasec = _profile_riasec(profile)
+
+    axes_ranks = _ranks(axes)
+    riasec_ranks = _ranks(riasec)
+
+    scored: list[tuple[float, str, str]] = []
+    for family, query, sig in DIRECTIONS:
+        total: float = 0.0
+        wsum: float = 0.0
+        for k, w in sig.items():
+            if k in RIASEC:
+                total += _strength(riasec_ranks.get(k, 0)) * w
+            else:
+                total += _strength(axes_ranks.get(k, 0)) * w
+            wsum += w
+        score = (total / wsum * 100) if wsum else 0
+        scored.append((score, family, query))
+
+    scored.sort(key=lambda x: -x[0])
+
+    out: list[str] = []
+    used_families: set[str] = set()
+    for _score, family, query in scored:
+        if family not in used_families and len(out) < limit:
+            out.append(query)
+            used_families.add(family)
+
+    return out
 
 WEIGHTS = {
     "interest": 0.35,
@@ -236,40 +321,52 @@ _RE_WORD = re.compile(r"[\w\-]+", re.UNICODE)
 
 # -------------------------------------------------------------------- blocks
 
-def _query_relevance(vacancy: dict, query: str) -> float:
-    """How much this vacancy matches what the person searched for (0..1).
+def _query_relevance(vacancy: dict, queries: list[str]) -> tuple[float, str]:
+    """Best match across all search queries, and the query that won (0..1).
 
     The search query is the person's own statement of interest, so it must
     weigh as much as the computed RIASEC profile. Otherwise a leadership-heavy
-    profile ranks sales above the Python jobs the person actually asked for.
+    profile ranks sales above the jobs the person actually asked for.
     """
-    words = [w.lower() for w in _RE_WORD.findall(query or "") if len(w) > 2]
-    if not words:
-        return 0.5
+    if not queries:
+        return 0.5, ""
 
     title = (vacancy.get("name") or "").lower()
     skills = " ".join(vacancy.get("skills") or []).lower()
     snippet = (vacancy.get("snippet") or "").lower()
+    desc = (vacancy.get("description") or "").lower()
 
-    hits = 0.0
-    for w in words:
-        if w in title:
-            hits += 1.0
-        elif w in skills:
-            hits += 0.7
-        elif w in snippet:
-            hits += 0.35
-    return min(1.0, hits / len(words))
+    best = 0.0
+    best_query = ""
+    for q in queries:
+        words = [w.lower() for w in _RE_WORD.findall(q or "") if len(w) > 2]
+        if not words:
+            continue
+        hits = 0.0
+        for w in words:
+            if w in title:
+                hits += 1.0
+            elif w in skills:
+                hits += 0.7
+            elif w in snippet:
+                hits += 0.35
+            elif w in desc:
+                hits += 0.25
+        rel = min(1.0, hits / len(words))
+        if rel > best:
+            best, best_query = rel, q
+    return best, best_query
 
 
 def _block_interest(sig: dict[str, float], profile: dict,
-                    relevance: float = 0.5) -> tuple[float, list[str]]:
+                    relevance: float = 0.5, best_query: str = "") -> tuple[float, list[str]]:
     """RIASEC match blended with how well the job matches the search query."""
     job = {k: v for k, v in sig.items() if k in RIASEC}
 
     notes: list[str] = []
     if relevance >= 0.75:
-        notes.append("название и навыки совпадают с запросом")
+        notes.append(f"совпадает с запросом «{best_query}»" if best_query
+                     else "название и навыки совпадают с запросом")
     elif relevance <= 0.2:
         notes.append("смежная роль: запрос в вакансии почти не встречается")
 
@@ -393,9 +490,10 @@ def _block_archetype(sig: dict[str, float], profile: dict) -> tuple[float, list[
 # --------------------------------------------------------------------- public
 
 def score_vacancy(vacancy: dict, profile: dict, prefs: dict | None = None,
-                  query: str = "") -> dict:
+                  queries: list[str] | None = None) -> dict:
     """Return a scored copy of the vacancy with a full breakdown."""
     prefs = prefs or {}
+    queries = queries or []
 
     text = " ".join([
         vacancy.get("name", ""),
@@ -403,12 +501,13 @@ def score_vacancy(vacancy: dict, profile: dict, prefs: dict | None = None,
         " ".join(vacancy.get("skills") or []),
         vacancy.get("snippet", ""),
         vacancy.get("schedule", ""),
+        vacancy.get("description", ""),
     ])
     raw_sig, hits = _signals(text)
     sig = _normalise_signals(raw_sig)
 
-    relevance = _query_relevance(vacancy, query)
-    interest, n1 = _block_interest(sig, profile, relevance)
+    relevance, best_query = _query_relevance(vacancy, queries)
+    interest, n1 = _block_interest(sig, profile, relevance, best_query)
     learning, n2 = _block_learning(sig, profile)
     traits, n3 = _block_traits(sig, profile)
     conditions, n4 = _block_conditions(vacancy, prefs)
@@ -437,9 +536,10 @@ def score_vacancy(vacancy: dict, profile: dict, prefs: dict | None = None,
 
 
 def rank(vacancies: list[dict], profile: dict, prefs: dict | None = None,
-         min_score: int = 60, max_score: int = 100, query: str = "") -> list[dict]:
+         min_score: int = 60, max_score: int = 100,
+         queries: list[str] | None = None) -> list[dict]:
     """Score every vacancy, keep those in [min_score, max_score], sort desc."""
-    scored = [score_vacancy(v, profile, prefs, query) for v in vacancies]
+    scored = [score_vacancy(v, profile, prefs, queries) for v in vacancies]
     kept = [v for v in scored if min_score <= v["score"] <= max_score]
     kept.sort(key=lambda v: (-v["score"], v.get("salary_to") or v.get("salary_from") or 0))
     return kept

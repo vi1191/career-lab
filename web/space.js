@@ -1,0 +1,2004 @@
+// Career Lab — Space tab.
+// Real star catalogue (d3-celestial / HYG, MIT), JPL Keplerian planets,
+// Meeus moon, birth chart and the matrix of destiny. Everything is drawn
+// on a 2D canvas with a small hand-written 3D projection: no libraries.
+(function () {
+  "use strict";
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  const D2R = Math.PI / 180;
+  const R2D = 180 / Math.PI;
+  const TAU = Math.PI * 2;
+
+  const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+  const STAR_COLORS = ["#a9c7ff", "#d6e6ff", "#fff7e8", "#ffe3b8", "#ffb98a"];
+
+  const MODE_NOTE = {
+    scene: "Единая сцена: звёзды, эклиптика, планеты на своих местах, Земля и " +
+      "Солнечная система. Золотое кольцо — эклиптика, 12 знаков зодиака. " +
+      "Орбиты планет — эллипсы Кеплера. Колёсико мыши — масштаб, перетаскивание — вращение.",
+    matrix: "Матрица судьбы: 22 аркана по кругу. Подсвечены арканы вашего " +
+      "профиля, линии связывают день, месяц, год, карму и центр. " +
+      "Нажмите на сектор — покажу значение аркана.",
+  };
+
+  const S = {
+    mode: "scene",
+    profileId: null,
+    scene: null,
+    sky: null,
+    land: null,
+    meta: null,
+    loading: null,
+    canvas: null,
+    ctx: null,
+    w: 0,
+    h: 0,
+    dpr: 1,
+    cam: { b: null, fov: 78, dist: 620 },
+    show: { constellations: true, labels: true, starNames: false, mw: true,
+      zodiac: true, horizon: true, influence: true, planets: true,
+      orbits: true, belt: true, apex: true, geoRing: true },
+    selected: null,
+    matrixSel: null,
+    dirty: true,
+    raf: 0,
+    open: false,
+    nowMode: false,
+    drag: null,
+    view: "sky",    // sky | earth | orbit — three viewpoints of one space
+    picks: [],      // screen-space hit targets rebuilt on every frame
+    infl: null,     // who shone at birth, recomputed when the scene reloads
+    sprites: null, // cached glow canvases
+  };
+
+  // ------------------------------------------------------------- utils
+
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+  function cross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+  }
+
+  function norm(v) {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  }
+
+  // Rodrigues rotation: rotate vector v around a unit axis by angle a
+  function rotAxis(v, axis, a) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const k = dot(axis, v);
+    const cx = cross(axis, v);
+    return [
+      v[0] * c + cx[0] * s + axis[0] * k * (1 - c),
+      v[1] * c + cx[1] * s + axis[1] * k * (1 - c),
+      v[2] * c + cx[2] * s + axis[2] * k * (1 - c),
+    ];
+  }
+
+  // A trackball camera basis: three orthonormal vectors, rotated by dragging.
+  // Unlike yaw/pitch it has no poles, so rotation never jumps or sticks.
+  function basisToCam(b, dist, tgt) {
+    const t = tgt || [0, 0, 0];
+    return {
+      eye: [t[0] + b.fwd[0] * dist, t[1] + b.fwd[1] * dist,
+        t[2] + b.fwd[2] * dist],
+      fwd: [-b.fwd[0], -b.fwd[1], -b.fwd[2]],
+      right: b.right,
+      up: b.up,
+      dist,
+    };
+  }
+
+  function orbitCam(b, dx, dy, k) {
+    // Rotate the whole basis around its own up/right axes: no poles, so the
+    // scene keeps following the cursor however far the user drags.
+    const ay = -dx * k;
+    const ap = -dy * k;
+    const ax = b.up;
+    const az = b.right;
+    b.fwd = rotAxis(rotAxis(b.fwd, ax, ay), az, ap);
+    b.right = rotAxis(rotAxis(b.right, ax, ay), az, ap);
+    b.up = rotAxis(rotAxis(b.up, ax, ay), az, ap);
+    // remove the accumulated numerical drift
+    b.fwd = norm(b.fwd);
+    b.right = norm(cross(b.up, b.fwd));
+    b.up = cross(b.fwd, b.right);
+  }
+
+  function eqPoint(ra, dec) {
+    const a = ra * D2R;
+    const d = dec * D2R;
+    const cd = Math.cos(d);
+    return [cd * Math.cos(a), Math.sin(d), cd * Math.sin(a)];
+  }
+
+  function eclToEq(lon, lat) {
+    const e = 23.4392911 * D2R;
+    const l = lon * D2R;
+    const b = (lat || 0) * D2R;
+    const ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e),
+      Math.cos(l));
+    const dec = Math.asin(Math.sin(b) * Math.cos(e)
+      + Math.cos(b) * Math.sin(e) * Math.sin(l));
+    return [((ra * R2D) % 360 + 360) % 360, dec * R2D];
+  }
+
+  function llPoint(lon, lat) {
+    const a = lon * D2R;
+    const b = lat * D2R;
+    const cb = Math.cos(b);
+    return [cb * Math.cos(a), Math.sin(b), cb * Math.sin(a)];
+  }
+
+  function fmtDate(iso) {
+    const p = String(iso).split("-");
+    if (p.length !== 3) return iso;
+    return `${Number(p[2])} ${MONTHS[Number(p[1]) - 1]} ${p[0]}`;
+  }
+
+  function fmtLst(deg) {
+    const total = ((deg % 360) + 360) % 360;
+    const hh = Math.floor(total / 15);
+    const mm = Math.floor((total / 15 - hh) * 60);
+    return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  }
+
+  function status(text, kind) {
+    const el = $("#spaceStatus");
+    if (!el) return;
+    el.textContent = text;
+    el.className = "tag" + (kind ? " " + kind : "");
+  }
+
+  // --------------------------------------------------------- projection
+
+  function basisFor(yaw, pitch) {
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const fwd = [cp * Math.cos(yaw), sp, cp * Math.sin(yaw)];
+    const right = norm(cross([0, 1, 0], fwd));
+    const up = cross(fwd, right);
+    return { fwd, right, up };
+  }
+
+  function projSphere(p, b, f, w, h) {
+    const cz = dot(p, b.fwd);
+    if (cz <= 0.06) return null;
+    const cx = dot(p, b.right);
+    const cy = dot(p, b.up);
+    return [w / 2 + cx * f / cz, h / 2 - cy * f / cz, cz];
+  }
+
+  function proj3(p, cam, f, w, h) {
+    const px = p[0] - cam.eye[0];
+    const py = p[1] - cam.eye[1];
+    const pz = p[2] - cam.eye[2];
+    const cz = px * cam.fwd[0] + py * cam.fwd[1] + pz * cam.fwd[2];
+    if (cz <= 0.02) return null;
+    const cx = px * cam.right[0] + py * cam.right[1] + pz * cam.right[2];
+    const cy = px * cam.up[0] + py * cam.up[1] + pz * cam.up[2];
+    return [w / 2 + cx * f / cz, h / 2 - cy * f / cz, cz];
+  }
+
+  // ------------------------------------------------- unified scene space
+  //
+  // One physically consistent frame: the real star dome is the background of
+  // the solar system, and Earth sits inside it. Camera orbits a target, so
+  // the three old tabs became three viewpoints of the same space.
+  //
+  //   world unit = star dome radius (R_DOME)
+  //   AU are compressed non-linearly so Mercury and Neptune fit on screen
+
+  const R_DOME = 1.6;
+  const AU_K = 0.182;      // Neptune (30 AU) -> ~0.75
+  const R_EARTH = 0.03;
+  const R_RING = 0.075;    // zodiac ring drawn around Earth
+
+  function au2w(au) { return Math.pow(Math.max(au, 0.02), 0.42) * AU_K; }
+
+  // The backend gives heliocentric positions in the ecliptic frame
+  // (x to the vernal equinox, z to the ecliptic pole), while the star dome and
+  // the globe live in the equatorial frame (y to the celestial north pole).
+  // Tilt by the obliquity so the ecliptic, the zodiac and the orbits agree.
+  function e2w(sc, p) {
+    const e = (sc.obliquity || 23.4393) * D2R;
+    const c = Math.cos(e);
+    const s = Math.sin(e);
+    return [p[0], p[1] * s + p[2] * c, p[1] * c - p[2] * s];
+  }
+
+  function earthPos(sc) {
+    const e = sc.earth;
+    const r = Math.hypot(e.x, e.y, e.z) || 1;
+    const v = e2w(sc, [e.x / r, e.y / r, e.z / r]);
+    const k = au2w(r);
+    return [v[0] * k, v[1] * k, v[2] * k];
+  }
+
+  // camera presets of the one space
+  const VIEWS = {
+    sky: { tgt: "earth", dist: 0.13, fov: 92,
+      title: "Небо рождения",
+      note: "вид с места рождения: какие звёзды и планеты были тогда над вами",
+      hint: "Купол — реальное небо. Золотая линия — эклиптика с 12 знаками, "
+        + "пунктир — горизонт. Тела на жёлтом кольце вокруг Земли — ваша натальная карта." },
+    earth: { tgt: "earth", dist: 0.13, fov: 40,
+      title: "Земля",
+      note: "Земля крупно: место рождения, день и ночь, кто был над горизонтом",
+      hint: "Золотая точка — место рождения. Глобус освещён так, как был освещён "
+        + "в этот момент: синим — ночь." },
+    orbit: { tgt: "sun", dist: 1.42, fov: 62,
+      title: "Солнечная система",
+      note: "Солнечная система сверху: настоящие эллипсы орбит",
+      hint: "Вид из космоса: планеты на своих орбитах вокруг Солнца. "
+        + "Крестик «апекс» — куда вся система летит относительно звёзд." },
+  };
+
+  // A layer is only offered where it makes sense. The old build drew the
+  // heliocentric system and the geocentric birth chart in the same frame, so
+  // every planet appeared twice and nothing could be read. Each view now shows
+  // one model: sky/earth = what an observer saw at birth, orbit = the system.
+  const LAYER_VIEWS = {
+    constellations: ["sky"],
+    labels: ["sky"],
+    starNames: ["sky"],
+    mw: ["sky", "orbit"],
+    zodiac: ["sky", "orbit"],
+    horizon: ["sky", "earth"],
+    influence: ["sky", "earth", "orbit"],
+    planets: ["orbit"],
+    orbits: ["orbit"],
+    belt: ["orbit"],
+    apex: ["orbit"],
+    geoRing: ["sky", "earth"],
+  };
+
+  // sensible defaults per view: a newcomer sees a readable picture first
+  const VIEW_DEFAULTS = {
+    sky: { constellations: true, labels: true, starNames: false, mw: true,
+      zodiac: true, horizon: true, influence: true, geoRing: true },
+    earth: { constellations: false, labels: false, starNames: false, mw: false,
+      zodiac: false, horizon: true, influence: true, geoRing: true },
+    orbit: { constellations: false, labels: false, starNames: false, mw: true,
+      zodiac: true, horizon: false, influence: true, geoRing: false },
+  };
+
+  // the checkbox list each view offers, in reading order
+  const VIEW_CHECKS = {
+    sky: [["constellations", "созвездия"], ["labels", "имена созвездий"],
+      ["starNames", "имена звёзд"], ["mw", "Млечный путь"],
+      ["zodiac", "эклиптика и зодиак"], ["horizon", "горизонт"],
+      ["influence", "кто был над горизонтом"]],
+    earth: [["horizon", "горизонт"], ["influence", "кто был над горизонтом"]],
+    orbit: [["orbits", "орбиты"], ["planets", "планеты"], ["belt", "пояс астероидов"],
+      ["zodiac", "эклиптика и зодиак"], ["mw", "Млечный путь"], ["apex", "апекс"],
+      ["influence", "кто был над горизонтом"]],
+  };
+
+  function layer(name) {
+    const ok = LAYER_VIEWS[name];
+    if (!ok || ok.indexOf(S.view) < 0) return false;
+    return !!S.show[name];
+  }
+
+  // rotation that puts the birthplace zenith where it really is
+  function earthFrame(sc) {
+    const th = (sc.profile.lon - sc.lst) * D2R;
+    const c = Math.cos(th);
+    const s = Math.sin(th);
+    return (p) => [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c];
+  }
+
+  // ------------------------------------------------------------- data
+
+  async function ensureSky() {
+    if (S.sky) return S.sky;
+    if (!S.loading) {
+      S.loading = fetch("data/sky.json").then((r) => r.json());
+    }
+    S.sky = await S.loading;
+    return S.sky;
+  }
+
+  async function ensureLand() {
+    if (S.land) return S.land;
+    const r = await fetch("data/land.json");
+    S.land = await r.json();
+    return S.land;
+  }
+
+  async function ensureMeta() {
+    if (S.meta) return S.meta;
+    const r = await fetch("data/sky_meta.json");
+    S.meta = await r.json();
+    return S.meta;
+  }
+
+  async function fetchScene() {
+    let url = `/api/profiles/${encodeURIComponent(S.profileId)}/space`;
+    if (S.nowMode) {
+      const d = new Date();
+      const iso = d.toISOString();
+      url += `?date=${iso.slice(0, 10)}&time=${iso.slice(11, 16)}&utc=0`;
+    }
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  }
+
+  async function load() {
+    status("загрузка…", "warn");
+    try {
+      const [sky, land, meta, scene] = await Promise.all([
+        ensureSky(), ensureLand(), ensureMeta(), fetchScene(),
+      ]);
+      S.sky = sky;
+      S.land = land;
+      S.meta = meta;
+      S.scene = scene;
+      S.sprites = {};
+      S.selected = null;
+      S.matrixSel = null;
+      resetCam();
+      renderInfo();
+      status(S.nowMode ? "сейчас" : "готово", "ok");
+    } catch (e) {
+      status("ошибка", "bad");
+      console.error(e);
+      const info = $("#spaceInfo");
+      if (info) info.innerHTML =
+        `<div class="spaceInfoCard"><h4>Ошибка</h4><div class="spSub">${esc(e.message)}</div></div>`;
+    }
+  }
+
+  function resetCam() {
+    const sc = S.scene;
+    if (!sc) return;
+    if (S.mode === "scene") {
+      const v = VIEWS[S.view] || VIEWS.sky;
+      // start looking at the zenith of the birthplace: RA = LST, Dec = lat
+      S.cam.b = basisFor(sc.lst * D2R, sc.profile.lat * D2R);
+      S.cam.fov = v.fov;
+      S.cam.dist = v.dist;
+    }
+    S.dirty = true;
+  }
+
+  function setView(view) {
+    if (!VIEWS[view]) return;
+    S.view = view;
+    // Apply defaults for this view (user can toggle them off)
+    const def = VIEW_DEFAULTS[view];
+    if (def) {
+      for (const k of Object.keys(def)) S.show[k] = def[k];
+    }
+    resetCam();
+    renderTools();
+    renderHud();
+    renderLegend();
+    const note = $("#spaceNote");
+    if (note) {
+      note.textContent = `${MODE_NOTE[S.mode] || ""} ${VIEWS[view].note}.`;
+    }
+  }
+
+  // -------------------------------------------------------------- legend
+  // A small readable legend at the bottom-right of the canvas.
+  // It explains what the user is looking at right now.
+
+  const LEGEND_ITEMS = {
+    sky: [
+      { label: "Созвездия", color: "rgba(116,156,216,0.5)" },
+      { label: "Звёзды", color: "#d6e6ff" },
+      { label: "Эклиптика", color: "rgba(251,191,36,0.5)" },
+      { label: "Горизонт", color: "rgba(52,211,153,0.7)" },
+      { label: "Тела (натальная карта)", color: "#fbbf24" },
+      { label: "Влияние при рождении", color: "rgba(253,224,71,0.4)" },
+    ],
+    earth: [
+      { label: "Земля", color: "#60a5fa" },
+      { label: "Место рождения", color: "#fde68a" },
+      { label: "Горизонт", color: "rgba(52,211,153,0.7)" },
+      { label: "Тела (натальная карта)", color: "#fbbf24" },
+      { label: "Влияние при рождении", color: "rgba(253,224,71,0.4)" },
+    ],
+    orbit: [
+      { label: "Солнце", color: "#fbbf24" },
+      { label: "Орбиты", color: "rgba(148,163,184,0.5)" },
+      { label: "Планеты", color: "#cbd5e1" },
+      { label: "Пояс астероидов", color: "rgba(148,163,184,0.4)" },
+      { label: "Апекс", color: "rgba(251,191,36,0.5)" },
+      { label: "Влияние при рождении", color: "rgba(253,224,71,0.4)" },
+    ],
+  };
+
+  function renderLegend() {
+    let el = $("#spaceLegend");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "spaceLegend";
+      el.className = "spaceLegend";
+      S.canvas.parentElement.appendChild(el);
+    }
+    const items = LEGEND_ITEMS[S.view] || [];
+    el.innerHTML = items.map((i) =>
+      `<span class="spLeg"><span class="spLegDot" style="background:${i.color}"></span>${i.label}</span>`
+    ).join("");
+  }
+
+  // ------------------------------------------------------------ resize
+
+  function resize() {
+    const c = S.canvas;
+    if (!c) return;
+    const rect = c.getBoundingClientRect();
+    S.dpr = Math.min(2, window.devicePixelRatio || 1);
+    S.w = Math.max(1, rect.width);
+    S.h = Math.max(1, rect.height);
+    c.width = Math.round(S.w * S.dpr);
+    c.height = Math.round(S.h * S.dpr);
+    S.ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+    S.dirty = true;
+  }
+
+  // -------------------------------------------------------------- sky
+
+  // ------------------------------------------------ unified scene (one space)
+
+  function drawScene() {
+    const sc = S.scene;
+    const ctx = S.ctx;
+    const w = S.w;
+    const h = S.h;
+    const f = (h / 2) / Math.tan(S.cam.fov * D2R / 2);
+    const view = VIEWS[S.view] || VIEWS.sky;
+    S.picks = [];
+    const tgt = view.tgt === "sun" ? [0, 0, 0] : earthPos(sc);
+    const cam = basisToCam(S.cam.b, S.cam.dist, tgt);
+    const ep = earthPos(sc);
+    const efr = earthFrame(sc);
+
+    // background
+    const bg = ctx.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45,
+      Math.max(w, h) * 0.8);
+    bg.addColorStop(0, "#0a1224");
+    bg.addColorStop(0.55, "#060a16");
+    bg.addColorStop(1, "#02040a");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // ---- 1. real star dome (the sky is the background of the solar system)
+    if (layer("mw")) {
+      const mw = S.sky.mw;
+      ctx.fillStyle = "rgba(146,170,225,0.13)";
+      ctx.beginPath();
+      for (let i = 0; i < mw.length; i += 2) {
+        const p = eqPoint(mw[i], mw[i + 1]);
+        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        if (!q || q[0] < -4 || q[0] > w + 4 || q[1] < -4 || q[1] > h + 4) continue;
+        ctx.rect(q[0], q[1], 2, 2);
+      }
+      ctx.fill();
+    }
+
+    // stars, with glow for the bright ones
+    const st = S.sky.stars;
+    const n = st.length / 4;
+    const bright = [];
+    ctx.fillStyle = "#d6e6ff";
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const mag = st[i * 4 + 2];
+      const p = eqPoint(st[i * 4], st[i * 4 + 1]);
+      const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+      if (!q || q[0] < -14 || q[0] > w + 14 || q[1] < -14 || q[1] > h + 14) continue;
+      const r = Math.max(0.6, (6.6 - mag) * 0.62) * (70 / S.cam.fov) ** 0.35;
+      if (mag < 3.2) { bright.push([q[0], q[1], mag, st[i * 4 + 3]]); continue; }
+      if (r > 1.7) { ctx.moveTo(q[0] + r, q[1]); ctx.arc(q[0], q[1], r, 0, TAU); }
+      else ctx.rect(q[0] - r / 2, q[1] - r / 2, r, r);
+    }
+    ctx.globalAlpha = 0.85;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    for (const [x, y, mag, bv] of bright) {
+      const col = STAR_COLORS[starColorIdx(bv)];
+      const sz = Math.min(52, Math.max(18, 14 + (3.4 - mag) * 7));
+      ctx.drawImage(getSprite(col, sz), x - sz / 2, y - sz / 2);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1.1, (6.4 - mag) * 0.4), 0, TAU);
+      ctx.fill();
+    }
+
+    if (layer("constellations")) {
+      ctx.strokeStyle = "rgba(116,156,216,0.26)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const c of S.sky.constellations) {
+        for (const line of c.lines) {
+          let prev = null;
+          for (const pt of line) {
+            const p = eqPoint(pt[0], pt[1]);
+            const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+            if (q && prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); }
+            prev = q;
+          }
+        }
+      }
+      ctx.stroke();
+    }
+
+    const infl = S.infl || (S.infl = computeInfluence(sc));
+
+    if (layer("labels")) {
+      ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      for (const c of S.sky.constellations) {
+        if (c.rank > 2 && S.cam.dist < 1.0) continue;
+        const p = eqPoint(c.label[0], c.label[1]);
+        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        if (!q || q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) continue;
+        // a figure that hosted a body at birth is named in gold
+        const hot = layer("influence") && infl.consts.has(c.id);
+        ctx.fillStyle = hot ? "rgba(253,224,71,0.95)" : "rgba(150,180,222,0.6)";
+        ctx.font = (hot ? "bold " : "") + "10px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillText(c.ru, q[0] + 4, q[1] - 3);
+        S.picks.push({ x: q[0] + 4, y: q[1] - 3, r: 26, kind: "constellation", c });
+      }
+    }
+
+    // named bright stars are clickable even without labels
+    if (S.meta) {
+      for (const sm of S.meta.stars) {
+        const p = eqPoint(sm.ra, sm.dec);
+        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        if (!q) continue;
+        S.picks.push({ x: q[0], y: q[1], r: 10, kind: "star", star: sm });
+      }
+    }
+
+    // star names are a separate layer from the constellation figures
+    if (layer("starNames") && S.meta) {
+      ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      for (const sm of S.meta.stars) {
+        const p = eqPoint(sm.ra, sm.dec);
+        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        if (!q) continue;
+        const hot = layer("influence") && infl.stars && infl.stars.has(sm.name);
+        ctx.fillStyle = hot ? "rgba(253,224,71,0.96)" : "rgba(210,228,255,0.85)";
+        ctx.fillText(sm.name, q[0] + 5, q[1] - 4);
+        if (hot) {
+          ctx.strokeStyle = "rgba(253,224,71,0.55)";
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.arc(q[0], q[1], 5.5, 0, TAU);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // ---- 2. zodiac band on the dome: the signs are real sky sectors
+    if (layer("zodiac")) {
+      ctx.strokeStyle = "rgba(251,191,36,0.26)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      let prev = null;
+      for (let lon = 0; lon <= 360; lon += 2) {
+        const eq = eclToEq(lon, 0);
+        const p = eqPoint(eq[0], eq[1]);
+        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        if (q && prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); }
+        prev = q;
+      }
+      ctx.stroke();
+      // clicking anywhere on the ecliptic line explains what that line is
+      for (let lon = 0; lon < 360; lon += 30) {
+        const eq = eclToEq(lon, 0);
+        const p = eqPoint(eq[0], eq[1]);
+        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        if (q) S.picks.push({ x: q[0], y: q[1], r: 9, kind: "ecliptic" });
+      }
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const z of sc.zodiac) {
+        const eq = eclToEq(z.start + 15, 0);
+        const p = eqPoint(eq[0], eq[1]);
+        const q = proj3([p[0] * R_DOME * 0.97, p[1] * R_DOME * 0.97,
+          p[2] * R_DOME * 0.97], cam, f, w, h);
+        if (!q || q[0] < 12 || q[0] > w - 12 || q[1] < 12 || q[1] > h - 12) continue;
+        // a sign that held a body at birth is drawn larger and in full colour
+          const hot = layer("influence") && infl.signs.has(z.sign);
+        ctx.font = (hot ? "bold " : "") + (hot ? "15px " : "12px ")
+          + "Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = hot ? z.color : hexA(z.color, 0.7);
+        ctx.fillText(z.symbol, q[0], q[1]);
+        S.picks.push({ x: q[0], y: q[1], r: 11, kind: "sign", sign: z });
+      }
+    }
+
+    // ---- 2b. the local horizon of the birthplace, projected on the dome.
+    // Everything above this circle was really above the town at birth.
+    if (layer("horizon")) {
+      const zen = efr(llPoint(sc.profile.lon, sc.profile.lat));
+      const ref = Math.abs(zen[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const ea = norm(cross(ref, zen));
+      const eb = cross(zen, ea);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "rgba(52,211,153,0.55)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      let ph = null;
+      for (let a = 0; a <= 360; a += 2) {
+        const t = a * D2R;
+        const p = [ea[0] * Math.cos(t) + eb[0] * Math.sin(t),
+          ea[1] * Math.cos(t) + eb[1] * Math.sin(t),
+          ea[2] * Math.cos(t) + eb[2] * Math.sin(t)];
+        const q = proj3([p[0] * R_DOME * 0.99, p[1] * R_DOME * 0.99,
+          p[2] * R_DOME * 0.99], cam, f, w, h);
+        if (q && ph) { ctx.moveTo(ph[0], ph[1]); ctx.lineTo(q[0], q[1]); }
+        ph = q;
+      }
+      ctx.stroke();
+      ctx.restore();
+      // clickable hits along the dashed circle
+      for (let a = 0; a < 360; a += 20) {
+        const t = a * D2R;
+        const p = [ea[0] * Math.cos(t) + eb[0] * Math.sin(t),
+          ea[1] * Math.cos(t) + eb[1] * Math.sin(t),
+          ea[2] * Math.cos(t) + eb[2] * Math.sin(t)];
+        const q = proj3([p[0] * R_DOME * 0.99, p[1] * R_DOME * 0.99,
+          p[2] * R_DOME * 0.99], cam, f, w, h);
+        if (q) S.picks.push({ x: q[0], y: q[1], r: 10, kind: "horizon" });
+      }
+      const qz = proj3([zen[0] * R_DOME * 0.99, zen[1] * R_DOME * 0.99,
+        zen[2] * R_DOME * 0.99], cam, f, w, h);
+      if (qz) {
+        ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = "rgba(110,231,183,0.9)";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
+        ctx.fillText("зенит", qz[0], qz[1] - 7);
+        S.picks.push({ x: qz[0], y: qz[1] - 12, r: 12, kind: "zenith" });
+      }
+    }
+
+    // ---- 3. Sun at the centre of the system: only in the system view.
+    // From Earth the Sun is one of the bodies on the birth ring, drawn there.
+    if (S.view === "orbit") {
+      const sq = proj3([0, 0, 0], cam, f, w, h);
+      if (sq) {
+        ctx.drawImage(getSprite("#fbbf24", 64), sq[0] - 32, sq[1] - 32);
+        ctx.fillStyle = "#fff7d6";
+        ctx.beginPath();
+        ctx.arc(sq[0], sq[1], 4.5, 0, TAU);
+        ctx.fill();
+        ctx.font = "bold 11px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = "#fde68a";
+        ctx.textAlign = "left";
+        ctx.fillText("Солнце", sq[0] + 9, sq[1] - 4);
+        S.picks.push({ x: sq[0], y: sq[1], r: 12, kind: "sun" });
+
+        // The whole system drifts: the Sun moves at ~20 km/s relative to
+        // nearby stars toward the apex in Sagittarius (RA 18h04m, Dec -29d48m).
+        // The arrow is drawn to the real point on the dome, not decoratively.
+        if (layer("apex")) {
+          const ap = eqPoint(271.1, -29.8);
+          const aq = proj3([ap[0] * R_DOME, ap[1] * R_DOME, ap[2] * R_DOME],
+            cam, f, w, h);
+          if (aq) {
+            ctx.save();
+            ctx.setLineDash([2, 3]);
+            ctx.strokeStyle = "rgba(251,191,36,0.45)";
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.moveTo(sq[0], sq[1]);
+            ctx.lineTo(aq[0], aq[1]);
+            ctx.stroke();
+            ctx.restore();
+            ctx.strokeStyle = "#fbbf24";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(aq[0], aq[1], 6, 0, TAU);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(aq[0] - 6, aq[1]);
+            ctx.lineTo(aq[0] + 6, aq[1]);
+            ctx.moveTo(aq[0], aq[1] - 6);
+            ctx.lineTo(aq[0], aq[1] + 6);
+            ctx.stroke();
+            ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+            ctx.fillStyle = "#fde68a";
+            ctx.textAlign = "center";
+            ctx.fillText("апекс ⤴", aq[0], aq[1] - 10);
+            S.picks.push({ x: aq[0], y: aq[1], r: 13, kind: "apex" });
+          }
+        }
+      }
+    }
+
+    // ---- 4. true Keplerian orbits (one scale factor per orbit = real ellipses)
+    if (layer("orbits")) {
+      for (const body of sc.solar) {
+        const sf = au2w(body.a) / body.a;
+        ctx.strokeStyle = hexA(body.color, 0.34);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        let pv = null;
+        for (const pt of body.orbit) {
+          const ev2 = e2w(sc, pt);
+          const q = proj3([ev2[0] * sf, ev2[1] * sf, ev2[2] * sf], cam, f, w, h);
+          if (q && pv) { ctx.moveTo(pv[0], pv[1]); ctx.lineTo(q[0], q[1]); }
+          pv = q;
+        }
+        ctx.stroke();
+      }
+    }
+
+    // asteroid belt — ecliptic plane, ~2.1–3.3 AU
+    if (layer("belt")) {
+      const abRng = [2.1, 3.3];
+      ctx.fillStyle = "rgba(148,163,184,0.32)";
+      for (let i = 0; i < 420; i++) {
+        const rr = abRng[0] + ((i * 37) % 100) / 100 * (abRng[1] - abRng[0]);
+        const aa = (i * 2.399963) % TAU;
+        const bt = ((i % 7) - 3) * 0.35 * D2R; // ±1 deg spread
+        const v = e2w(sc, [Math.cos(bt) * Math.cos(aa),
+          Math.cos(bt) * Math.sin(aa), Math.sin(bt)]);
+        const k = au2w(rr);
+        const q = proj3([v[0] * k, v[1] * k, v[2] * k], cam, f, w, h);
+        if (q) ctx.fillRect(q[0], q[1], 1.2, 1.2);
+      }
+      // one representative hit so clicking on the belt explains it
+      const v = e2w(sc, [Math.cos(0.3), Math.sin(0.3), 0]);
+      const k = au2w(2.7);
+      const q = proj3([v[0] * k, v[1] * k, v[2] * k], cam, f, w, h);
+      if (q) S.picks.push({ x: q[0], y: q[1], r: 18, kind: "belt" });
+    }
+
+    // ---- 5. planets where they really were
+    if (layer("planets")) {
+      const bodies = sc.solar.concat([sc.earth]);
+      for (const body of bodies) {
+        const rr = Math.hypot(body.x, body.y, body.z) || 1;
+        const dir = e2w(sc, [body.x / rr, body.y / rr, body.z / rr]);
+        const k = au2w(rr);
+        const q = proj3([dir[0] * k, dir[1] * k, dir[2] * k], cam, f, w, h);
+        if (!q) continue;
+        const isSel = S.selected === body.key;
+        const r = 2.2 + body.size * 1.15;
+        const hot = layer("influence") && infl.keys.has(body.key);
+        if (hot) drawInfluenceRing(ctx, q[0], q[1], r);
+        drawPlanetBody(ctx, q[0], q[1], r, body.color, body.symbol || "");
+        if (isSel) {
+          ctx.strokeStyle = "rgba(255,255,255,0.85)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(q[0], q[1], r + 7, 0, TAU);
+          ctx.stroke();
+        }
+        ctx.font = isSel
+          ? "bold 11.5px Inter, Segoe UI, system-ui, sans-serif"
+          : "10.5px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = isSel ? "#fff" : "rgba(220,232,250,0.88)";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(body.ru, q[0] + r + 7, q[1]);
+        S.picks.push({ x: q[0], y: q[1], r: r + 9, kind: "heli", body });
+      }
+    }
+
+    // ---- 6. Earth: globe, land, day/night, birthplace.
+    // In the system view Earth is one of the planets, drawn at its orbit.
+    if (S.view !== "orbit") {
+      drawGlobe(ctx, cam, f, w, h, ep, efr, sc);
+    }
+
+    // ---- 7. birth chart: the ecliptic ring around Earth + who shone at birth
+    if (layer("geoRing")) {
+      drawGeocentric(ctx, cam, f, w, h, ep, sc);
+    }
+  }
+
+  function drawGlobe(ctx, cam, f, w, h, ep, efr, sc) {
+    const c0 = proj3(ep, cam, f, w, h);
+    if (!c0) return;
+    const dx = cam.eye[0] - ep[0], dy = cam.eye[1] - ep[1], dz = cam.eye[2] - ep[2];
+    const view = norm([dx, dy, dz]);
+    const rScr = f * R_EARTH / Math.max(0.001, Math.hypot(dx, dy, dz));
+    S.picks.push({ x: c0[0], y: c0[1], r: Math.max(8, rScr), kind: "earth" });
+
+    // soft atmosphere
+    const ga = ctx.createRadialGradient(c0[0], c0[1], rScr * 0.8,
+      c0[0], c0[1], rScr * 1.5);
+    ga.addColorStop(0, "rgba(96,165,250,0.30)");
+    ga.addColorStop(1, "rgba(96,165,250,0)");
+    ctx.fillStyle = ga;
+    ctx.beginPath();
+    ctx.arc(c0[0], c0[1], rScr * 1.5, 0, TAU);
+    ctx.fill();
+
+    // disc
+    const g = ctx.createRadialGradient(c0[0] - rScr * 0.3, c0[1] - rScr * 0.3,
+      rScr * 0.05, c0[0], c0[1], rScr);
+    g.addColorStop(0, "#14406e");
+    g.addColorStop(0.72, "#0b234a");
+    g.addColorStop(1, "#050d1c");
+    ctx.beginPath();
+    ctx.arc(c0[0], c0[1], rScr, 0, TAU);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(125,211,252,0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // land on the visible hemisphere, split by day/night
+    const sunDir = eqPoint(sc.sun.ra, sc.sun.dec);
+    const day = new Path2D();
+    const night = new Path2D();
+    for (const poly of S.land.polys) {
+      let prevQ = null, prevL = null, prevVis = false;
+      for (const pt of poly) {
+        const lp = efr(llPoint(pt[0], pt[1]));
+        const vis = dot(lp, view) > 0.02;
+        const wp = [ep[0] + lp[0] * R_EARTH, ep[1] + lp[1] * R_EARTH,
+          ep[2] + lp[2] * R_EARTH];
+        const q = vis ? proj3(wp, cam, f, w, h) : null;
+        if (q && prevQ && prevVis && prevL) {
+          const mid = [(lp[0] + prevL[0]) / 2, (lp[1] + prevL[1]) / 2,
+            (lp[2] + prevL[2]) / 2];
+          const p = dot(mid, sunDir) > 0 ? day : night;
+          p.moveTo(prevQ[0], prevQ[1]);
+          p.lineTo(q[0], q[1]);
+        }
+        prevQ = q; prevL = lp; prevVis = vis;
+      }
+    }
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "rgba(125,211,252,0.75)";
+    ctx.stroke(day);
+    ctx.strokeStyle = "rgba(59,130,246,0.22)";
+    ctx.stroke(night);
+
+    // birthplace glow
+    const bp = efr(llPoint(sc.profile.lon, sc.profile.lat));
+    if (dot(bp, view) > 0.02) {
+      const q = proj3([ep[0] + bp[0] * R_EARTH, ep[1] + bp[1] * R_EARTH,
+        ep[2] + bp[2] * R_EARTH], cam, f, w, h);
+      if (q) {
+        const t = (performance.now() % 2400) / 2400;
+        const pulse = 0.72 + 0.28 * Math.sin(t * TAU);
+        const rr = (11 + 5 * pulse) * Math.min(2.4, Math.max(0.5, rScr / 28));
+        const gg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr);
+        gg.addColorStop(0, "rgba(255,255,255,0.98)");
+        gg.addColorStop(0.18, "rgba(253,230,138,0.92)");
+        gg.addColorStop(0.55, "rgba(251,191,36,0.34)");
+        gg.addColorStop(1, "rgba(251,191,36,0)");
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(q[0], q[1], rr, 0, TAU);
+        ctx.fill();
+        S.picks.push({ x: q[0], y: q[1], r: rr + 4, kind: "birthplace" });
+        if (rScr > 12) {
+          ctx.font = "bold 11px Inter, Segoe UI, system-ui, sans-serif";
+          ctx.fillStyle = "#fef3c7";
+          ctx.textAlign = "left";
+          ctx.fillText("место рождения", q[0] + 11, q[1] + 4);
+        }
+      }
+    }
+  }
+
+  function drawGeocentric(ctx, cam, f, w, h, ep, sc) {
+    // zodiac ring centred on Earth: this is what the birth chart measures
+    ctx.strokeStyle = "rgba(251,191,36,0.4)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    let prev = null;
+    for (let lon = 0; lon <= 360; lon += 3) {
+      const eq = eclToEq(lon, 0);
+      const p = eqPoint(eq[0], eq[1]);
+      const q = proj3([ep[0] + p[0] * R_RING, ep[1] + p[1] * R_RING,
+        ep[2] + p[2] * R_RING], cam, f, w, h);
+      if (q && prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); }
+      prev = q;
+    }
+    ctx.stroke();
+
+    const marks = [
+      { body: sc.sun, key: "sun", ru: "Солнце", sym: "☉", color: "#fde68a", r: 5.0 },
+      { body: sc.moon, key: "moon", ru: "Луна", sym: "☾", color: "#e2e8f0", r: 4.0 },
+    ];
+    for (const p of sc.planets) marks.push({ body: p, sym: p.symbol, color: p.color, r: 3.2 });
+
+    // Earth's screen position: body names are pushed radially away from it so
+    // they never sit on top of the globe
+    const ec = proj3(ep, cam, f, w, h);
+    for (const m of marks) {
+      const p = eqPoint(m.body.ra, m.body.dec);
+      const q = proj3([ep[0] + p[0] * R_RING, ep[1] + p[1] * R_RING,
+        ep[2] + p[2] * R_RING], cam, f, w, h);
+      if (!q) continue;
+      const hot = layer("influence") && S.infl && S.infl.keys.has(m.body.key);
+      if (hot) drawInfluenceGlow(ctx, q[0], q[1], m.r + 2);
+      // every mark on this ring is a body in our system, not a background star,
+      // so it gets the planet treatment: solid disc, locator ring, symbol
+      drawPlanetBody(ctx, q[0], q[1], m.r, m.color, m.sym);
+      // a readable name: planets are the only labelled things in this view,
+      // which is what tells them apart from the unnamed star field
+      if (layer("labels") && ec) {
+        let ox = q[0] - ec[0], oy = q[1] - ec[1];
+        const l = Math.hypot(ox, oy) || 1;
+        ox /= l; oy /= l;
+        ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = hexA(m.color, 0.92);
+        ctx.textAlign = ox >= 0 ? "left" : "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(m.ru || m.body.ru, q[0] + ox * (m.r + 7), q[1] + oy * (m.r + 7));
+      }
+      S.picks.push({
+        x: q[0], y: q[1], r: m.r + 8, kind: "body",
+        body: m.body, key: m.key || m.body.key, ru: m.ru || m.body.ru,
+      });
+    }
+
+    // ASC / MC of the birth chart sit on the same ecliptic ring
+    const ang = sc.angles || {};
+    const corners = [
+      ["ASC", ang.asc ? ang.asc.lon : null, "#34d399"],
+      ["MC", ang.mc ? ang.mc.lon : null, "#a78bfa"],
+    ];
+    ctx.font = "bold 9.5px Inter, Segoe UI, system-ui, sans-serif";
+    for (const [label, lon, color] of corners) {
+      if (lon === undefined || lon === null) continue;
+      const eq = eclToEq(lon, 0);
+      const p = eqPoint(eq[0], eq[1]);
+      const q = proj3([ep[0] + p[0] * R_RING * 1.06, ep[1] + p[1] * R_RING * 1.06,
+        ep[2] + p[2] * R_RING * 1.06], cam, f, w, h);
+      if (!q) continue;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(q[0] - 4, q[1]);
+      ctx.lineTo(q[0] + 4, q[1]);
+      ctx.moveTo(q[0], q[1] - 4);
+      ctx.lineTo(q[0], q[1] + 4);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.textAlign = "center";
+      ctx.fillText(label, q[0], q[1] + 14);
+      S.picks.push({ x: q[0], y: q[1] + 14, r: 9, kind: "angle", label, lon, color });
+    }
+
+    // rays: who was above the horizon at the moment of birth
+    const above = [];
+    if (sc.sun.alt > 0) above.push({ body: sc.sun, color: "#fbbf24" });
+    if (sc.moon.alt > 0) above.push({ body: sc.moon, color: "#cbd5e1" });
+    for (const p of sc.planets) if (p.alt > 0) above.push({ body: p, color: p.color });
+    if (!above.length) return;
+
+    const c0 = proj3(ep, cam, f, w, h);
+    if (!c0) return;
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    for (const a of above) {
+      const p = eqPoint(a.body.ra, a.body.dec);
+      const q = proj3([ep[0] + p[0] * R_RING * 1.9, ep[1] + p[1] * R_RING * 1.9,
+        ep[2] + p[2] * R_RING * 1.9], cam, f, w, h);
+      if (!q) continue;
+      ctx.strokeStyle = hexA(a.color, 0.34);
+      ctx.beginPath();
+      ctx.moveTo(c0[0], c0[1]);
+      ctx.lineTo(q[0], q[1]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function starColorIdx(bv) {
+    if (bv < -0.05) return 0;
+    if (bv < 0.35) return 1;
+    if (bv < 0.85) return 2;
+    if (bv < 1.35) return 3;
+    return 4;
+  }
+
+  function hexA(hex, a) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+    if (!m) return `rgba(148,163,184,${a})`;
+    const n = parseInt(m[1], 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  }
+
+  // ----------------------------------------------------------- glow sprites
+
+  function getSprite(color, size) {
+    size = size || 48;
+    const key = color + "_" + size;
+    if (S.sprites[key]) return S.sprites[key];
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    const cx = c.getContext("2d");
+    const g = cx.createRadialGradient(size / 2, size / 2, 0,
+      size / 2, size / 2, size / 2);
+    const col = color.replace(")", ", 0.5)").replace("rgb", "rgba");
+    g.addColorStop(0, color);
+    g.addColorStop(0.2, color);
+    g.addColorStop(0.45, col);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    cx.fillStyle = g;
+    cx.fillRect(0, 0, size, size);
+    S.sprites[key] = c;
+    return c;
+  }
+
+  // ------------------------------------------------- planet vs star marks
+  //
+  // A star is a point source at infinity: on screen it can only ever be a soft
+  // round bloom. A planet is a solid body with a disc, so it gets a crisp edge,
+  // a lit limb, a symbol and a locator ring. That way the two can never be
+  // confused, no matter how bright the star is.
+
+  function drawPlanetBody(ctx, x, y, r, color, sym) {
+    ctx.strokeStyle = hexA(color, 0.7);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 4, 0, TAU);
+    ctx.stroke();
+
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1,
+      x, y, r);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.4, color);
+    g.addColorStop(1, hexA(color, 0.45));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+
+    if (sym) {
+      ctx.font = "11px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = hexA(color, 0.95);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(sym, x, y - r - 7);
+    }
+  }
+
+  // golden halo: this body was above the birthplace when the person was born,
+  // i.e. it really shone on them. A soft glow, not a ring — rings stack up and
+  // turn the sky into dotted circles.
+  function drawInfluenceGlow(ctx, x, y, r) {
+    const rr = Math.max(9, r * 3.4);
+    const g = ctx.createRadialGradient(x, y, r * 0.5, x, y, rr);
+    g.addColorStop(0, "rgba(253,224,71,0.34)");
+    g.addColorStop(0.55, "rgba(253,224,71,0.13)");
+    g.addColorStop(1, "rgba(253,224,71,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, rr, 0, TAU);
+    ctx.fill();
+  }
+
+  // one thin solid ring, used only in the heliocentric view where bodies are
+  // large and few, so a ring reads cleanly instead of cluttering
+  function drawInfluenceRing(ctx, x, y, r) {
+    ctx.strokeStyle = "rgba(253,224,71,0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
+  }
+
+  // who was above the horizon, which signs and which constellation figures
+  // actually hosted a body at the shown moment, and which named stars a body
+  // stood next to (a real close conjunction on the sky)
+  function computeInfluence(sc) {
+    const keys = new Set();
+    const signs = new Set();
+    const consts = new Set();
+    const stars = new Set();
+    const list = [["sun", sc.sun], ["moon", sc.moon]]
+      .concat(sc.planets.map((p) => [p.key, p]));
+    for (const pair of list) {
+      const b = pair[1];
+      if (b.alt > 0) keys.add(pair[0]);
+      if (b.sign) signs.add(b.sign);
+      const c = nearestConst(b.ra, b.dec);
+      if (c) consts.add(c);
+      if (S.meta) {
+        for (const sm of S.meta.stars) {
+          if (angularSep(b.ra, b.dec, sm.ra, sm.dec) < 7) {
+            stars.add(sm.name);
+            break;
+          }
+        }
+      }
+    }
+    return { keys, signs, consts, stars };
+  }
+
+  // great-circle distance in degrees between two equatorial points
+  function angularSep(ra1, dec1, ra2, dec2) {
+    const d = dot(eqPoint(ra1, dec1), eqPoint(ra2, dec2));
+    return Math.acos(Math.max(-1, Math.min(1, d))) * R2D;
+  }
+
+  // nearest constellation figure by its drawn vertices: the catalogue has no
+  // IAU boundary polygons, so this is an honest "which figure is it in"
+  function nearestConst(ra, dec) {
+    if (!S.sky) return null;
+    const p = eqPoint(ra, dec);
+    let best = null;
+    let bestD = Math.cos(9 * D2R);
+    for (const c of S.sky.constellations) {
+      for (const line of c.lines) {
+        for (const pt of line) {
+          const d = dot(p, eqPoint(pt[0], pt[1]));
+          if (d > bestD) { bestD = d; best = c.id; }
+        }
+      }
+    }
+    return best;
+  }
+
+  // ----------------------------------------------------------- popups
+
+  function showPopup(x, y, title, text, color) {
+    const el = $("#spacePop");
+    if (!el) return;
+    el.className = "spacePop";
+    el.style.left = Math.min(x + 12, S.w - 270) + "px";
+    el.style.top = Math.max(6, y - 50) + "px";
+    el.style.borderLeftColor = color || "#38bdf8";
+    el.innerHTML = `<div class="spacePopTitle">${esc(title)}</div>` +
+      (text ? `<div class="spacePopText">${esc(text)}</div>` : "");
+  }
+
+  function hidePopup() {
+    const el = $("#spacePop");
+    if (el) el.className = "spacePop hidden";
+  }
+
+  function showHelp() {
+    const el = $("#spaceHelp");
+    if (!el) return;
+    el.className = "modal";
+    const body = $("#spaceHelpBody");
+    body.innerHTML = `
+      <h3 style="margin:0 0 14px;font-size:17px;">💫 Справочник по космосу</h3>
+      <div class="helpGroup">
+        <h4>🌌 Небесные сферы</h4>
+        <div class="helpItem"><span class="helpTerm">Горизонт</span><span class="helpText">Линия, делящая небо и землю. Всё, что выше горизонта — видно, ниже — скрыто. В астрологии определяет «работающие» планеты.</span></div>
+        <div class="helpItem"><span class="helpTerm">Эклиптика</span><span class="helpText">Видимый годовой путь Солнца по небу. По эклиптике расположены 12 знаков зодиака. Все планеты движутся вблизи этой линии.</span></div>
+        <div class="helpItem"><span class="helpTerm">Зодиак</span><span class="helpText">12 секторов по 30° вдоль эклиптики. Знак, в котором Солнце в день рождения — ваш «солнечный знак».</span></div>
+        <div class="helpItem"><span class="helpTerm">Асцендент (ASC)</span><span class="helpText">Знак зодиака, Rising на восточном горизонте в момент рождения. Определяет, как вас видят окружающие.</span></div>
+        <div class="helpItem"><span class="helpTerm">MC (Midheaven)</span><span class="helpText">Точка на эклиптике в зените. Карьера, общественное признание, жизненные цели.</span></div>
+        <div class="helpItem"><span class="helpTerm">LST</span><span class="helpText">Звёздное местное время — угол, показывающий, какие звёзды сейчас над вашим меридианом.</span></div>
+      </div>
+      <div class="helpGroup">
+        <h4>🪐 Планеты и их влияние</h4>
+        ${Object.entries(S.meta.planets || {}).map(([k, v]) =>
+          `<div class="helpItem"><span class="helpTerm">${v.name}</span><span class="helpText">${v.text}</span></div>`
+        ).join("")}
+      </div>
+      <div class="helpGroup">
+        <h4>🔢 Матрица и Арканы</h4>
+        <div class="helpItem"><span class="helpTerm">Матрица судьбы</span><span class="helpText">Поле чисел, рассчитанное по дате рождения. Каждое число соответствует аркану — архетипу энергии.</span></div>
+        <div class="helpItem"><span class="helpTerm">Арканы</span><span class="helpText">22 старших аркана Таро — от Шута (0) до Мира (21). Каждый описывает тип энергии в вашей карте.</span></div>
+      </div>
+      <div class="helpGroup">
+        <h4>🔭 Как это работает</h4>
+        <div class="helpItem"><span class="helpTerm">Единая сцена</span><span class="helpText">Одно пространство: звёздный купол — фон для Солнечной системы. Три вида: «Небо рождения» (от Земли на звёзды), «Земля» (крупно: глобус + зодиак), «Система» (над Солнцем: все орбиты). Колёсико мыши — зум по углу обзора.</span></div>
+        <div class="helpItem"><span class="helpTerm">Апекс ⤴</span><span class="helpText">Солнце действительно движется: со скоростью ~20 км/с оно летит к созвездию Стрельца (точка апекса, RA 18h04m, Dec −30°). Но планеты не «летят за Солнцем» — они вращаются вокруг него, и вся система несётся вперёд, как вода вокруг плывущей рыбы. В космосе нет направления «вперёд»: орбиты замкнуты, а не вытянуты в спираль.</span></div>
+        <div class="helpItem"><span class="helpTerm">Планета ≠ звезда</span><span class="helpText">Планеты — твёрдые тела: на экране это тёмный кружок с ободком и символом. Звёзды — бесконечно далёкие точки: мягкий светящийся ореол, который не имеет чёткого края. Так их не перепутать.</span></div>
+        <div class="helpItem"><span class="helpTerm">Орбиты</span><span class="helpText">Эллипсы Кеплера в экваториальной системе координат (наклон эклиптики ≈ 23,4°). Планеты лежат точно на своих орбитах; расстояния сжаты нелинейно, чтобы Меркурий и Нептун влезли в кадр.</span></div>
+        <div class="helpItem"><span class="helpTerm">Место рождения</span><span class="helpText">Золотая пульсирующая точка на глобусе. Отсюда все небесные координаты.</span></div>
+        <div class="helpItem"><span class="helpTerm">Свечение</span><span class="helpText">Яркие звёзды (до 3,5 mag), планеты, Луна и место рождения подсвечены — видно, кто светил при рождении.</span></div>
+        <div class="helpItem"><span class="helpTerm">Честно о методе</span><span class="helpText">Точность эфемерид: планеты JPL (~0,1°), Луна Меез (~5′). Астрологические тексты — традиционные описания, культурное наследие, не научные факты. Для профессиональных расчётов используйте NASA JPL Horizons.</span></div>
+      </div>`;
+  }
+
+  // ------------------------------------------------------------- data
+
+  function matrixPositions() {
+    const raw = (S.scene && S.scene.matrix && S.scene.matrix.raw) || {};
+    const list = [
+      ["day", "День", raw.day],
+      ["month", "Месяц", raw.month],
+      ["year", "Год", raw.year],
+      ["karma", "Карма", raw.karma],
+      ["center", "Центр", raw.center],
+      ["comfort", "Комфорт", raw.comfort],
+      ["career", "Карьера", raw.career],
+      ["money", "Деньги", raw.money],
+    ];
+    if (Array.isArray(raw.talents)) {
+      raw.talents.forEach((v, i) => list.push(["talent" + i, "Талант", v]));
+    }
+    if (raw.ancestral) {
+      const names = {
+        father_male: "Род отца", mother_male: "Род матери",
+        father_female: "Род отца (ж)", mother_female: "Род матери (ж)",
+      };
+      for (const k of Object.keys(raw.ancestral)) {
+        list.push([k, names[k] || k, raw.ancestral[k]]);
+      }
+    }
+    return list.filter((x) => x[2] >= 1 && x[2] <= 22);
+  }
+
+  function drawMatrix() {
+    const ctx = S.ctx;
+    const w = S.w;
+    const h = S.h;
+    ctx.fillStyle = "#04070f";
+    ctx.fillRect(0, 0, w, h);
+
+    const positions = matrixPositions();
+    const used = new Set(positions.map((p) => p[2]));
+    const cx = w / 2;
+    const cy = h / 2 + 4;
+    const R = Math.min(w, h) * 0.40;
+
+    // soft centre glow
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.1);
+    glow.addColorStop(0, "rgba(56,189,248,0.10)");
+    glow.addColorStop(1, "rgba(56,189,248,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // sectors
+    for (let i = 0; i < 22; i++) {
+      const a0 = -Math.PI / 2 + i * TAU / 22;
+      const a1 = a0 + TAU / 22;
+      const n = i + 1;
+      const active = used.has(n);
+      const sel = S.matrixSel === n;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.62, a0, a1);
+      ctx.arc(cx, cy, R, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = sel ? "rgba(56,189,248,0.30)"
+        : active ? "rgba(56,189,248,0.15)" : "rgba(148,163,184,0.045)";
+      ctx.fill();
+      if (active || sel) {
+        ctx.strokeStyle = sel ? "rgba(186,230,253,0.8)" : "rgba(56,189,248,0.35)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      const am = (a0 + a1) / 2;
+      const nr = R * 0.81;
+      ctx.font = active
+        ? "bold 12px Inter, Segoe UI, system-ui, sans-serif"
+        : "11px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = active ? "#bae6fd" : "rgba(148,163,184,0.5)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(n), cx + Math.cos(am) * nr, cy + Math.sin(am) * nr);
+    }
+
+    const posOf = (n) => {
+      const a = -Math.PI / 2 + (n - 0.5) * TAU / 22;
+      return [cx + Math.cos(a) * R * 0.81, cy + Math.sin(a) * R * 0.81];
+    };
+
+    // chain: day - month - year - karma - center
+    const chain = ["day", "month", "year", "karma", "center"];
+    const pts = chain.map((k) => {
+      const item = positions.find((p) => p[0] === k);
+      return item ? posOf(item[2]) : null;
+    }).filter(Boolean);
+    if (pts.length > 1) {
+      ctx.strokeStyle = "rgba(251,191,36,0.55)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    }
+
+    // rays from centre to the rest
+    const centre = positions.find((p) => p[0] === "center");
+    if (centre) {
+      const cp = posOf(centre[2]);
+      const colors = {
+        comfort: "#34d399", career: "#38bdf8", money: "#fbbf24",
+        talent0: "#a78bfa", talent1: "#a78bfa",
+        father_male: "#f87171", mother_male: "#fb923c",
+        father_female: "#f87171", mother_female: "#fb923c",
+      };
+      for (const p of positions) {
+        if (p[0] === "center" || chain.includes(p[0])) continue;
+        const q = posOf(p[2]);
+        ctx.strokeStyle = hexA(colors[p[0]] || "#94a3b8", 0.28);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cp[0], cp[1]);
+        ctx.lineTo(q[0], q[1]);
+        ctx.stroke();
+      }
+    }
+
+    // centre disc
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.34, 0, TAU);
+    ctx.fillStyle = "rgba(8,16,30,0.92)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(56,189,248,0.45)";
+    ctx.stroke();
+    if (centre) {
+      ctx.font = "bold 30px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "#e0f2fe";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(centre[2]), cx, cy - 8);
+      const arc = (S.scene.arcana || [])[centre[2] - 1];
+      ctx.font = "11px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "rgba(186,230,253,0.8)";
+      ctx.fillText(arc ? arc.name : "", cx, cy + 16);
+    }
+
+    // selected arcana caption
+    if (S.matrixSel) {
+      const arc = (S.scene.arcana || [])[S.matrixSel - 1];
+      ctx.font = "bold 12.5px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "#bae6fd";
+      ctx.textAlign = "center";
+      ctx.fillText(`${S.matrixSel} · ${arc ? arc.name : ""}`, cx, h - 18);
+    }
+  }
+
+  // ------------------------------------------------------------- hud
+
+  function renderHud() {
+    const el = $("#spaceHud");
+    if (!el || !S.scene) return;
+    const sc = S.scene;
+    const p = sc.profile;
+    const dateStr = `${fmtDate(p.date)}, ${p.time}`;
+    const place = `${p.place} · ${Math.abs(p.lat).toFixed(2)}°${p.lat >= 0 ? "N" : "S"} `
+      + `${Math.abs(p.lon).toFixed(2)}°${p.lon >= 0 ? "E" : "W"}`;
+
+    let top = `<span class="spaceChip">${esc(p.name)}</span>`
+      + `<span class="spaceChip">${dateStr}</span>`
+      + `<span class="spaceChip">${esc(place)}</span>`;
+
+    if (S.mode === "scene") {
+      top += `<span class="spaceChip">LST <b>${fmtLst(sc.lst)}</b></span>`;
+      top += `<span class="spaceChip">${sc.night ? "🌙 ночь" : "☀️ день"}</span>`;
+    } else if (S.mode === "matrix") {
+      top += `<span class="spaceChip">22 аркана</span>`;
+    }
+
+    // bottom hint: explain what the current view shows
+    let bottom = "";
+    if (S.mode === "scene") {
+      const v = VIEWS[S.view] || {};
+      bottom += `<span class="spaceChip">${v.title || "Сцена"}</span>`;
+      if (v.hint) bottom += `<span class="spaceHint">${v.hint}</span>`;
+      bottom += `<span class="spaceChip">${S.nowMode ? "режим: сейчас" : "режим: рождение"}</span>`;
+    } else if (S.mode === "matrix") {
+      bottom += `<span class="spaceHint">клик по сектору — значение аркана</span>`;
+    }
+
+    el.innerHTML = `<div class="spaceHudTop">${top}</div>
+      <div class="spaceHudBottom">
+        <span class="spaceHint">мышь — вращать · колесо — приблизить · клик — подробнее</span>
+        ${bottom}
+      </div>`;
+  }
+
+  // ------------------------------------------------------------ info
+
+  function planetRow(p, sel) {
+    return `<div class="spRow${sel ? " sel" : ""}" data-planet="${p.key}">
+      <span class="spSym" style="color:${p.color}">${p.symbol}</span>
+      <span class="spName">${esc(p.ru)}${p.retro ? " <span class=\"spMuted\">R</span>" : ""}</span>
+      <span class="spVal">${p.symbol ? "" : ""}${esc(p.sign)} ${p.degree.toFixed(1)}°</span>
+      <span class="spMuted">${p.dist.toFixed(2)} а.е.</span>
+    </div>`;
+  }
+
+  function renderInfo() {
+    const box = $("#spaceInfo");
+    if (!box || !S.scene) return;
+    const sc = S.scene;
+
+    if (S.mode === "scene") {
+      const sun = sc.sun;
+      const moon = sc.moon;
+      const bodies = sc.solar.concat([sc.earth]);
+      const sel = S.selected ? bodies.find((b) => b.key === S.selected) : null;
+      const rows = sc.planets.map((p) => planetRow(p, S.selected === p.key)).join("");
+      const detail = sel ? `
+        <div class="spaceInfoCard">
+          <h4><span class="dotc" style="background:${sel.color}"></span>${esc(sel.ru)}</h4>
+          <div class="spBig">${sel.dist.toFixed(2)} а.е.</div>
+          <div class="spSub">от Солнца · период ${sel.period.toFixed(2)} лет ·
+            большая полуось ${sel.a.toFixed(2)} а.е. · эксцентриситет ${sel.e.toFixed(3)}
+            ${sel.i ? ` · наклон ${sel.i.toFixed(1)}°` : ""}</div>
+        </div>` : "";
+      box.innerHTML = `
+        <div class="spaceInfoCard">
+          <h4><span class="dotc" style="background:#fbbf24"></span>Солнце и Луна</h4>
+          <div class="spRow">
+            <span class="spSym" style="color:#fbbf24">☉</span>
+            <span class="spName">Солнце</span>
+            <span class="spVal">${sun.symbol} ${esc(sun.sign)} ${sun.degree.toFixed(1)}°</span>
+          </div>
+          <div class="spRow">
+            <span class="spSym" style="color:#e2e8f0">☾</span>
+            <span class="spName">Луна</span>
+            <span class="spVal">${moon.symbol} ${esc(moon.sign)} ${moon.degree.toFixed(1)}°</span>
+          </div>
+          <div class="spSub">${esc(moon.phase)} · освещено ${(moon.illum * 100).toFixed(0)}%
+            · ${moon.dist.toFixed(0)} км · ${moon.alt >= 0 ? "над горизонтом" : "под горизонтом"}</div>
+        </div>
+        <div class="spaceInfoCard">
+          <h4><span class="dotc" style="background:#38bdf8"></span>Углы карты</h4>
+          <div class="spRow">
+            <span class="spSym">↗</span><span class="spName">Асцендент</span>
+            <span class="spVal">${sc.angles.asc.symbol} ${esc(sc.angles.asc.sign)} ${sc.angles.asc.degree.toFixed(1)}°</span>
+          </div>
+          <div class="spRow">
+            <span class="spSym">↑</span><span class="spName">MC (зенит)</span>
+            <span class="spVal">${sc.angles.mc.symbol} ${esc(sc.angles.mc.sign)} ${sc.angles.mc.degree.toFixed(1)}°</span>
+          </div>
+          <div class="spSub">Асцендент — знак, восходивший на востоке в момент рождения.
+            Сдвиг времени на час может его сменить.</div>
+        </div>
+        <div class="spaceInfoCard">
+          <h4><span class="dotc" style="background:#a78bfa"></span>Планеты</h4>
+          ${rows}
+          <div class="spSub" style="margin-top:8px">Клик по планете — подробнее.</div>
+        </div>
+        ${detail}
+        <div class="spaceInfoCard">
+          <h4><span class="dotc" style="background:#34d399"></span>Что на сцене</h4>
+          <div class="spSub">
+            Звёзды — настоящий каталог (5 044 звезды до 6-й величины).
+            Линии — 88 созвездий. Светлая полоса — Млечный путь.
+            Золотое кольцо — эклиптика с 12 знаками зодиака.
+            Орбиты планет — эллипсы Кеплера, расстояния сжаты нелинейно.
+            Земля — голубая точка, золотое сияние — место рождения.
+            ${sc.night ? "В момент рождения была ночь." : "В момент рождения был день."}
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (S.mode === "system") {
+      // redirect to scene
+      return renderInfo();
+    }
+
+    if (S.mode === "earth") {
+      // redirect to scene
+      return renderInfo();
+    }
+
+    // matrix
+    const positions = matrixPositions();
+    const selArc = S.matrixSel && (sc.arcana || [])[S.matrixSel - 1];
+    const rows = positions.map((p) => {
+      const arc = (sc.arcana || [])[p[2] - 1] || { name: "" };
+      return `<div class="spMatrixRow${S.matrixSel === p[2] ? " on" : ""}" data-arc="${p[2]}">
+        <span class="n">${p[2]}</span>
+        <span class="lab">${esc(p[1])}</span>
+        <span class="nm">${esc(arc.name)}</span>
+      </div>`;
+    }).join("");
+    box.innerHTML = `
+      <div class="spaceInfoCard">
+        <h4><span class="dotc" style="background:#38bdf8"></span>Арканы профиля</h4>
+        <div class="spMatrixList">${rows}</div>
+      </div>
+      <div class="spaceInfoCard">
+        <h4><span class="dotc" style="background:#a78bfa"></span>${selArc ? `${S.matrixSel} · ${esc(selArc.name)}` : "Выберите аркан"}</h4>
+        <div class="spSub">${selArc ? esc(selArc.meaning) : "Нажмите на сектор колеса или на строку слева — покажу значение аркана."}</div>
+        ${selArc ? `<div class="spSub" style="margin-top:8px">Аркан ${S.matrixSel} из 22.
+          В матрице судьбы числа сворачиваются до 1–22; каждое число — архетип,
+          а не оценка. Линии на колесе показывают, как связаны день, месяц, год,
+          карма и центр.</div>` : ""}
+      </div>
+      <div class="spaceInfoCard">
+        <h4><span class="dotc" style="background:#34d399"></span>Как считается</h4>
+        <div class="spSub">
+          День, месяц и год сворачиваются в 1–22. Карма — сумма дня, месяца и года;
+          центр — сумма всех четырёх; дальше комфорт, карьера, деньги и родовые
+          позиции. Это символический слой: он не измеряет человека, а задаёт язык
+          описания. Портрет использует его с меньшим весом, чем тесты.
+        </div>
+      </div>`;
+  }
+
+  // ----------------------------------------------------------- tools
+
+  function renderTools() {
+    const el = $("#spaceTools");
+    if (!el) return;
+    if (S.mode === "scene") {
+      const viewBtns = [
+        ["sky", "🌌 Небо"],
+        ["earth", "🌍 Земля"],
+        ["orbit", "☀️ Система"],
+      ].map(([v, label]) =>
+        `<button class="svBtn${S.view === v ? " on" : ""}" data-view="${v}">${label}</button>`
+      ).join("");
+
+      const checks = (VIEW_CHECKS[S.view] || []).map(([key, label]) =>
+        `<label class="chk"><input type="checkbox" data-show="${key}" ${S.show[key] ? "checked" : ""}>${label}</label>`
+      ).join("");
+
+      el.innerHTML = `
+        <div class="spaceViewBar">${viewBtns}</div>
+        <div class="spaceLayers">${checks}</div>
+        <button class="ghost" id="spaceNow">${S.nowMode ? "дата рождения" : "сейчас"}</button>
+        <button class="ghost" id="spaceReset">сброс вида</button>
+        <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>`;
+    } else {
+      el.innerHTML = `<button class="ghost" id="spaceReset">сброс выбора</button>
+        <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>`;
+    }
+
+    $$("[data-show]", el).forEach((cb) => {
+      cb.onchange = () => {
+        S.show[cb.dataset.show] = cb.checked;
+        S.dirty = true;
+      };
+    });
+    $$("[data-view]", el).forEach((b) => {
+      b.onclick = () => setView(b.dataset.view);
+    });
+    const now = $("#spaceNow");
+    if (now) {
+      now.onclick = () => {
+        S.nowMode = !S.nowMode;
+        renderTools();
+        load();
+      };
+    }
+    const reset = $("#spaceReset");
+    if (reset) {
+      reset.onclick = () => {
+        if (S.mode === "matrix") {
+          S.matrixSel = null;
+          renderInfo();
+        } else {
+          resetCam();
+        }
+        S.dirty = true;
+      };
+    }
+    const helpBtn = $("#spaceHelpBtn");
+    if (helpBtn) helpBtn.onclick = showHelp;
+  }
+
+  function setMode(mode) {
+    S.mode = mode;
+    S.selected = null;
+    S.matrixSel = null;
+    $$("#spaceModes button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.mode === mode);
+    });
+    const note = $("#spaceNote");
+    if (note) note.textContent = MODE_NOTE[mode] || "";
+    resetCam();
+    renderTools();
+    renderHud();
+    renderInfo();
+  }
+
+  // ---------------------------------------------------------- events
+
+  function canvasPoint(ev) {
+    const r = S.canvas.getBoundingClientRect();
+    return [ev.clientX - r.left, ev.clientY - r.top];
+  }
+
+  function onDown(ev) {
+    if (!S.scene) return;
+    S.drag = { x: ev.clientX, y: ev.clientY, moved: false };
+    S.canvas.setPointerCapture?.(ev.pointerId);
+  }
+
+  function onMove(ev) {
+    if (!S.drag || !S.scene) return;
+    const dx = ev.clientX - S.drag.x;
+    const dy = ev.clientY - S.drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) S.drag.moved = true;
+    S.drag.x = ev.clientX;
+    S.drag.y = ev.clientY;
+
+    if (S.mode === "matrix") return;
+    if (S.mode === "scene") {
+      orbitCam(S.cam.b, dx, dy, 0.0042);
+    }
+    S.dirty = true;
+  }
+
+  function onUp(ev) {
+    if (!S.drag) return;
+    const wasClick = !S.drag.moved;
+    S.drag = null;
+    if (!wasClick) return;
+    const [x, y] = canvasPoint(ev);
+    if (S.mode === "scene") {
+      pickScene(x, y);
+    } else if (S.mode === "matrix") {
+      pickArcana(x, y);
+    }
+  }
+
+  // Screen-space hit targets are collected while drawing, so clicking always
+  // matches what the user actually sees.
+  function pickScene(mx, my) {
+    const sc = S.scene;
+    let best = null;
+    let bestScore = 1e9;
+    const w = S.w, h = S.h;
+    // Bodies and points the user aims at beat background lines and zones that
+    // happen to be drawn over them, otherwise clicking a star reports the sign.
+    const PRI = {
+      sun: 0.55, earth: 0.55, heli: 0.6, body: 0.6, moon: 0.6,
+      birthplace: 0.6, star: 0.7, zenith: 0.75, apex: 0.8, angle: 0.85,
+      constellation: 1.15, sign: 1.3, ring: 1.4, horizon: 1.5,
+      ecliptic: 1.5, belt: 1.6,
+    };
+    for (const p of S.picks) {
+      if (!isFinite(p.x) || !isFinite(p.y) || p.x < -50 || p.x > w + 50
+          || p.y < -50 || p.y > h + 50) continue;
+      const d = Math.hypot(p.x - mx, p.y - my);
+      if (d > p.r) continue;
+      const score = d * (PRI[p.kind] || 1);
+      if (score < bestScore) { bestScore = score; best = p; }
+    }
+
+    if (!best) { hidePopup(); S.selected = null; renderInfo(); S.dirty = true; return; }
+
+    if (best.kind === "sun") {
+      showPopup(mx, my, "Солнце · ☉", S.meta.planets.sun.text, "#fbbf24");
+      S.selected = "sun";
+    } else if (best.kind === "moon") {
+      showPopup(mx, my, `Луна · ☾ ${sc.moon.phase}`, S.meta.planets.moon.text, "#e2e8f0");
+      S.selected = "moon";
+    } else if (best.kind === "body") {
+      const p = best.body;
+      if (best.key === "moon") {
+        showPopup(mx, my, `Луна · ☾ ${p.phase || ""}`, S.meta.planets.moon.text, "#e2e8f0");
+        S.selected = "moon";
+      } else if (best.key === "sun") {
+        showPopup(mx, my, "Солнце · ☉", S.meta.planets.sun.text, "#fbbf24");
+        S.selected = "sun";
+      } else {
+        planetPopup(mx, my, p);
+        S.selected = best.key;
+      }
+    } else if (best.kind === "heli") {
+      const b = best.body;
+      const au = Math.hypot(b.x, b.y, b.z);
+      if (b.key === "earth") {
+        showPopup(mx, my, "Земля", "Точка отсчёта. Всё небо в этой вкладке — вид "
+          + "отсюда, из места вашего рождения. Вокруг Земли нарисовано кольцо "
+          + "зодиака: те же знаки, что и в натальной карте, только в реальном "
+          + "небе. Расстояние до Солнца: " + au.toFixed(3) + " а.е.", "#60a5fa");
+      } else {
+        const sign = bodySign(sc, b);
+        const meta = S.meta && S.meta.planets[b.key];
+        planetPopup(mx, my, Object.assign({}, b, {
+          ru: b.ru, color: b.color, degree: sign[1], sign: sign[0],
+          dist: au, retro: false,
+        }), meta ? meta.text + `\nГелиоцентрическое расстояние: ${au.toFixed(3)} а.е.` : "");
+      }
+      S.selected = b.key;
+    } else if (best.kind === "birthplace") {
+      const p = sc.profile;
+      showPopup(mx, my, "Место рождения",
+        `${p.city || "город не указан"} · ${p.lat.toFixed(3)}°, ${p.lon.toFixed(3)}°.\n`
+        + "Точка, с которой считается всё: горизонт, восходящий знак (ASC) и "
+        + "средний небесный экватор (MC) зависят от неё. Жёлтый пульс — вы там.",
+        "#fbbf24");
+    } else if (best.kind === "earth") {
+      showPopup(mx, my, "Земля",
+        "Планета, с которой вы смотрите на небо. Синим — ночная сторона на "
+        + "момент рождения, белым — дневная. Золотая метка — место рождения.",
+        "#60a5fa");
+    } else if (best.kind === "star") {
+      showPopup(mx, my, best.star.name, best.star.text, "#bae6fd");
+    } else if (best.kind === "constellation") {
+      const cm = S.meta ? S.meta.constellations[best.c.id] : null;
+      showPopup(mx, my, best.c.ru, cm ? cm.text : "", "#a5b4fc");
+    } else if (best.kind === "sign") {
+      const z = best.sign;
+      const cm = S.meta ? S.meta.signs[z.sign] : null;
+      const here = (S.infl && S.infl.signs.has(z.sign)) ? scLine(sc, z) : "";
+      showPopup(mx, my, `${z.symbol} ${z.sign}`,
+        `${z.start.toFixed(0)}°–${((z.start + 30) % 360).toFixed(0)}° эклиптики`
+        + ` (знак зодиака, а не созвездие).\n`
+        + (cm ? cm + "\n" : "") + here, z.color);
+    } else if (best.kind === "belt") {
+      showPopup(mx, my, "Пояс астероидов",
+        "Область между Марсом и Юпитером (примерно 2.1–3.3 а.е.), где обращаются тысячи малых тел. "
+        + "В сцене показан как разреженное кольцо точек — каждый из них отдельный астероид.", "#94a3b8");
+    } else if (best.kind === "horizon") {
+      popupTerm(mx, my, "horizon");
+    } else if (best.kind === "ecliptic") {
+      popupTerm(mx, my, "ecliptic");
+    } else if (best.kind === "zenith") {
+      popupTerm(mx, my, "birth");
+    } else if (best.kind === "angle") {
+      const label = best.label === "ASC" ? "Асцендент (ASC)" : "Середина неба (MC)";
+      const text = best.label === "ASC"
+        ? `Точка восхода эклиптики в момент рождения: ${best.lon.toFixed(2)}°. Определяет восходящий знак и I дом.`
+        : `Кульминация эклиптики над местом рождения: ${best.lon.toFixed(2)}°. Связана с X домом, вершиной карты и внешней реализацией.`;
+      showPopup(mx, my, label, text, best.color);
+    } else if (best.kind === "ring") {
+      popupTerm(mx, my, "zodiac");
+    } else if (best.kind === "belt") {
+      popupTerm(mx, my, "orbits");
+    } else if (best.kind === "apex") {
+      popupTerm(mx, my, "apex");
+    } else if (best.kind === "angle") {
+      const t = best.label === "ASC" ? "asc" : "mc";
+      const cm = S.meta ? S.meta.terms[t] : null;
+      showPopup(mx, my, best.label,
+        `${best.lon.toFixed(1)}° эклиптики — восходящий знак и средний небесный`
+        + ` экватор вашей карты.\n${cm ? cm.text : ""}`, best.color);
+    }
+    renderInfo();
+    S.dirty = true;
+  }
+
+  // which body sat in this sign at the shown moment
+  function scLine(sc, z) {
+    const list = [["Солнце", sc.sun], ["Луна", sc.moon]]
+      .concat(sc.planets.map((p) => [p.ru, p]));
+    const who = list.filter((x) => x[1].sign === z.sign).map((x) => x[0]);
+    if (!who.length) return "Ни одно тело не было в этом знаке.";
+    return "Здесь были: " + who.join(", ") + ".";
+  }
+
+  function popupTerm(mx, my, key) {
+    const t = S.meta && S.meta.terms[key];
+    if (!t) return;
+    showPopup(mx, my, t.title, t.text, key === "horizon" ? "#34d399"
+      : key === "apex" ? "#fbbf24" : "#facc15");
+  }
+
+  function planetPopup(mx, my, p, text) {
+    const meta = S.meta && S.meta.planets[p.key];
+    const sign = `${p.degree.toFixed(1)}° ${p.sign}${p.retro ? " (ретро)" : ""}`;
+    const dist = p.dist ? ` · ${p.dist.toFixed(2)} а.е. от Земли` : "";
+    showPopup(mx, my, `${p.ru} · ${p.symbol}`,
+      (text || (meta ? meta.text : "")) + `\nЗнак и градус: ${sign}${dist}`,
+      p.color);
+  }
+
+  function bodySign(sc, b) {
+    // heliocentric position -> ecliptic longitude -> sign
+    const lon = ((Math.atan2(b.y, b.x) * R2D) % 360 + 360) % 360;
+    for (const z of sc.zodiac) {
+      const end = (z.start + 30) % 360;
+      const inside = end > z.start
+        ? lon >= z.start && lon < end
+        : lon >= z.start || lon < end;
+      if (inside) return [z.sign, (end > z.start ? lon - z.start : (lon + 360) - z.start)];
+    }
+    return ["Овен", lon];
+  }
+
+  function onWheel(ev) {
+    if (!S.scene) return;
+    ev.preventDefault();
+    const k = Math.exp(ev.deltaY * 0.0012);
+    if (S.mode === "scene") {
+      S.cam.fov = Math.max(16, Math.min(115, S.cam.fov * k));
+    }
+    S.dirty = true;
+  }
+
+  function pickArcana(mx, my) {
+    const cx = S.w / 2;
+    const cy = S.h / 2 + 4;
+    const R = Math.min(S.w, S.h) * 0.40;
+    const dx = mx - cx;
+    const dy = my - cy;
+    const r = Math.hypot(dx, dy);
+    if (r < R * 0.62 || r > R * 1.02) {
+      S.matrixSel = null;
+    } else {
+      let a = Math.atan2(dy, dx) + Math.PI / 2;
+      if (a < 0) a += TAU;
+      const idx = Math.floor(a / (TAU / 22)) % 22;
+      S.matrixSel = idx + 1;
+    }
+    renderInfo();
+    S.dirty = true;
+  }
+
+  // ------------------------------------------------------------ loop
+
+  function frame() {
+    S.raf = requestAnimationFrame(frame);
+    if (!S.open || !S.scene) return;
+    if (S.mode === "matrix" || S.mode === "scene") S.dirty = true;
+    if (!S.dirty) return;
+    S.dirty = false;
+    if (S.mode === "scene") drawScene();
+    else drawMatrix();
+  }
+
+  function startLoop() {
+    if (S.raf) return;
+    S.raf = requestAnimationFrame(frame);
+  }
+
+  function stopLoop() {
+    if (S.raf) cancelAnimationFrame(S.raf);
+    S.raf = 0;
+  }
+
+  // ------------------------------------------------------------- api
+
+  async function open() {
+    const pid = localStorage.getItem("careerlab.profile");
+    if (!pid) {
+      status("нет профиля", "warn");
+      return;
+    }
+    S.canvas = $("#spaceCanvas");
+    if (!S.canvas) return;
+    S.ctx = S.canvas.getContext("2d");
+    S.open = true;
+
+    const note = $("#spaceNote");
+    if (note) note.textContent = MODE_NOTE[S.mode] || "";
+
+    if (S.profileId !== pid || !S.scene) {
+      S.profileId = pid;
+      await load();
+    } else {
+      renderInfo();
+      renderHud();
+    }
+    resize();
+    renderTools();
+    renderHud();
+    renderLegend();
+    startLoop();
+    S.dirty = true;
+
+    // show a one-time intro the first time the user opens the cosmos
+    if (!localStorage.getItem("careerlab.spaceIntro")) {
+      showIntro();
+    }
+  }
+
+  function showIntro() {
+    const stage = S.canvas && S.canvas.parentElement;
+    if (!stage || $("#spaceIntro")) return;
+    const div = document.createElement("div");
+    div.id = "spaceIntro";
+    div.className = "spaceIntro";
+    div.innerHTML = `<div class="spaceIntroCard">
+      <h3>🌌 Космос</h3>
+      <ul>
+        <li><b>Небо</b> — что видел наблюдатель в момент вашего рождения: зодиак, планеты, горизонт.</li>
+        <li><b>Земля</b> — глобус с освещением: где была ночь, где вы родились.</li>
+        <li><b>Система</b> — Солнечная система сверху: настоящие орбиты планет.</li>
+      </ul>
+      <p style="color:rgba(160,185,220,.7);margin:0 0 14px">
+        Вращайте мышью, колесо — зум. Кликните любой объект — появится объяснение.
+      </p>
+      <button id="spaceIntroBtn">Понятно, начать</button>
+    </div>`;
+    stage.appendChild(div);
+    const btn = $("#spaceIntroBtn");
+    if (btn) {
+      btn.onclick = () => {
+        div.remove();
+        localStorage.setItem("careerlab.spaceIntro", "1");
+      };
+    }
+  }
+
+  function close() {
+    S.open = false;
+    stopLoop();
+  }
+
+  function onProfile() {
+    S.profileId = null;
+    S.scene = null;
+    if (S.open) open();
+  }
+
+  function bind() {
+    const modes = $("#spaceModes");
+    if (modes) {
+      modes.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-mode]");
+        if (!b) return;
+        setMode(b.dataset.mode);
+      });
+    }
+    const c = $("#spaceCanvas");
+    if (c) {
+      c.addEventListener("pointerdown", onDown);
+      c.addEventListener("pointermove", onMove);
+      c.addEventListener("pointerup", onUp);
+      c.addEventListener("pointercancel", () => { S.drag = null; });
+      c.addEventListener("wheel", onWheel, { passive: false });
+    }
+    const info = $("#spaceInfo");
+    if (info) {
+      info.addEventListener("click", (e) => {
+        const row = e.target.closest("[data-planet]");
+        if (row) {
+          S.selected = row.dataset.planet;
+          renderInfo();
+          S.dirty = true;
+          return;
+        }
+        const arc = e.target.closest("[data-arc]");
+        if (arc) {
+          S.matrixSel = Number(arc.dataset.arc);
+          renderInfo();
+          S.dirty = true;
+        }
+      });
+    }
+    window.addEventListener("resize", () => {
+      if (S.open) resize();
+    });
+    const helpBtn = $("#spaceHelpBtn");
+    if (helpBtn) helpBtn.addEventListener("click", showHelp);
+    const helpClose = $("#spaceHelpClose");
+    if (helpClose) helpClose.addEventListener("click", () => {
+      const el = $("#spaceHelp");
+      if (el) el.className = "modal hidden";
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        hidePopup();
+        const el = $("#spaceHelp");
+        if (el) el.className = "modal hidden";
+      }
+    });
+  }
+
+  bind();
+
+  window.Space = {
+    open, close, onProfile,
+    // exposed for the automated checks and for debugging
+    state: S,
+    project: (ra, dec) => {
+      const f = (S.h / 2) / Math.tan(S.cam.fov * D2R / 2);
+      const b = S.cam.b || basisFor(0, 0);
+      return projSphere(eqPoint(ra, dec), b, f, S.w, S.h);
+    },
+  };
+})();

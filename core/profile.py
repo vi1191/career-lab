@@ -6,65 +6,13 @@ import os
 from datetime import date, datetime
 
 from core.birth import matrix_of_destiny, celestial, ascendant_sensitivity, chinese, arcana
-from core.name import build as name_build
+from core.name import build as name_build, detect_gender
 from core.traits import build_traits
+from core.place import CITIES, resolve, historical_utc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(os.path.dirname(HERE), "data")
 PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")
-
-# Known Russian/cities coordinates and UTC offset on the date of birth.
-CITIES = {
-    "Москва":      (55.7558, 37.6173, 3),
-    "Санкт-Петербург": (59.9343, 30.3351, 3),
-    "Новосибирск":  (55.0084, 82.9357, 7),
-    "Екатеринбург": (56.8389, 60.6057, 5),
-    "Казань":       (55.7963, 49.1088, 3),
-    "Нижний Новгород": (56.3269, 44.0059, 3),
-    "Челябинск":    (55.1644, 61.4368, 5),
-    "Самара":       (53.1959, 50.1002, 4),
-    "Омск":         (54.9885, 73.3242, 6),
-    "Ростов-на-Дону": (47.2357, 39.7015, 3),
-    "Уфа":          (54.7388, 55.9721, 5),
-    "Красноярск":   (56.0153, 92.8932, 7),
-    "Воронеж":      (51.6720, 39.1843, 3),
-    "Пермь":        (58.0105, 56.2502, 5),
-    "Волгоград":    (48.7080, 44.5133, 3),
-    "Краснодар":    (45.0355, 38.9753, 3),
-    "Саратов":      (51.5336, 46.0343, 4),
-    "Тюмень":       (57.1522, 65.5272, 5),
-    "Тольятти":     (53.5303, 49.3461, 4),
-    "Ижевск":       (56.8527, 53.2115, 4),
-    "Барнаул":      (53.3548, 83.7698, 7),
-    "Иркутск":      (52.2870, 104.3050, 8),
-    "Хабаровск":    (48.4827, 135.0838, 10),
-    "Владивосток":  (43.1155, 131.8855, 10),
-    "Ярославль":    (57.6261, 39.8845, 3),
-    "Махачкала":    (42.9764, 47.5024, 3),
-    "Томск":        (56.4846, 84.9476, 7),
-    "Оренбург":     (51.7682, 55.0969, 5),
-    "Кемерово":     (55.3547, 86.0873, 7),
-    "Рязань":       (54.6269, 39.6916, 3),
-    "Астрахань":    (46.3497, 48.0408, 4),
-    "Набережные Челны": (55.7436, 52.3958, 3),
-    "Пенза":        (53.1950, 45.0183, 3),
-    "Липецк":       (52.6031, 39.5708, 3),
-    "Киров":        (58.6036, 49.6680, 3),
-    "Тула":         (54.1961, 37.6182, 3),
-    "Калининград":  (54.7104, 20.4522, 2),
-    "Минск":        (53.9006, 27.5590, 3),
-    "Киев":         (50.4501, 30.5234, 3),
-    "Алматы":       (43.2220, 76.8512, 6),
-    "Тбилиси":      (41.7151, 44.8271, 4),
-    "Ереван":       (40.1792, 44.4991, 4),
-}
-
-
-def _get_city(name: str) -> tuple[float, float, int]:
-    for city, (lat, lon, utc) in CITIES.items():
-        if name.lower().strip() == city.lower():
-            return lat, lon, utc
-    return 55.7558, 37.6173, 3  # default Moscow
 
 
 def _parse_time(s: str) -> tuple[int, int]:
@@ -92,20 +40,31 @@ def _default_profile() -> dict:
 
 
 def build(data: dict) -> dict:
-    """Build a full profile card from raw input data."""
+    """Build a full profile card from raw input data.
+
+    Accepts any name/date/place. Coordinates and the UTC offset in force
+    on the birth date are resolved through core.place (local table ->
+    Nominatim -> Moscow fallback).
+    """
     name = data.get("name") or "Валерий"
     d = date.fromisoformat(data.get("date") or "1991-04-11")
     hh, mm = _parse_time(data.get("time") or "14:00")
     place = data.get("place") or "Москва"
 
-    lat = float(data.get("lat", 0))
-    lon = float(data.get("lon", 0))
-    utc = int(data.get("utc", 3))
+    # Resolve coordinates + today's offset for the city.
+    res = resolve(place,
+                  lat=float(data.get("lat", 0) or 0),
+                  lon=float(data.get("lon", 0) or 0),
+                  utc=int(data["utc"]) if data.get("utc") not in (None, "") else None)
+    lat, lon = res["lat"], res["lon"]
 
-    if lat == 0 or lon == 0:
-        lat, lon, utc = _get_city(place)
-        if utc == 3:
-            utc = int(data.get("utc", utc))
+    # The offset that was actually in force on the birth date.
+    if data.get("utc") not in (None, ""):
+        utc = int(data["utc"])
+        utc_note = "указан вручную"
+    else:
+        hist = historical_utc(place, d, base=res["utc"])
+        utc, utc_note = hist["utc"], hist["note"]
 
     # Layers
     mat = matrix_of_destiny(d)
@@ -113,6 +72,9 @@ def build(data: dict) -> dict:
     sky_sens = ascendant_sensitivity(d, hh, mm, utc, lat, lon)
     ch = chinese(d)
     nm = name_build(name)
+    gender = (data.get("gender") or nm.get("gender") or "male").lower()
+    if gender not in ("male", "female"):
+        gender = nm.get("gender") or "male"
     bac = data.get("bac")
     tests = data.get("tests") or {}
 
@@ -151,6 +113,9 @@ def build(data: dict) -> dict:
             "time": f"{hh:02d}:{mm:02d}",
             "place": place,
             "lat": lat, "lon": lon, "utc": utc,
+            "utc_note": utc_note,
+            "place_source": res["source"],
+            "gender": gender,
         },
         "matrix": {"raw": mat, "labels": mat_labels},
         "sky": sky,

@@ -13,6 +13,263 @@ The reader is assumed to be curious but not trained in astrology.
 """
 from __future__ import annotations
 
+import re
+
+# ------------------------------------------------------- gender grammar
+
+# Male -> female forms used across the portrait templates. The portrait
+# addresses the person as "ты", so replacing these words is safe: they
+# always describe the reader.
+_FEM = {
+    "родился": "родилась",
+    "силён": "сильна",
+    "готов": "готова",
+    "должен": "должна",
+    "уверен": "уверена",
+    "склонен": "склонна",
+    "привык": "привыкла",
+    "способен": "способна",
+    "настроен": "настроена",
+    "согласен": "согласна",
+    "обязан": "обязана",
+    "занят": "занята",
+    "увлечён": "увлечена",
+    "погружён": "погружена",
+    "сосредоточен": "сосредоточена",
+    "устроен": "устроена",
+    "подвержен": "подвержена",
+    "рождён": "рождена",
+    "убеждён": "убеждена",
+    "вынужден": "вынуждена",
+    "намерен": "намерена",
+    "расположен": "расположена",
+    "доволен": "довольна",
+    "спокоен": "спокойна",
+    "точен": "точна",
+    "честен": "честна",
+    "сложен": "сложна",
+    "знаком": "знакома",
+    "осторожен": "осторожна",
+    "аккуратен": "аккуратна",
+    "внимателен": "внимательна",
+    "терпелив": "терпелива",
+    "упрям": "упряма",
+    "прям": "пряма",
+    "резок": "резка",
+    "резким": "резкой",
+    "резкий": "резкая",
+    "мягок": "мягка",
+    "глубок": "глубока",
+    "широк": "широка",
+    "высок": "высока",
+    "низок": "низка",
+    "быстр": "быстра",
+    "медлен": "медленна",
+    "свободен": "свободна",
+    "зависим": "зависима",
+    "независим": "независима",
+    "успешен": "успешна",
+    "продуктивен": "продуктивна",
+    "эффективен": "эффективна",
+    "креативен": "креативна",
+    "инициативен": "инициативна",
+    "амбициозен": "амбициозна",
+    "эмоционален": "эмоциональна",
+    "рационален": "рациональна",
+    "практичен": "практична",
+    "логичен": "логична",
+    "критичен": "критична",
+    "справедлив": "справедлива",
+    "ответственен": "ответственна",
+    "самостоятелен": "самостоятельна",
+    "общителен": "общительна",
+    "замкнут": "замкнута",
+    "отзывчив": "отзывчива",
+    "чувствителен": "чувствительна",
+    "устойчив": "устойчива",
+    "готовым": "готовой",
+    "добр": "добра",
+    "хитр": "хитра",
+    "смел": "смела",
+    "робок": "робка",
+    "горд": "горда",
+    "скромен": "скромна",
+    "щедр": "щедра",
+    "ленив": "ленива",
+    "умён": "умна",
+    "решителен": "решительна",
+    "любопытен": "любопытна",
+    "организован": "организована",
+    "терпим": "терпима",
+    "открыт": "открыта",
+    "закрыт": "закрыта",
+    "сам": "сама",
+    "самому": "самой",
+    # past tense
+    "попробовал": "попробовала",
+    "решил": "решила",
+    "получил": "получила",
+    "сделал": "сделала",
+    "выбрал": "выбрала",
+    "понял": "поняла",
+    "узнал": "узнала",
+    "пришёл": "пришла",
+    "ушёл": "ушла",
+    "смог": "смогла",
+    "захотел": "захотела",
+    "почувствовал": "почувствовала",
+    "увидел": "увидела",
+    "нашёл": "нашла",
+    "взял": "взяла",
+    "сказал": "сказала",
+    "стал": "стала",
+    "мог": "могла",
+    "хотел": "хотела",
+    "умел": "умела",
+    "любил": "любила",
+    "делал": "делала",
+    "работал": "работала",
+    "замечал": "замечала",
+    "решал": "решала",
+    "научился": "научилась",
+    "оказался": "оказалась",
+    "справился": "справилась",
+    "устал": "устала",
+}
+
+_FEM_RE = re.compile(
+    r"(?<![а-яё])(?:" + "|".join(sorted(_FEM, key=len, reverse=True)) + r")(?![а-яё])",
+    re.IGNORECASE,
+)
+
+# Full adjectives are only converted right after "ты": elsewhere the same
+# word may describe a thing ("быстрый старт", "важен не рывок").
+_FEM_AFTER_TY = {
+    "быстрый": "быстрая",
+    "медленный": "медленная",
+    "сильный": "сильная",
+    "слабый": "слабая",
+    "точный": "точная",
+    "внимательный": "внимательная",
+    "терпеливый": "терпеливая",
+    "упрямый": "упрямая",
+    "тревожный": "тревожная",
+    "осторожный": "осторожная",
+    "рискованный": "рискованная",
+    "творческий": "творческая",
+    "аналитический": "аналитическая",
+    "уверенный": "уверенная",
+    "спокойный": "спокойная",
+    "решительный": "решительная",
+    "открытый": "открытая",
+    "закрытый": "закрытая",
+    "организованный": "организованная",
+    "ответственный": "ответственная",
+    "самостоятельный": "самостоятельная",
+    "общительный": "общительная",
+    "замкнутый": "замкнутая",
+    "отзывчивый": "отзывчивая",
+    "добрый": "добрая",
+    "справедливый": "справедливая",
+    "успешный": "успешная",
+    "продуктивный": "продуктивная",
+    "эффективный": "эффективная",
+    "креативный": "креативная",
+    "инициативный": "инициативная",
+    "амбициозный": "амбициозная",
+    "эмоциональный": "эмоциональная",
+    "рациональный": "рациональная",
+    "практичный": "практичная",
+    "логичный": "логичная",
+    "важен": "важна",
+}
+
+_TY_RE = re.compile(
+    r"(?<![а-яё])(ты|Ты)\s+(" +
+    "|".join(sorted(_FEM_AFTER_TY, key=len, reverse=True)) +
+    r")(?![а-яё])",
+    re.IGNORECASE,
+)
+
+
+def _ty_repl(m):
+    pronoun = m.group(1)
+    fem = _FEM_AFTER_TY[m.group(2).lower()]
+    if m.group(2)[:1].isupper():
+        fem = fem[:1].upper() + fem[1:]
+    return pronoun + " " + fem
+
+
+# Two-word forms that cannot be handled word by word: "будешь нужен" agrees
+# with the reader, while "нужен" alone often agrees with another noun
+# ("тебе нужен второй человек").
+_FEM_PHRASES = {
+    "будешь нужен": "будешь нужна",
+    "будешь прав": "будешь права",
+    "останешься один": "останешься одна",
+    "остался один": "осталась одна",
+    "окажешься прав": "окажешься права",
+}
+
+_PHRASE_RE = re.compile(
+    "(?<![а-яё])(?:" + "|".join(sorted(_FEM_PHRASES, key=len, reverse=True)) + ")(?![а-яё])",
+    re.IGNORECASE,
+)
+
+
+def _to_female(text: str) -> str:
+    """Replace masculine forms with feminine ones, preserving capitalisation."""
+    def phrase_repl(m):
+        word = m.group(0).lower()
+        fem = _FEM_PHRASES[word]
+        if m.group(0)[:1].isupper():
+            fem = fem[:1].upper() + fem[1:]
+        return fem
+
+    text = _PHRASE_RE.sub(phrase_repl, text)
+    text = _TY_RE.sub(_ty_repl, text)
+
+    def repl(m):
+        word = m.group(0)
+        fem = _FEM[word.lower()]
+        if word[:1].isupper():
+            fem = fem[:1].upper() + fem[1:]
+        return fem
+    return _FEM_RE.sub(repl, text)
+
+
+def _gender_of(prof: dict) -> str:
+    g = (prof.get("birth") or {}).get("gender")
+    if g in ("male", "female"):
+        return g
+    from core.name import detect_gender
+    return detect_gender((prof.get("birth") or {}).get("name", ""))
+
+
+def _apply_gender(portrait: dict, gender: str) -> dict:
+    """Rewrite every text block in the chosen gender."""
+    if gender != "female":
+        return portrait
+
+    portrait["headline"] = _to_female(portrait["headline"])
+    portrait["summary"] = [_to_female(x) for x in portrait["summary"]]
+    for s in portrait["sections"]:
+        s["title"] = _to_female(s["title"])
+        if s.get("paragraphs"):
+            s["paragraphs"] = [_to_female(x) for x in s["paragraphs"]]
+        if s.get("bullets"):
+            s["bullets"] = [_to_female(x) for x in s["bullets"]]
+    for key in ("strengths", "risks"):
+        for item in portrait.get(key) or []:
+            if item.get("text"):
+                item["text"] = _to_female(item["text"])
+    diff = portrait.get("diff")
+    if diff:
+        diff["sections_moved"] = [_to_female(x) for x in diff.get("sections_moved") or []]
+        diff["sections_added"] = [_to_female(x) for x in diff.get("sections_added") or []]
+    portrait["disclaimer"] = _to_female(portrait["disclaimer"])
+    return portrait
+
 # ------------------------------------------------------- axis descriptions
 
 AXIS_TEXT = {
@@ -243,29 +500,58 @@ def _axes_map(traits: dict) -> dict:
     return {a["axis"]: a for a in traits.get("axes", [])}
 
 
+def _personal_mean(axes: dict) -> float:
+    """The person's own average across the 12 axes.
+
+    Symbolic layers are smooth: almost everyone lands between 60 and 80.
+    Comparing an axis with the person's own mean shows what stands out
+    for this person, not what is high for people in general.
+    """
+    vals = [a["mean"] for a in axes.values()]
+    return sum(vals) / len(vals) if vals else 50.0
+
+
 # --------------------------------------------------------------- helpers
 
 def _strengths(axes: dict) -> list:
     out = []
-    ranked = sorted(axes.values(), key=lambda a: a["mean"], reverse=True)
-    for a in ranked[:5]:
-        if a["mean"] < 55:
+    base = _personal_mean(axes)
+    ranked = sorted(axes.values(),
+                    key=lambda a: a["mean"] - base, reverse=True)
+    for a in ranked:
+        if a["mean"] < 55 or a["mean"] - base < 3:
             continue
         txt = AXIS_TEXT.get(a["axis"], {}).get("high")
         if txt:
             out.append({"label": a["label"], "value": a["mean"], "text": txt})
+        if len(out) >= 4:
+            break
+    if len(out) < 2:
+        # Fallback for a flat profile: show the absolute leaders.
+        for a in sorted(axes.values(), key=lambda a: a["mean"], reverse=True):
+            if a["mean"] < 55 or any(x["label"] == a["label"] for x in out):
+                continue
+            txt = AXIS_TEXT.get(a["axis"], {}).get("high")
+            if txt:
+                out.append({"label": a["label"], "value": a["mean"], "text": txt})
+            if len(out) >= 3:
+                break
     return out
 
 
 def _risks(axes: dict) -> list:
     out = []
-    ranked = sorted(axes.values(), key=lambda a: a["mean"])
+    base = _personal_mean(axes)
+    ranked = sorted(axes.values(),
+                    key=lambda a: base - a["mean"], reverse=True)
     for a in ranked:
-        if a["mean"] > 45 or len(out) >= 4:
+        if a["mean"] > 62 or base - a["mean"] < 4:
             continue
         txt = AXIS_TEXT.get(a["axis"], {}).get("low")
         if txt:
             out.append({"label": a["label"], "value": a["mean"], "text": txt})
+        if len(out) >= 3:
+            break
     return out
 
 
@@ -492,16 +778,28 @@ def _with_whom(axes: dict) -> list:
     return lines
 
 
-def _energy(axes: dict) -> dict:
-    """What charges and what drains."""
+def _energy(axes: dict, exclude: set | None = None) -> dict:
+    """What charges and what drains — relative to the person's own level."""
+    base = _personal_mean(axes)
+    exclude = exclude or set()
     charges, drains = [], []
-    for key, a in axes.items():
+    for key, a in sorted(axes.items(), key=lambda kv: kv[1]["mean"] - base,
+                         reverse=True):
         txt = AXIS_TEXT.get(key, {})
-        if a["mean"] >= 68 and txt.get("high"):
+        if (a["mean"] >= 64 and a["mean"] - base >= 2 and txt.get("high")
+                and a["label"] not in exclude):
             charges.append({"label": a["label"], "text": txt["high"]})
-        elif a["mean"] <= 42 and txt.get("low"):
+        if len(charges) >= 3:
+            break
+    for key, a in sorted(axes.items(), key=lambda kv: base - kv[1]["mean"],
+                         reverse=True):
+        txt = AXIS_TEXT.get(key, {})
+        if (a["mean"] <= 46 and base - a["mean"] >= 4 and txt.get("low")
+                and a["label"] not in exclude):
             drains.append({"label": a["label"], "text": txt["low"]})
-    return {"charges": charges[:3], "drains": drains[:3]}
+        if len(drains) >= 3:
+            break
+    return {"charges": charges, "drains": drains}
 
 
 def _riasec_text(tests: dict) -> dict | None:
@@ -578,6 +876,79 @@ def _bigfive_words(code: str, value: int) -> str:
     return mid
 
 
+# ------------------------------------------------------- tests-vs-base diff
+
+# Минимальный сдвиг оси, который показываем как изменение.
+AXIS_DELTA_MIN = 4
+
+
+def _axis_delta(base_axes: dict, axes: dict) -> list:
+    """Axes that moved after the tests, biggest shift first."""
+    out = []
+    for key, a in axes.items():
+        b = base_axes.get(key)
+        if not b:
+            continue
+        delta = a["mean"] - b["mean"]
+        if abs(delta) < AXIS_DELTA_MIN:
+            continue
+        out.append({
+            "axis": key,
+            "label": a.get("label") or key,
+            "base": b["mean"],
+            "now": a["mean"],
+            "delta": delta,
+            "up": delta > 0,
+        })
+    out.sort(key=lambda x: -abs(x["delta"]))
+    return out
+
+
+def _changed_indexes(items: list, ref_items: list) -> list:
+    """Indexes of items that are new or reworded against the base version."""
+    ref = set(ref_items)
+    return [i for i, x in enumerate(items) if x not in ref]
+
+
+def _mark_changes(sections: list, base_sections: list, summary: list,
+                  base_summary: list, headline: str, base_headline: str,
+                  axis_changes: list) -> dict:
+    """Tag every block that differs from the no-tests version.
+
+    Returns indexes so the front-end can highlight exactly the sentences
+    that the tests moved, not the whole page.
+    """
+    base_by_title = {s["title"]: s for s in base_sections}
+    moved_titles, new_titles = [], []
+
+    for s in sections:
+        ref = base_by_title.get(s["title"])
+        if ref is None:
+            s["added"] = True
+            new_titles.append(s["title"])
+            continue
+        marks = {}
+        for key, ref_key in (("paragraphs", "paragraphs"), ("bullets", "bullets")):
+            items = s.get(key) or []
+            if not items:
+                continue
+            idx = _changed_indexes(items, ref.get(ref_key) or [])
+            if idx:
+                marks[key] = idx
+        if marks:
+            s["changed"] = marks
+            moved_titles.append(s["title"])
+
+    return {
+        "axes": axis_changes,
+        "axes_moved": len(axis_changes),
+        "summary": _changed_indexes(summary, base_summary),
+        "headline_changed": headline != base_headline,
+        "sections_moved": moved_titles,
+        "sections_added": new_titles,
+    }
+
+
 # ---------------------------------------------------------------- portrait
 
 def build(prof: dict, with_tests: bool = False) -> dict:
@@ -603,7 +974,9 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     asc = sky.get("asc", {})
 
     # ---- headline
-    top3 = sorted(axes.values(), key=lambda a: a["mean"], reverse=True)[:3]
+    base_mean = _personal_mean(axes)
+    top3 = sorted(axes.values(), key=lambda a: a["mean"] - base_mean,
+                  reverse=True)[:3]
     top_words = ", ".join(a["label"].lower() for a in top3)
     headline = (f"{birth['name']}: главное в профиле — {top_words}. "
                 f"Насколько разные источники согласны между собой: {conf} из 100.")
@@ -690,18 +1063,27 @@ def build(prof: dict, with_tests: bool = False) -> dict:
             ],
         })
 
-    # 2. how you work
+    # 2. how you work — axes not already covered by "strengths"
     work_lines = []
-    for a in sorted(axes.values(), key=lambda x: x["mean"], reverse=True)[:5]:
+    strength_labels = {s["label"] for s in strengths}
+    for a in sorted(axes.values(), key=lambda x: x["mean"] - base_mean,
+                    reverse=True):
         txt = AXIS_TEXT.get(a["axis"], {}).get("high")
-        if txt and a["mean"] >= 55:
+        if (txt and a["mean"] >= 55 and a["mean"] - base_mean >= 3
+                and a["label"] not in strength_labels):
             work_lines.append(
                 f"<b>{a['label']} — {a['mean']}.</b> {txt[0].upper()}{txt[1:]}.")
-    for a in sorted(axes.values(), key=lambda x: x["mean"])[:2]:
+        if len(work_lines) >= 4:
+            break
+    for a in sorted(axes.values(), key=lambda x: base_mean - x["mean"],
+                    reverse=True):
         txt = AXIS_TEXT.get(a["axis"], {}).get("low")
-        if txt and a["mean"] <= 45:
+        if (txt and a["mean"] <= 52 and base_mean - a["mean"] >= 4
+                and a["label"] not in strength_labels):
             work_lines.append(
                 f"<b>{a['label']} — {a['mean']}.</b> {txt[0].upper()}{txt[1:]}.")
+        if len(work_lines) >= 6:
+            break
     if work_lines:
         sections.append({"title": "Как ты работаешь", "paragraphs": work_lines})
 
@@ -716,7 +1098,9 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         sections.append({"title": "Как ты учишься", "paragraphs": learn})
 
     # 5. what charges and drains
-    en = _energy(axes)
+    risks = _risks(axes)
+    risk_labels = {r["label"] for r in risks}
+    en = _energy(axes, exclude=strength_labels | risk_labels)
     if en["charges"]:
         sections.append({
             "title": "Что даёт тебе энергию",
@@ -727,7 +1111,6 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         })
 
     # 6. what drains
-    risks = _risks(axes)
     if risks:
         sections.append({
             "title": "Что тебя выматывает",
@@ -859,7 +1242,19 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         "если описание не совпадает с тем, как ты себя знаешь, — верь себе."
     )
 
-    return {
+    # ---- what exactly the tests changed (tests mode only)
+    diff_info = None
+    if has_tests and prof.get("traits_base"):
+        base_prof = dict(prof)
+        base_prof["tests"] = {}
+        base_prof["traits"] = prof["traits_base"]
+        base = build(base_prof, with_tests=False)   # recursion stops: no tests
+        base_axes = _axes_map(prof["traits_base"])
+        diff_info = _mark_changes(
+            sections, base["sections"], summary, base["summary"],
+            headline, base["headline"], _axis_delta(base_axes, axes))
+
+    return _apply_gender({
         "mode": "full" if has_tests else "baseline",
         "headline": headline,
         "summary": summary,
@@ -869,8 +1264,9 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         "confidence": conf,
         "has_tests": bool(tests),
         "tests_used": has_tests,
+        "diff": diff_info,
         "disclaimer": disclaimer,
-    }
+    }, _gender_of(prof))
 
 
 # ------------------------------------------- short leads for the summary

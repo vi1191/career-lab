@@ -17,7 +17,9 @@
     <button class="tab" data-view="tests">Тесты</button>
     <button class="tab" data-view="portrait">Портрет</button>
     <button class="tab" data-view="jobs">Вакансии</button>
+    <button class="tab" data-view="professions">Профессии</button>
     <button class="tab" data-view="people">Люди</button>
+    <button class="tab" data-view="space">Космос</button>
   </nav>
 
   <div class="who">
@@ -35,6 +37,13 @@
       <label>Имя
         <input name="name" type="text" value="Валерий" required>
       </label>
+      <label>Пол
+        <select name="gender" id="gender">
+          <option value="">Определить по имени</option>
+          <option value="male">Мужской</option>
+          <option value="female">Женский</option>
+        </select>
+      </label>
       <label>Дата рождения
         <input name="date" type="date" value="1991-04-11" required>
       </label>
@@ -42,7 +51,9 @@
         <input name="time" type="time" value="14:00" required>
       </label>
       <label>Место рождения
-        <select name="place" id="city"></select>
+        <input name="place" id="city" type="text" list="cityList" value="Москва"
+               placeholder="Любой город: Москва, Улан-Удэ, Нью-Йорк…">
+        <datalist id="cityList"></datalist>
       </label>
       <div class="row">
         <label>Широта
@@ -52,6 +63,10 @@
           <input name="lon" type="number" step="0.0001" value="37.6173">
         </label>
       </div>
+      <label class="check">
+        <input name="utc_auto" id="utcAuto" type="checkbox" checked>
+        Пояс по дате рождения (исторический)
+      </label>
       <label>Часовой пояс (UTC+)
         <input name="utc" type="number" step="1" min="-12" max="14" value="3">
       </label>
@@ -112,9 +127,9 @@
         <h3>Вакансии hh.ru <span class="tag" id="jobsStatus"></span></h3>
 
         <div class="jobsControls">
-          <input id="jobsQuery" type="text" placeholder="Python, аналитик, дизайнер…" value="Python">
+          <input id="jobsQuery" type="text" placeholder="оставьте пустым — подберём по профилю">
           <select id="jobsArea" title="Регион"></select>
-          <select id="jobsPages" title="Сколько вакансий собрать">
+          <select id="jobsPages" title="Сколько страниц">
             <option value="1">20 вакансий</option>
             <option value="2" selected>40 вакансий</option>
             <option value="3">60 вакансий</option>
@@ -131,6 +146,9 @@
           <button id="jobsClear" class="ghost" title="Сбросить кэш и запросить заново">Сбросить кэш</button>
         </div>
 
+        <div id="jobsChips" class="jobsChips"></div>
+        <span id="jobsQueriesUsed" class="note"></span>
+
         <div class="jobsRange">
           <label for="jobsMin">Порог совпадения</label>
           <input type="range" id="jobsMin" min="60" max="100" value="60" step="1">
@@ -139,10 +157,15 @@
         </div>
 
         <p class="note" style="margin:10px 0 0">
+          Пустое поле запроса — поиск по направлениям из профиля (интересы и черты),
+          это не только IT: в подборку попадают управление, люди, офис, производство.
+          <br>
+          Адрес и координаты берутся со страницы вакансии: улица, дом и метка на карте.
+          Если работодатель скрыл адрес, остаётся город — такие точки раскладываются
+          по кольцу вокруг центра.
+          <br>
           Совпадение считается по пяти блокам: интересы 35%, обучаемость 20%,
           черты 20%, условия 15%, архетип 10%. Опыт не учитывается.
-          Показываются только вакансии от 60% — это рабочий диапазон,
-          где совпадение уже осмысленно.
           <br>
           100% — теоретический максимум: вакансия должна требовать ровно твои
           сильнейшие черты, совпадать с запросом и по условиям. На реальных
@@ -164,12 +187,29 @@
       <div id="jobsList"></div>
     </div>
 
+    <!-- ----------------------------------------------------- professions -->
+    <div id="view-professions" class="view hidden">
+      <div class="card">
+        <h3>Профессии <span class="tag" id="profStatus"></span></h3>
+        <p class="note">
+          524 профессии по 20 направлениям (каталог career.hh.ru). Для каждой указан
+          % совпадения ваших черт с требованиями профессии.
+          Совпадение считается по косинусному сходству ваших черт с требованиями профессии.
+        </p>
+        <div class="profFilters">
+          <input type="search" id="profSearch" placeholder="Поиск по названию…">
+          <select id="profDirection"><option value="">Все направления</option></select>
+        </div>
+        <div id="profTop" class="profTop"></div>
+      </div>
+    </div>
+
     <!-- ----------------------------------------------------- people -->
     <div id="view-people" class="view hidden">
       <div class="card">
         <h3>Профили <span class="tag" id="peopleCount"></span></h3>
         <p class="note" style="margin:0 0 14px">
-          Каждый человек — отдельный файл в <code>career_lab/data/profiles/</code>.
+          Каждый человек — отдельный файл в <code>data/profiles/</code>.
           Файл самодостаточен: его можно скопировать на другую машину
           и загрузить кнопкой «Импорт».
         </p>
@@ -184,12 +224,52 @@
       </div>
     </div>
 
+  <!-- ----------------------------------------------------- space -->
+    <div id="view-space" class="view hidden">
+      <div class="card">
+        <h3>Космос <span class="tag" id="spaceStatus"></span></h3>
+        <div class="spaceBar">
+          <div class="seg" id="spaceModes">
+            <button data-mode="scene" class="on">Сцена</button>
+            <button data-mode="matrix">Матрица</button>
+          </div>
+          <div class="spaceTools" id="spaceTools">
+            <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>
+          </div>
+        </div>
+        <p class="note" id="spaceNote" style="margin:10px 0 0"></p>
+      </div>
+
+      <div class="spaceStage" id="spaceStage">
+        <canvas id="spaceCanvas"></canvas>
+        <div class="spaceHud" id="spaceHud"></div>
+        <div id="spacePop" class="spacePop hidden"></div>
+      </div>
+
+      <div class="spaceInfoGrid" id="spaceInfo"></div>
+    </div>
+
   </section>
 </main>
 
 <div id="tip" class="tip" role="tooltip"></div>
+
+<div id="profModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modalCard">
+    <button type="button" class="modalClose" id="profModalClose" aria-label="Закрыть">×</button>
+    <div id="profModalBody"></div>
+  </div>
+</div>
+
+<div id="spaceHelp" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modalCard">
+    <button type="button" class="modalClose" id="spaceHelpClose" aria-label="Закрыть">×</button>
+    <div id="spaceHelpBody"></div>
+  </div>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js"></script>
 <script src="tests.js"></script>
+<script src="space.js"></script>
 </body>
 </html>

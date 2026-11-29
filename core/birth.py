@@ -59,26 +59,32 @@ def digit_sum(n: int) -> int:
 
 
 def reduce_22(n: int) -> int:
-    """Fold a number into 1..22 by subtracting 22 (major arcana)."""
+    """Fold a number into 1..22 by summing its digits.
+
+    This is the standard rule of the matrix of destiny: 23 -> 5,
+    1987 -> 25 -> 7, 48 -> 12. (Subtracting 22 gives different arcana
+    and leaves day 23+ without a card, so it is not used.)
+    """
     n = abs(n)
     while n > 22:
-        n -= 22
+        n = sum(int(c) for c in str(n))
     return n or 22
 
 
 def matrix_of_destiny(d: date) -> dict:
-    """Matrix numbers. Formulas verified against the source "матрица.docx"."""
-    day, month = d.day, d.month
-    year = digit_sum(d.year)                                  # 1991 -> 20
-    karma = reduce_22(day + month + year)                     # 35 -> 13
-    center = reduce_22(day + month + year + karma)            # 48 -> 4
-    comfort = digit_sum(day + month + year + karma + center)  # 52 -> 7
-    career = reduce_22(day + year)                            # 31 -> 9
-    money = reduce_22(reduce_22(month + year) + center)       # 2 + 4 -> 6
+    """Matrix numbers. Every value is folded into 1..22."""
+    day = reduce_22(d.day)
+    month = reduce_22(d.month)
+    year = reduce_22(d.year)                                  # 1991 -> 20
+    karma = reduce_22(day + month + year)                     # 35 -> 8
+    center = reduce_22(day + month + year + karma)            # 43 -> 7
+    comfort = reduce_22(day + month + year + karma + center)  # 50 -> 5
+    career = reduce_22(day + year)                            # 31 -> 4
+    money = reduce_22(reduce_22(month + year) + center)       # 24 -> 6; 6+7 -> 13
     father_male = reduce_22(day + month)                      # 15
     father_female = money
-    mother_male = reduce_22(father_female + center)           # 10
-    mother_female = reduce_22(father_male + center)           # 19
+    mother_male = reduce_22(father_female + center)
+    mother_female = reduce_22(father_male + center)
     return {
         "day": day,
         "month": month,
@@ -88,7 +94,7 @@ def matrix_of_destiny(d: date) -> dict:
         "comfort": comfort,
         "career": career,
         "money": money,
-        "talents": [day, reduce_22(day + comfort)],           # 11, 18
+        "talents": [day, reduce_22(day + comfort)],
         "ancestral": {
             "father_male": father_male,
             "mother_male": mother_male,
