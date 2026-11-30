@@ -411,6 +411,18 @@ class Handler(BaseHTTPRequestHandler):
         return self._error("профиль не найден", 404)
 
 
+class NoReuseHTTPServer(ThreadingHTTPServer):
+    """HTTPServer without SO_REUSEADDR.
+
+    On Windows SO_REUSEADDR lets a second process bind an already-listening
+    port, so two instances silently split incoming connections and the app
+    starts behaving randomly. Failing fast here makes a double launch an
+    explicit error instead of a hidden corruption.
+    """
+    allow_reuse_address = False
+    daemon_threads = True
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -426,7 +438,7 @@ def main():
     url = f"http://127.0.0.1:{PORT}/"
 
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        srv = NoReuseHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as exc:
         print(f"Не удалось занять порт {PORT}: {exc}")
         print("Закройте прошлый запуск или смените PORT в app.py")
@@ -454,4 +466,16 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        # run.bat launches us under pythonw.exe, which has no console at all.
+        # Without this a startup failure would be completely invisible.
+        import traceback
+        try:
+            with open(os.path.join(HERE, "careerlab.log"), "a",
+                      encoding="utf-8") as fh:
+                fh.write(traceback.format_exc())
+        except OSError:
+            pass
+        raise

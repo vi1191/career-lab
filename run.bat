@@ -1,9 +1,8 @@
 @echo off
-rem Career Lab launcher. Double-click to start the app without a visible console window.
 cd /d "%~dp0"
-if exist ".venv\Scripts\pythonw.exe" (
-  ".venv\Scripts\pythonw.exe" app.py
-) else (
-  ".venv\Scripts\python.exe" app.py
-)
-if errorlevel 1 pause
+rem Thin wrapper: all logic (already-running check, stale-instance cleanup,
+rem detached spawn, browser open, error messagebox) lives in launcher.py.
+set PY=.venv\Scripts\pythonw.exe
+if not exist "%PY%" set PY=pythonw.exe
+start "" "%PY%" launcher.py
+exit /b 0
