@@ -154,7 +154,13 @@ CITIES: dict[str, tuple[float, float, int]] = {
 }
 
 _last_call = 0.0
-MIN_INTERVAL = 1.1  # Nominatim usage policy
+_MIN_INTERVAL = 1.1  # Nominatim usage policy
+_NOMINATIM_TIMEOUT = 6  # seconds: too long an offline hang
+
+# Защита от каскадных зависаний: если Nominatim не ответил,
+# не дергать его снова 5 минут.
+_offline_until = 0.0
+_OFFLINE_COOLDOWN = 300  # 5 минут
 
 # Cities where the Soviet/Russian decree-time model does NOT apply.
 # Everything else in CITIES is treated as Russian.
@@ -206,9 +212,15 @@ def _save_cache(cache: dict) -> None:
 # ---------------------------------------------------------------- nominatim
 
 def _nominatim(query: str) -> dict | None:
-    """Ask OpenStreetMap for a city. Returns {lat, lon, display} or None."""
-    global _last_call
-    wait = MIN_INTERVAL - (time.time() - _last_call)
+    """Ask OpenStreetMap for a city. Returns {lat, lon, display} or None.
+
+    Offline behaviour is explicit: a failed call puts the resolver on a
+    cooldown so a second lookup in the same request does not hang again.
+    """
+    global _last_call, _offline_until
+    if time.time() < _offline_until:
+        return None
+    wait = _MIN_INTERVAL - (time.time() - _last_call)
     if wait > 0:
         time.sleep(wait)
     _last_call = time.time()
@@ -222,7 +234,7 @@ def _nominatim(query: str) -> dict | None:
         headers={"User-Agent": "CareerLab/1.0 (local career app)"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with urllib.request.urlopen(req, timeout=_NOMINATIM_TIMEOUT) as r:
             data = json.loads(r.read().decode("utf-8"))
         if data:
             item = data[0]
@@ -232,7 +244,9 @@ def _nominatim(query: str) -> dict | None:
                 "display": item.get("display_name", ""),
             }
     except Exception:
-        pass
+        # Сеть недоступна: замораживаем обращения на cooldown,
+        # чтобы профиль строился сразу, без зависания на каждом запросе.
+        _offline_until = time.time() + _OFFLINE_COOLDOWN
     return None
 
 
@@ -295,9 +309,13 @@ def resolve(place: str, lat: float = 0.0, lon: float = 0.0,
 
     # Nothing found: Moscow, but say so loudly.
     la, lo, u = CITIES["Москва"]
+    if time.time() < _offline_until:
+        src = "офлайн — подставлена Москва"
+    else:
+        src = "не найдено — подставлена Москва"
     return {"place": place, "lat": la, "lon": lo,
             "utc": utc if utc is not None else u,
-            "source": "не найдено — подставлена Москва", "display": place}
+            "source": src, "display": place}
 
 
 def guess_utc(lon: float, place: str = "") -> int:

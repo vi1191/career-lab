@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
-from core.profile import build, CITIES, _default_profile           # noqa: E402
+from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
 from core import hh, vacancy, geocode as geo, space, forecast, cover     # noqa: E402
 
 WEB = os.path.join(HERE, "web")
@@ -184,6 +184,16 @@ class Handler(BaseHTTPRequestHandler):
             axes = professions._profile_axes(prof)
             result["profile_axes"] = {k: round(v) for k, v in axes.items()}
             return self._json(result)
+
+        if path == "/api/professions/tree":
+            # Карьерное дерево профессии: вход, рост, соседние роли.
+            pname = query.get("name", [None])[0]
+            if not pname:
+                return self._error("нужен name")
+            tree = professions.tree_for(pname)
+            if tree is None:
+                return self._error(f"профессия не найдена: {pname}", 404)
+            return self._json(tree)
 
         if path == "/api/vacancies/meta":
             py = hh.find_playwright_python()
@@ -376,6 +386,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(f"плохой JSON: {exc}")
 
         if path == "/api/profiles":
+            # Валидация на границе: раньше пустое имя/кривое время молча
+            # подменялись дефолтами и профиль строился на чужих данных.
+            bad = validate(data)
+            if bad:
+                return self._error("; ".join(bad), 400)
             # Keep the tests and B-ac answers when the same person is saved
             # again: editing the birth form must not wipe measured results.
             pid = storage.slugify(data.get("name") or "Без имени",

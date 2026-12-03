@@ -15,11 +15,87 @@ DATA_DIR = os.path.join(os.path.dirname(HERE), "data")
 PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")
 
 
+# Время рождения напрямую задаёт асцендент, поэтому «слепая» подмена
+# недопустима: 99:99 дало бы правдоподобный, но ложный растущий знак.
+DEFAULT_TIME = (14, 0)
+
+
 def _parse_time(s: str) -> tuple[int, int]:
-    parts = s.replace(":", " ").replace(";", " ").split()
-    hh = int(parts[0]) if len(parts) > 0 else 14
-    mm = int(parts[1]) if len(parts) > 1 else 0
+    """Parse "HH:MM" into (hh, mm). Empty string -> documented default.
+
+    Raises ValueError for anything outside 00:00..23:59 so a typo can never
+    silently move the ascendant.
+    """
+    text = (s or "").strip()
+    if not text:
+        return DEFAULT_TIME
+
+    parts = text.replace(":", " ").replace(";", " ").replace(".", " ").split()
+    try:
+        hh = int(parts[0]) if len(parts) > 0 else DEFAULT_TIME[0]
+        mm = int(parts[1]) if len(parts) > 1 else 0
+    except ValueError:
+        raise ValueError(f"время «{text}» не понято — нужно ЧЧ:ММ, например 07:30")
+
+    if not 0 <= hh <= 23:
+        raise ValueError(f"час {hh} вне диапазона 0..23")
+    if not 0 <= mm <= 59:
+        raise ValueError(f"минуты {mm} вне диапазона 0..59")
     return hh, mm
+
+
+def validate(data: dict) -> list[str]:
+    """Human-readable problems with the raw birth form. Empty list = all good.
+
+    Checked at the API boundary so the user gets one clear 400 instead of a
+    profile quietly built from someone else's defaults.
+    """
+    problems: list[str] = []
+
+    if not (data.get("name") or "").strip():
+        problems.append("не указано имя")
+
+    raw_date = (data.get("date") or "").strip()
+    if not raw_date:
+        problems.append("не указана дата рождения")
+    else:
+        try:
+            d = date.fromisoformat(raw_date)
+        except ValueError:
+            problems.append(f"дата «{raw_date}» не понята — нужно ГГГГ-ММ-ДД")
+            d = None
+        if d is not None and not (1900 <= d.year <= date.today().year):
+            problems.append(f"год {d.year} выглядит недостоверно")
+
+    try:
+        _parse_time(data.get("time") or "")
+    except ValueError as exc:
+        problems.append(f"время рождения: {exc}")
+
+    if not (data.get("place") or "").strip() and not (
+            data.get("lat") and data.get("lon")):
+        problems.append("не указано место рождения")
+
+    for key, lo, hi in (("lat", -90.0, 90.0), ("lon", -180.0, 180.0)):
+        if data.get(key) not in (None, ""):
+            try:
+                v = float(data[key])
+            except (TypeError, ValueError):
+                problems.append(f"{key} не является числом")
+                continue
+            if not lo <= v <= hi:
+                problems.append(f"{key} = {v} вне диапазона {lo}..{hi}")
+
+    if data.get("utc") not in (None, ""):
+        try:
+            utc = int(data["utc"])
+        except (TypeError, ValueError):
+            problems.append("часовой пояс не является числом")
+        else:
+            if not -12 <= utc <= 14:
+                problems.append(f"часовой пояс {utc} вне диапазона -12..14")
+
+    return problems
 
 
 def _default_profile() -> dict:

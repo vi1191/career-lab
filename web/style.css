@@ -1130,7 +1130,72 @@ label.check input[type="checkbox"] {
 
 .profModalSection li { margin-bottom: 3px; }
 
-.profModalAxes { display: flex; flex-wrap: wrap; gap: 5px; }
+.profModalAxes { display: flex; flex-direction: column; gap: 5px; }
+
+/* Полосы требований: видно «форму» профессии, а не набор цифр. */
+.profAxisRow {
+  display: grid; grid-template-columns: 130px 1fr 38px;
+  align-items: center; gap: 9px; font-size: 12.5px;
+}
+
+.profAxisName { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profAxisBar { height: 6px; background: rgba(148, 163, 184, .15); border-radius: 99px; overflow: hidden; }
+.profAxisBar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.profAxisVal { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Скрытое дерево роста: раскрыто только по желанию. */
+.profTree {
+  margin-top: 18px; border-top: 1px solid rgba(148, 163, 184, .16);
+  padding-top: 12px;
+}
+
+.profTree > summary {
+  cursor: pointer; font-size: 12.5px; font-weight: 700;
+  letter-spacing: .4px; text-transform: uppercase; color: var(--accent);
+  list-style: none; user-select: none;
+}
+
+.profTree > summary::-webkit-details-marker { display: none; }
+
+.profTree > summary::before { content: "▸ "; display: inline-block; transition: transform .12s; }
+.profTree[open] > summary::before { content: "▾ "; }
+
+.ptreeLoading { font-size: 12.5px; color: var(--muted); padding: 8px 0; }
+
+.ptree { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+
+.ptreeRow {
+  display: grid; grid-template-columns: 84px 1fr; gap: 10px;
+  font-size: 13px; line-height: 1.5; color: var(--text);
+}
+
+.ptreeKey {
+  color: var(--muted); font-size: 11px; text-transform: uppercase;
+  letter-spacing: .4px; padding-top: 2px;
+}
+
+.ptreeRow.isNow .ptreeVal { color: var(--accent); font-weight: 600; }
+
+.ptreeGroup { margin-top: 12px; }
+
+.ptreeCap {
+  display: block; font-size: 11.5px; color: var(--muted);
+  margin-bottom: 5px; letter-spacing: .3px;
+}
+
+.ptreeChip {
+  background: rgba(148, 163, 184, .1); border: 1px solid rgba(148, 163, 184, .2);
+  color: var(--text); font-size: 12px; padding: 3px 9px; border-radius: 99px;
+  cursor: pointer; margin: 0 5px 5px 0; transition: border-color .12s, background .12s;
+}
+
+.ptreeChip:hover { border-color: var(--accent); background: rgba(56, 189, 248, .1); }
+.ptreeChip i { font-style: normal; color: var(--muted); margin-left: 4px; font-size: 11px; }
+
+@media (max-width: 720px) {
+  .profAxisRow { grid-template-columns: 104px 1fr 34px; font-size: 12px; }
+  .ptreeRow { grid-template-columns: 72px 1fr; }
+}
 
 /* ------------------------------------------------------------- space */
 

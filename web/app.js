@@ -1638,15 +1638,11 @@ function renderProfMatches(matches) {
       .slice(0, 5)
       .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: ${v}%</span>`)
       .join("");
-    const salary = m.salary_from != null && m.salary_to != null
-      ? `<span style="font-size:12px;color:#94a3b8">₽${(m.salary_from/1e3).toFixed(0)}к–${(m.salary_to/1e3).toFixed(0)}к</span>`
-      : "";
     return `<div class="profMatch" data-idx="${i}" title="Нажмите, чтобы узнать подробнее"
         style="border-left:3px solid ${color}">
       <div class="profMatchHead">
         <span class="profScore" style="color:${color}">${m.score}%</span>
         <span class="profName">${esc(m.name)}</span>
-        ${salary}
         <span class="profScore" style="color:#888;font-size:12px">оси=${m.axes_score}% ри=${m.riasec_score}%</span>
       </div>
       <div class="profBar"><i style="width:${bar}%;background:${color}"></i></div>
@@ -1655,28 +1651,74 @@ function renderProfMatches(matches) {
   }).join("");
 }
 
+// ---------------------------------------------------------------- профессии:
+// модалка с деталями и скрытым деревом роста.
+// Дерево подгружается лениво: строится один раз на сервере и кэшируется.
+
+const RIASEC_SHORT = {
+  R: "Реалист", I: "Исследователь", A: "Художник",
+  S: "Помощник", E: "Организатор", C: "Систематизатор",
+};
+
+function profTreeHtml(t) {
+  if (!t) return "";
+  const row = (key, val, extra) => `
+    <div class="ptreeRow${extra ? " isNow" : ""}">
+      <span class="ptreeKey">${key}</span><span class="ptreeVal">${val}</span>
+    </div>`;
+  const chips = (list) => (list || [])
+    .map((a) => `<button class="ptreeChip" data-prof="${esc(a.name)}">${esc(a.name)} <i>${a.score}%</i></button>`)
+    .join("");
+
+  return `
+    <div class="ptree">
+      ${row("старт", (t.start || []).map(esc).join(" · ") || "—")}
+      ${row("вы здесь", esc(t.now), true)}
+      ${row("рост", (t.up || []).map(esc).join(" · ") || "—")}
+    </div>
+    ${(t.lateral || []).length
+      ? `<div class="ptreeGroup"><span class="ptreeCap">Рядом в этом направлении</span><div>${chips(t.lateral)}</div></div>`
+      : ""}
+    ${(t.similar || []).length
+      ? `<div class="ptreeGroup"><span class="ptreeCap">Похожий склад в других сферах</span><div>${chips(t.similar)}</div></div>`
+      : ""}`;
+}
+
+async function loadProfTree(name, slot) {
+  if (!slot || slot.dataset.loaded) return;
+  slot.innerHTML = '<div class="ptreeLoading">строю дерево…</div>';
+  try {
+    const t = await api.get(`/api/professions/tree?name=${encodeURIComponent(name)}`);
+    slot.innerHTML = profTreeHtml(t);
+    slot.dataset.loaded = "1";
+  } catch (e) {
+    slot.innerHTML = `<div class="ptreeLoading">не получилось: ${esc(e.message)}</div>`;
+  }
+}
+
 function showProfModal(m) {
   const modal = $("#profModal");
   const body = $("#profModalBody");
   if (!modal || !body) return;
 
   const dir = m.direction_name || m.direction || "";
-  const salary = (m.salary_from != null && m.salary_to != null)
-    ? `<span class="chip">₽${Math.round(m.salary_from / 1e3)}к–${Math.round(m.salary_to / 1e3)}к</span>`
-    : "";
-  const area = m.area ? `<span class="chip">${esc(m.area)}</span>` : "";
   const duties = (m.duties || []).length
-    ? `<div class="profModalSection"><h4>Примерные обязанности</h4>
-         <ul>${m.duties.map(d => `<li>${esc(d)}</li>`).join("")}</ul></div>`
+    ? `<div class="profModalSection"><h4>Что делаете каждый день</h4>
+         <ul>${m.duties.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></div>`
     : "";
-  const description = m.description
-    ? `<div class="profModalSection"><h4>Кратко о профессии</h4>
-         <p>${esc(m.description)}</p></div>`
-    : "";
+  // Требования рисуются полосами: так видно форму профессии, а не список цифр.
   const axes = Object.entries(m.axes_breakdown || {})
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
-    .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: <b>${v}%</b></span>`)
+    .map(([k, v]) => `<div class="profAxisRow">
+        <span class="profAxisName">${AXIS_RU_SHORT[k] || k}</span>
+        <span class="profAxisBar"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></span>
+        <span class="profAxisVal">${v}%</span></div>`)
+    .join("");
+  const riasec = Object.entries(m.riasec_breakdown || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([k, v]) => `<span class="chip">${RIASEC_SHORT[k] || k}: <b>${v}%</b></span>`)
     .join("");
 
   body.innerHTML = `
@@ -1684,14 +1726,28 @@ function showProfModal(m) {
     <div class="profModalMeta">
       <span class="chip" style="color:#38bdf8">совпадение ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
-      ${salary}${area}
+      <span class="chip">оси ${m.axes_score}% · interests ${m.riasec_score}%</span>
     </div>
-    ${description}
     ${duties}
-    <div class="profModalSection"><h4>Требования по чертам</h4>
-      <div class="profModalAxes">${axes}</div></div>`;
+    <div class="profModalSection"><h4>Что здесь ценится</h4>
+      <div class="profModalAxes">${axes}</div></div>
+    ${riasec ? `<div class="profModalSection"><h4>Кому подходит по интересам</h4>
+      <div class="profChips">${riasec}</div></div>` : ""}
+    <details class="profTree">
+      <summary>Как расти в профессии</summary>
+      <div class="ptreeSlot" data-prof="${esc(m.name)}"></div>
+    </details>`;
 
   modal.classList.remove("hidden");
+
+  // Дерево грузим только когда его реально развернули.
+  const det = body.querySelector(".profTree");
+  const slot = body.querySelector(".ptreeSlot");
+  if (det && slot) {
+    det.addEventListener("toggle", () => {
+      if (det.open) loadProfTree(m.name, slot);
+    }, { once: false });
+  }
 }
 
 function closeProfModal() {
@@ -1712,6 +1768,22 @@ if ($("#profModal")) {
   $("#profModalClose").addEventListener("click", closeProfModal);
   $("#profModal").addEventListener("click", (e) => {
     if (e.target === $("#profModal")) closeProfModal();
+  });
+  // Клик по роли в дереве открывает её же карточку — по дереву можно ходить.
+  $("#profModalBody").addEventListener("click", (e) => {
+    const chip = e.target.closest(".ptreeChip");
+    if (!chip) return;
+    const name = chip.dataset.prof;
+    const known = profMatchesAll.find((x) => x.name === name)
+      || profShown.find((x) => x.name === name);
+    if (known) {
+      showProfModal(known);
+    } else {
+      // Профессия вне текущего среза: берём совпадение по одному имени.
+      api.get(`/api/professions/compare?profile=${state.profileId}&name=${encodeURIComponent(name)}`)
+        .then((m) => showProfModal(m))
+        .catch((err) => { const s = $("#profModalBody .ptreeLoading"); if (s) s.textContent = err.message; });
+    }
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeProfModal();
@@ -1821,8 +1893,8 @@ async function initProfessions() {
   st.textContent = "загрузка";
   st.className = "tag";
   try {
-    // Загружаем все 524 совпадения
-    const d = await api.get(`/api/professions/match?profile=${state.profileId}&limit=524`);
+    // Загружаем весь каталог (сейчас 645 профессий по 20 направлениям)
+    const d = await api.get(`/api/professions/match?profile=${state.profileId}&limit=700`);
     profMatchesAll = (d.matches || []);
 
     // Populate direction filter

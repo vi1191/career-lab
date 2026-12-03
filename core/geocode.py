@@ -28,6 +28,9 @@ CACHE_FILE = os.path.join(DATA, "geo_cache.json")
 
 _last_call = 0.0
 MIN_INTERVAL = 1.1          # Nominatim usage policy
+_NOMINATIM_TIMEOUT = 6      # секунд: офлайн не должен вешать поток
+_offline_until = 0.0
+_OFFLINE_COOLDOWN = 300     # не дёргать сервер 5 минут после сбоя
 
 
 # ------------------------------------------------------------------- cache
@@ -55,7 +58,9 @@ def _save(cache: dict) -> None:
 # ---------------------------------------------------------------- nominatim
 
 def _nominatim(query: str) -> tuple[float, float] | None:
-    global _last_call
+    global _last_call, _offline_until
+    if time.time() < _offline_until:
+        return None
     wait = MIN_INTERVAL - (time.time() - _last_call)
     if wait > 0:
         time.sleep(wait)
@@ -70,12 +75,13 @@ def _nominatim(query: str) -> tuple[float, float] | None:
         headers={"User-Agent": "CareerLab/1.0 (local career app)"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with urllib.request.urlopen(req, timeout=_NOMINATIM_TIMEOUT) as r:
             data = json.loads(r.read().decode("utf-8"))
         if data:
             return float(data[0]["lat"]), float(data[0]["lon"])
     except Exception:
-        pass
+        # Сеть недоступна: замораживаем обращения на cooldown.
+        _offline_until = time.time() + _OFFLINE_COOLDOWN
     return None
 
 

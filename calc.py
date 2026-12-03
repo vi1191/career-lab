@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-from core.profile import build                    # noqa: E402
+from core.profile import build, validate          # noqa: E402
 from core.place import resolve, historical_utc    # noqa: E402
 from core import storage                          # noqa: E402
 
@@ -179,6 +179,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.tests:
         with open(args.tests, encoding="utf-8") as f:
             data["tests"] = json.load(f)
+
+    # Та же проверка, что и в HTTP-API: вместо трейсбека — понятная строка.
+    bad = validate(data)
+    if bad:
+        print("Не могу посчитать профиль:", file=sys.stderr)
+        for b in bad:
+            print(f"  • {b}", file=sys.stderr)
+        return 2
 
     place_info = resolve(args.place, lat=args.lat, lon=args.lon, utc=args.utc)
     prof = build(data)
