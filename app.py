@@ -11,7 +11,6 @@ import json
 import os
 import re
 import sys
-import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +22,7 @@ sys.path.insert(0, HERE)
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
-from core import hh, vacancy, geocode as geo, space, forecast, cover     # noqa: E402
+from core import space, forecast                                # noqa: E402
 
 WEB = os.path.join(HERE, "web")
 PORT = 8010
@@ -42,31 +41,8 @@ RE_PORTRAIT = re.compile(r"^/api/profiles/([^/]+)/portrait$")
 RE_TESTS = re.compile(r"^/api/profiles/([^/]+)/tests$")
 RE_SPACE = re.compile(r"^/api/profiles/([^/]+)/space$")
 RE_EXPORT = re.compile(r"^/api/profiles/([^/]+)/export$")
-RE_VACANCIES = re.compile(r"^/api/vacancies(/meta)?$")
 RE_FORECAST = re.compile(r"^/api/profiles/([^/]+)/forecast$")
 RE_TYPOLOGY = re.compile(r"^/api/profiles/([^/]+)/typology$")
-
-# hh.ru resume connection state. The login window blocks until the human
-# signs in, so it runs on its own thread and the UI polls this dict.
-LOGIN = {"running": False, "done": False, "error": "", "started_at": ""}
-LOGIN_LOCK = threading.Lock()
-
-
-def _resume_login_worker() -> None:
-    """Run the interactive hh.ru login in a background thread."""
-    try:
-        out = hh.resume_login(timeout=300)
-        with LOGIN_LOCK:
-            LOGIN["done"] = bool(out.get("ok"))
-            LOGIN["error"] = "" if out.get("ok") else str(out.get("error") or "")
-    except Exception as exc:
-        with LOGIN_LOCK:
-            LOGIN["done"] = False
-            LOGIN["error"] = f"{type(exc).__name__}: {exc}"
-    finally:
-        with LOGIN_LOCK:
-            LOGIN["running"] = False
-
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "CareerLab/1.0"
@@ -128,17 +104,6 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/default":
             return self._json(_default_profile())
 
-        # ---------------------------------------------------------- hh resume
-        if path == "/api/resume/status":
-            # Cheap and offline: the UI polls this while the login window is up.
-            with LOGIN_LOCK:
-                state = dict(LOGIN)
-            try:
-                have_session = hh.session_exists()
-            except Exception:
-                have_session = False
-            return self._json({"session": have_session, "login": state})
-
         # -------------------------------------------------------- professions
         if path == "/api/professions":
             direction_id = query.get("direction", [None])[0]
@@ -194,26 +159,6 @@ class Handler(BaseHTTPRequestHandler):
             if tree is None:
                 return self._error(f"профессия не найдена: {pname}", 404)
             return self._json(tree)
-
-        if path == "/api/vacancies/meta":
-            py = hh.find_playwright_python()
-            pid = query.get("profile", [None])[0]
-            prof = storage.load_profile(pid) if pid else None
-            if not prof:
-                items = storage.list_profiles()
-                prof = storage.load_profile(items[0]["id"]) if items else None
-            return self._json({
-                "areas": hh.area_list(),
-                "weights": vacancy.explain_weights(),
-                "cache": hh.cache_stats(),
-                "playwright": bool(py),
-                "playwright_python": py or "",
-                "suggestions": vacancy.suggest_queries(prof, 6) if prof else [],
-                "family_guide": vacancy.explain_families(),
-            })
-
-        if path == "/api/vacancies":
-            return self._vacancies(query)
 
         m = RE_PORTRAIT.match(path)
         if m:
@@ -296,75 +241,6 @@ class Handler(BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
 
-    # -------------------------------------------------------- vacancies
-    def _vacancies(self, query: dict):
-        q = (query.get("query", [""])[0] or "").strip()
-        try:
-            area = int(query.get("area", ["1"])[0])
-            pages = max(1, min(5, int(query.get("pages", ["2"])[0])))
-            min_score = max(0, min(100, int(query.get("min_score", ["60"])[0])))
-            min_salary = max(0, int(query.get("min_salary", ["0"])[0]))
-        except ValueError:
-            return self._error("некорректные параметры поиска")
-        work_format = (query.get("work_format", ["any"])[0] or "any").lower()
-        refresh = query.get("refresh", ["0"])[0] == "1"
-
-        pid = query.get("profile", [None])[0]
-        if pid:
-            prof = storage.load_profile(pid)
-        else:
-            items = storage.list_profiles()
-            prof = storage.load_profile(items[0]["id"]) if items else None
-        if not prof:
-            return self._error("профиль не найден", 404)
-
-        # Empty query means "подбери по профилю": the matrix and traits are
-        # not IT-specific, so the search must not be either.
-        if q:
-            queries = [q]
-        else:
-            queries = vacancy.suggest_queries(prof, 3)
-            if not queries:
-                queries = ["менеджер"]
-
-        try:
-            raw = hh.search(queries, area, pages, min_salary, refresh=refresh)
-        except RuntimeError as exc:
-            return self._json({"error": str(exc), "need_playwright": True}, 503)
-
-        # The search list hides the street and map marker; fetch details for
-        # the strongest candidates before the final scoring pass.
-        prefs = {"min_salary": min_salary, "work_format": work_format}
-        prelim = vacancy.rank(raw, prof, prefs, 0, queries=queries)
-        hh.enrich(raw, ids=[v.get("id") for v in prelim[:40]], limit=40)
-
-        ranked = vacancy.rank(raw, prof, prefs, min_score, queries=queries)
-
-        # Geocode only what the map will actually show (Nominatim is 1 req/sec).
-        # Detail pages already carry exact marker coordinates, so most points
-        # skip the network entirely.
-        for v in ranked[:40]:
-            if v.get("lat") is not None and v.get("lng") is not None:
-                v["geo"] = {"lat": v["lat"], "lon": v["lng"],
-                            "precision": "exact", "query": v.get("address", "")}
-            else:
-                v["geo"] = geo.geocode(v.get("address", ""), hh.area_name(area))
-
-        return self._json({
-            "query": q,
-            "queries_used": queries,
-            "area": area,
-            "area_name": hh.area_name(area),
-            "fetched": len(raw),
-            "kept": len(ranked),
-            "vacancies": ranked,
-            "distribution": vacancy.distribution(ranked),
-            "family_summary": vacancy.family_summary(ranked),
-            "family_guide": vacancy.explain_families(),
-            "weights": vacancy.explain_weights(),
-            "cache": hh.cache_stats(),
-        })
-
     # ------------------------------------------------------------- POST
     def do_POST(self):
         try:
@@ -416,84 +292,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self._error(f"{type(exc).__name__}: {exc}")
             return self._json(prof)
-
-        # ---------------------------------------------------------- hh resume
-        if path == "/api/resume/login":
-            # One visible Chromium window; the human signs in, the session
-            # stays on disk, the app never learns the password.
-            with LOGIN_LOCK:
-                if LOGIN["running"]:
-                    return self._error("окно входа уже открыто")
-                LOGIN.update({"running": True, "done": False, "error": "",
-                              "started_at": time.strftime("%H:%M:%S")})
-            threading.Thread(target=_resume_login_worker, daemon=True).start()
-            return self._json({"ok": True, "running": True})
-
-        if path == "/api/resume/list":
-            try:
-                return self._json({"resumes": hh.resume_list()})
-            except Exception as exc:
-                return self._error(str(exc), 502)
-
-        if path == "/api/resume/fetch":
-            url = (data.get("url") or "").strip()
-            pid = (data.get("pid") or "").strip()
-            probe = bool(data.get("probe"))
-            try:
-                raw = hh.resume_fetch(url, probe=probe)
-            except Exception as exc:
-                return self._error(str(exc), 502)
-            if probe:
-                return self._json(raw)
-            parsed = hh.parse_resume(raw)
-            if pid:
-                prof = storage.load_profile(pid)
-                if prof:
-                    prof["resume"] = parsed
-                    storage.save_profile(prof)
-                    parsed["saved_to"] = pid
-            return self._json(parsed)
-
-        if path == "/api/vacancies/clear_cache":
-            hh.clear_cache()
-            return self._json({"cleared": True, "cache": hh.cache_stats()})
-
-        if path == "/api/cover":
-            # Генератор сопроводительного письма. Источники (тесты, матрица)
-            # остаются на сервере: в тексте они не упоминаются.
-            pid = data.get("profile")
-            if pid:
-                # Явный профиль не подменяем чужим: письмо уходит работодателю,
-                # и подставить в него данные другого человека нельзя.
-                prof = storage.load_profile(pid)
-                if not prof:
-                    return self._error(f"профиль не найден: {pid}", 404)
-            else:
-                items = storage.list_profiles()
-                prof = storage.load_profile(items[0]["id"]) if items else None
-                if not prof:
-                    return self._error("нет ни одного профиля", 404)
-
-            vac = data.get("vacancy")
-            if not isinstance(vac, dict) or not vac.get("name"):
-                return self._error("нужна вакансия в поле vacancy")
-
-            ach = data.get("achievements") or []
-            if isinstance(ach, str):
-                ach = [x for x in re.split(r"[\n;]+", ach) if x.strip()]
-            sal = data.get("salary")
-            try:
-                sal = int(sal) if sal else None
-            except (TypeError, ValueError):
-                sal = None
-
-            try:
-                out = cover.build(prof, vac, achievements=ach,
-                                  name=data.get("name"), salary=sal,
-                                  variant=int(data.get("variant") or 0))
-            except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
-            return self._json(out)
 
         m = RE_TESTS.match(path)
         if m:

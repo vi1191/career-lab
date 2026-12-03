@@ -38,18 +38,15 @@
 | Очертания суши (`land.json`, `land.geojson`) | Natural Earth | общественное достояние |
 | Границы и линии созвездий | IAU / d3-celestial | свободное использование |
 
-## Карта
+## Геокодинг
 
-- **Leaflet 1.9.4** — подключается с CDN `unpkg.com`.
-  License: BSD-2-Clause, Copyright (c) 2010-2023 Vladimir Agafonkin, CloudMade.
-  https://github.com/Leaflet/Leaflet/blob/main/LICENSE
-- **Плиты карты** — © участники [OpenStreetMap](https://www.openstreetmap.org/copyright),
-  лицензия ODbL. Атрибуция выводится на карте в интерфейсе приложения.
-- **Геокодинг городов** — сервис [Nominatim](https://nominatim.openstreetmap.org),
+- **Геокодинг города рождения** — сервис [Nominatim](https://nominatim.openstreetmap.org),
   © участники OpenStreetMap, лицензия ODbL. Приложение соблюдает
   правило частоты запросов (не чаще 1 запроса в 1,1 секунды),
   кэширует ответы в `data/place_cache.json` и работает автономно
   после первого обращения.
+- Библиотека Leaflet и тайлы OpenStreetMap из проекта **удалены**:
+  вкладка с картой вакансий больше не существует.
 
 ## Психологические методики
 

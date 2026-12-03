@@ -14,7 +14,9 @@ import math
 from datetime import date, datetime
 
 from core.birth import (julian_day, gmst_deg, sun_longitude, moon_longitude,
-                        angles, sign_of, matrix_of_destiny, arcana, ZODIAC)
+                        angles, sign_of, matrix_of_destiny, arcana, ZODIAC,
+                        matrix_steps)
+from core.glossary import ARCANA as ARCANA_FULL, MATRIX_POINTS
 
 D2R = math.pi / 180.0
 R2D = 180.0 / math.pi
@@ -388,7 +390,11 @@ def scene(prof: dict, date_iso: str | None = None,
         "angles": {"asc": asc, "mc": mc, "desc": desc, "ic": ic},
         "solar": _helio_all(jd),
         "earth": earth,
-        "arcana": [arcana(i) for i in range(1, 23)],
+        "arcana": [{**arcana(i), "full": ARCANA_FULL.get(i, "")}
+                   for i in range(1, 23)],
+        # Разбор «как считается» на числах этого человека + значения точек.
+        "matrix_steps": matrix_steps(d),
+        "matrix_points": MATRIX_POINTS,
         "zodiac": [
             {"sign": s[0], "symbol": s[1], "color": s[2],
              "start": i * 30, "end": (i + 1) * 30}

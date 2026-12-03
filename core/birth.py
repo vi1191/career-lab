@@ -104,6 +104,75 @@ def matrix_of_destiny(d: date) -> dict:
     }
 
 
+def fold_chain(n: int) -> str:
+    """Цепочка свёртки числа до 1..22, для показа «как считается».
+
+    1991 -> «1991 → 1+9+9+1 = 20», 35 -> «35 → 3+5 = 8», 7 -> «7».
+    """
+    n = abs(int(n))
+    if n <= 22:
+        return str(n)
+    parts = [str(n)]
+    while n > 22:
+        digits = "+".join(list(str(n)))
+        n = sum(int(c) for c in str(n))
+        parts.append(f"{digits} = {n}")
+    return " → ".join(parts)
+
+
+def matrix_steps(d: date) -> list[dict]:
+    """Пошаговый разбор матрицы: что складываем, что выходит, какой аркан.
+
+    Шаг идёт в порядке вычисления, значения берутся те же, что и в
+    matrix_of_destiny: день/месяц/год сначала сворачиваются сами по себе,
+    дальше складываются уже свёрнутые числа.
+    """
+    raw = matrix_of_destiny(d)
+    day, month, year = raw["day"], raw["month"], raw["year"]
+    karma, center = raw["karma"], raw["center"]
+    anc = raw["ancestral"]
+
+    def step(key, label, expression, source, value):
+        return {
+            "key": key,
+            "label": label,
+            "expression": expression,       # что складываем, словами
+            "fold": fold_chain(source),     # как число стало 1..22
+            "value": value,
+            "arcana": arcana(value),
+        }
+
+    return [
+        step("day", "День", f"число рождения {d.day}", d.day, day),
+        step("month", "Месяц", f"месяц рождения {d.month}", d.month, month),
+        step("year", "Год", f"год рождения {d.year}", d.year, year),
+        step("karma", "Карма",
+             f"день + месяц + год = {day} + {month} + {year} = {day + month + year}",
+             day + month + year, karma),
+        step("center", "Центр",
+             f"всё выше + карма = {day + month + year} + {karma} = {day + month + year + karma}",
+             day + month + year + karma, center),
+        step("comfort", "Комфорт",
+             f"всё выше + центр = {day + month + year + karma} + {center} = {day + month + year + karma + center}",
+             day + month + year + karma + center, raw["comfort"]),
+        step("career", "Занятость", f"день + год = {day} + {year} = {day + year}",
+             day + year, raw["career"]),
+        step("money", "Деньги",
+             f"месяц + год = {month} + {year} → {reduce_22(month + year)}, затем + центр = {reduce_22(month + year)} + {center} = {reduce_22(month + year) + center}",
+             reduce_22(month + year) + center, raw["money"]),
+        step("father_male", "Род по отцу", f"день + месяц = {day} + {month} = {day + month}",
+             day + month, anc["father_male"]),
+        step("mother_female", "Род по матери (жен.)",
+             f"род по отцу + центр = {anc['father_male']} + {center} = {anc['father_male'] + center}",
+             anc["father_male"] + center, anc["mother_female"]),
+        step("father_female", "Род по отцу (жен.)",
+             "совпадает с точкой «Деньги»", anc["father_female"], anc["father_female"]),
+        step("mother_male", "Род по матери (муж.)",
+             f"род по матери (жен.) + центр = {anc['mother_female']} + {center} = {anc['mother_female'] + center}",
+             anc["mother_female"] + center, anc["mother_male"]),
+    ]
+
+
 # ---------------------------------------------------------- sky (astronomy)
 
 def julian_day(d: date, hour_ut: float) -> float:

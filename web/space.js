@@ -1184,10 +1184,10 @@
   function showHelp() {
     const el = $("#spaceHelp");
     if (!el) return;
-    el.className = "modal";
+    el.classList.remove("hidden");
     const body = $("#spaceHelpBody");
     body.innerHTML = `
-      <h3 style="margin:0 0 14px;font-size:17px;">💫 Справочник по космосу</h3>
+      <h3 style="margin:0 44px 14px 0;font-size:17px;">💫 Справочник по космосу</h3>
       <div class="helpGroup">
         <h4>🌌 Небесные сферы</h4>
         <div class="helpItem"><span class="helpTerm">Горизонт</span><span class="helpText">Линия, делящая небо и землю. Всё, что выше горизонта — видно, ниже — скрыто. В астрологии определяет «работающие» планеты.</span></div>
@@ -1207,6 +1207,16 @@
         <h4>🔢 Матрица и Арканы</h4>
         <div class="helpItem"><span class="helpTerm">Матрица судьбы</span><span class="helpText">Поле чисел, рассчитанное по дате рождения. Каждое число соответствует аркану — архетипу энергии.</span></div>
         <div class="helpItem"><span class="helpTerm">Арканы</span><span class="helpText">22 старших аркана Таро — от Шута (0) до Мира (21). Каждый описывает тип энергии в вашей карте.</span></div>
+        <div class="helpItem"><span class="helpTerm">Свёртка числа</span><span class="helpText">Число сворачивают до 1–22 суммой цифр: 1989 → 1+9+8+9 = 27 → 2+7 = 9. Так любое число даты попадает в один из 22 арканов.</span></div>
+        <div class="helpItem"><span class="helpTerm">Точки матрицы</span><span class="helpText">День, Месяц, Год — база. Карма — задача, Центр — ядро личности. Комфорт, Занятость, Деньги — сферы жизни. Таланты и четыре точки Рода — то, что дано от рождения и передано семьёй.</span></div>
+      </div>
+      <div class="helpGroup">
+        <h4>🃏 Все 22 аркана</h4>
+        <div class="helpArcana">${(S.scene && S.scene.arcana || []).map((a) =>
+          `<div class="helpArc"><span class="helpArcNum">${a.value}</span>`
+          + `<span class="helpArcName">${esc(a.name)}</span>`
+          + `<span class="helpArcText">${esc(a.full || a.meaning)}</span></div>`
+        ).join("")}</div>
       </div>
       <div class="helpGroup">
         <h4>🔭 Как это работает</h4>
@@ -1222,6 +1232,12 @@
 
   // ------------------------------------------------------------- data
 
+  // Описание аркана без повтора его имени (имя уже показано отдельно).
+  function stripName(a) {
+    const full = a.full || a.meaning || "";
+    return full.startsWith(a.name + " — ") ? full.slice(a.name.length + 3) : full;
+  }
+
   function matrixPositions() {
     const raw = (S.scene && S.scene.matrix && S.scene.matrix.raw) || {};
     const list = [
@@ -1231,22 +1247,35 @@
       ["karma", "Карма", raw.karma],
       ["center", "Центр", raw.center],
       ["comfort", "Комфорт", raw.comfort],
-      ["career", "Карьера", raw.career],
+      ["career", "Занятость", raw.career],
       ["money", "Деньги", raw.money],
     ];
     if (Array.isArray(raw.talents)) {
-      raw.talents.forEach((v, i) => list.push(["talent" + i, "Талант", v]));
+      raw.talents.forEach((v, i) => list.push(["talent" + i, "Талант " + (i + 1), v]));
     }
     if (raw.ancestral) {
       const names = {
-        father_male: "Род отца", mother_male: "Род матери",
-        father_female: "Род отца (ж)", mother_female: "Род матери (ж)",
+        father_male: "Род по отцу", mother_male: "Род по матери",
+        father_female: "Род по отцу (жен.)", mother_female: "Род по матери (жен.)",
       };
       for (const k of Object.keys(raw.ancestral)) {
         list.push([k, names[k] || k, raw.ancestral[k]]);
       }
     }
     return list.filter((x) => x[2] >= 1 && x[2] <= 22);
+  }
+
+  // Короткая подпись точки для кольца: в секторе мало места.
+  const POINT_SHORT = {
+    "Занятость": "Дело",
+    "Род по отцу": "Род отец",
+    "Род по матери": "Род мать",
+    "Род по отцу (жен.)": "Род отец·ж",
+    "Род по матери (жен.)": "Род мать·ж",
+  };
+  function shortPoint(name) {
+    const s = POINT_SHORT[name] || name;
+    return s.length > 10 ? s.slice(0, 9) + "…" : s;
   }
 
   function drawMatrix() {
@@ -1260,10 +1289,23 @@
     const used = new Set(positions.map((p) => p[2]));
     const cx = w / 2;
     const cy = h / 2 + 4;
-    const R = Math.min(w, h) * 0.40;
+    const R = matrixRadius(w, h);
+
+    const RIN = R * 0.60;   // внутренняя граница кольца
+    const RN = R * 0.71;    // радиус, на котором стоит число сектора
+    const RL = R * 0.85;    // радиус подписей точек внутри кольца
+
+    // Точки матрицы: «Центр» рисуем в середине, остальные — в секторах.
+    const centre = positions.find((p) => p[0] === "center");
+    const ringPts = positions.filter((p) => p[0] !== "center");
+    const byNum = {};
+    for (const p of ringPts) (byNum[p[2]] = byNum[p[2]] || []).push(p[1]);
+
+    const angOf = (n) => -Math.PI / 2 + (n - 0.5) * TAU / 22;
+    const posOf = (n) => [cx + Math.cos(angOf(n)) * RN, cy + Math.sin(angOf(n)) * RN];
 
     // soft centre glow
-    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.1);
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.06);
     glow.addColorStop(0, "rgba(56,189,248,0.10)");
     glow.addColorStop(1, "rgba(56,189,248,0)");
     ctx.fillStyle = glow;
@@ -1277,90 +1319,118 @@
       const active = used.has(n);
       const sel = S.matrixSel === n;
       ctx.beginPath();
-      ctx.arc(cx, cy, R * 0.62, a0, a1);
+      ctx.arc(cx, cy, RIN, a0, a1);
       ctx.arc(cx, cy, R, a1, a0, true);
       ctx.closePath();
       ctx.fillStyle = sel ? "rgba(56,189,248,0.30)"
-        : active ? "rgba(56,189,248,0.15)" : "rgba(148,163,184,0.045)";
+        : active ? "rgba(56,189,248,0.14)" : "rgba(148,163,184,0.04)";
       ctx.fill();
-      if (active || sel) {
-        ctx.strokeStyle = sel ? "rgba(186,230,253,0.8)" : "rgba(56,189,248,0.35)";
+      if (sel) {
+        ctx.strokeStyle = "rgba(186,230,253,0.85)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      } else if (active) {
+        ctx.strokeStyle = "rgba(56,189,248,0.30)";
         ctx.lineWidth = 1;
         ctx.stroke();
       }
+
+      // номер аркана
       const am = (a0 + a1) / 2;
-      const nr = R * 0.81;
-      ctx.font = active
-        ? "bold 12px Inter, Segoe UI, system-ui, sans-serif"
-        : "11px Inter, Segoe UI, system-ui, sans-serif";
-      ctx.fillStyle = active ? "#bae6fd" : "rgba(148,163,184,0.5)";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(String(n), cx + Math.cos(am) * nr, cy + Math.sin(am) * nr);
+      ctx.font = active
+        ? "bold 12.5px Inter, Segoe UI, system-ui, sans-serif"
+        : "10.5px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = sel ? "#e0f2fe" : active ? "#bae6fd" : "rgba(148,163,184,0.42)";
+      ctx.fillText(String(n), cx + Math.cos(am) * RN, cy + Math.sin(am) * RN);
+
+      // названия точек — внутри кольца, столбиком под числом
+      const names = byNum[n];
+      if (names) {
+        ctx.font = "8.5px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = sel ? "#e0f2fe" : "rgba(186,230,253,0.66)";
+        names.slice(0, 3).forEach((raw, k) => {
+          ctx.fillText(shortPoint(raw), cx + Math.cos(am) * RL, cy + Math.sin(am) * RL + k * 10 - (names.length > 1 ? 4 : 0));
+        });
+        if (names.length > 3) {
+          ctx.fillText("+" + (names.length - 3), cx + Math.cos(am) * RL, cy + Math.sin(am) * RL + 26);
+        }
+      }
     }
 
-    const posOf = (n) => {
-      const a = -Math.PI / 2 + (n - 0.5) * TAU / 22;
-      return [cx + Math.cos(a) * R * 0.81, cy + Math.sin(a) * R * 0.81];
-    };
+    // контуры кольца
+    ctx.strokeStyle = "rgba(56,189,248,0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, RIN, 0, TAU);
+    ctx.stroke();
 
-    // chain: day - month - year - karma - center
-    const chain = ["day", "month", "year", "karma", "center"];
+    // chain: день → месяц → год → карма → центр
+    const chain = ["day", "month", "year", "karma"];
     const pts = chain.map((k) => {
       const item = positions.find((p) => p[0] === k);
       return item ? posOf(item[2]) : null;
     }).filter(Boolean);
-    if (pts.length > 1) {
-      ctx.strokeStyle = "rgba(251,191,36,0.55)";
+    if (pts.length) {
+      ctx.strokeStyle = "rgba(251,191,36,0.5)";
       ctx.lineWidth = 1.4;
+      ctx.lineJoin = "round";
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      if (centre) ctx.lineTo(cx, cy);          // цепочка замыкается на центре
       ctx.stroke();
+      ctx.lineJoin = "miter";
     }
 
-    // rays from centre to the rest
-    const centre = positions.find((p) => p[0] === "center");
+    // лучи от центра к остальным точкам
+    const colors = {
+      comfort: "#34d399", career: "#38bdf8", money: "#fbbf24",
+      talent0: "#a78bfa", talent1: "#a78bfa",
+      father_male: "#f87171", mother_male: "#fb923c",
+      father_female: "#f87171", mother_female: "#fb923c",
+    };
     if (centre) {
-      const cp = posOf(centre[2]);
-      const colors = {
-        comfort: "#34d399", career: "#38bdf8", money: "#fbbf24",
-        talent0: "#a78bfa", talent1: "#a78bfa",
-        father_male: "#f87171", mother_male: "#fb923c",
-        father_female: "#f87171", mother_female: "#fb923c",
-      };
-      for (const p of positions) {
-        if (p[0] === "center" || chain.includes(p[0])) continue;
+      for (const p of ringPts) {
+        if (chain.includes(p[0])) continue;
         const q = posOf(p[2]);
-        ctx.strokeStyle = hexA(colors[p[0]] || "#94a3b8", 0.28);
+        ctx.strokeStyle = hexA(colors[p[0]] || "#94a3b8", 0.3);
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(cp[0], cp[1]);
+        ctx.moveTo(cx, cy);
         ctx.lineTo(q[0], q[1]);
         ctx.stroke();
       }
     }
 
-    // centre disc
+    // диск в центре — точка «Центр»
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 0.34, 0, TAU);
-    ctx.fillStyle = "rgba(8,16,30,0.92)";
+    ctx.arc(cx, cy, R * 0.30, 0, TAU);
+    ctx.fillStyle = "rgba(8,16,30,0.94)";
     ctx.fill();
-    ctx.strokeStyle = "rgba(56,189,248,0.45)";
+    ctx.strokeStyle = "rgba(56,189,248,0.5)";
+    ctx.lineWidth = 1.2;
     ctx.stroke();
     if (centre) {
-      ctx.font = "bold 30px Inter, Segoe UI, system-ui, sans-serif";
-      ctx.fillStyle = "#e0f2fe";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(String(centre[2]), cx, cy - 8);
+      ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "rgba(148,163,184,0.85)";
+      ctx.fillText("ЦЕНТР", cx, cy - 26);
+      ctx.font = "bold 32px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillText(String(centre[2]), cx, cy - 2);
       const arc = (S.scene.arcana || [])[centre[2] - 1];
-      ctx.font = "11px Inter, Segoe UI, system-ui, sans-serif";
-      ctx.fillStyle = "rgba(186,230,253,0.8)";
-      ctx.fillText(arc ? arc.name : "", cx, cy + 16);
+      ctx.font = "11.5px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "rgba(186,230,253,0.9)";
+      ctx.fillText(arc ? arc.name : "", cx, cy + 20);
     }
 
-    // selected arcana caption
+    // подпись выбранного аркана внизу
     if (S.matrixSel) {
       const arc = (S.scene.arcana || [])[S.matrixSel - 1];
       ctx.font = "bold 12.5px Inter, Segoe UI, system-ui, sans-serif";
@@ -1399,8 +1469,25 @@
       bottom += `<span class="spaceChip">${v.title || "Сцена"}</span>`;
       if (v.hint) bottom += `<span class="spaceHint">${v.hint}</span>`;
       bottom += `<span class="spaceChip">${S.nowMode ? "режим: сейчас" : "режим: рождение"}</span>`;
-    } else if (S.mode === "matrix") {
-      bottom += `<span class="spaceHint">клик по сектору — значение аркана</span>`;
+    }
+
+    if (S.mode === "matrix") {
+      // Колесо статичное — подсказки про вращение тут не нужны,
+      // вместо них легенда линий: что соединено и каким цветом.
+      el.innerHTML = `<div class="spaceHudTop">${top}</div>
+        <div class="spaceHudBottom">
+          <span class="spaceHint">клик по сектору или строке — значение аркана</span>
+          <span class="spLegend">
+            <span><i style="background:#fbbf24"></i>цепочка день → месяц → год → карма → центр</span>
+            <span><i style="background:#34d399"></i>комфорт</span>
+            <span><i style="background:#38bdf8"></i>занятость</span>
+            <span><i style="background:#fbbf24"></i>деньги</span>
+            <span><i style="background:#a78bfa"></i>таланты</span>
+            <span><i style="background:#f87171"></i>род по отцу</span>
+            <span><i style="background:#fb923c"></i>род по матери</span>
+          </span>
+        </div>`;
+      return;
     }
 
     el.innerHTML = `<div class="spaceHudTop">${top}</div>
@@ -1439,8 +1526,10 @@
           <div class="spSub">от Солнца · период ${sel.period.toFixed(2)} лет ·
             большая полуось ${sel.a.toFixed(2)} а.е. · эксцентриситет ${sel.e.toFixed(3)}
             ${sel.i ? ` · наклон ${sel.i.toFixed(1)}°` : ""}</div>
-        </div>` : "";
-      box.innerHTML = `
+         </div>` : "";
+
+    box.className = "spaceInfoGrid";
+    box.innerHTML = `
         <div class="spaceInfoCard">
           <h4><span class="dotc" style="background:#fbbf24"></span>Солнце и Луна</h4>
           <div class="spRow">
@@ -1499,38 +1588,129 @@
       return renderInfo();
     }
 
-    // matrix
+    // ------------------------------ матрица судьбы
     const positions = matrixPositions();
+    const steps = sc.matrix_steps || [];
+    const points = sc.matrix_points || {};
     const selArc = S.matrixSel && (sc.arcana || [])[S.matrixSel - 1];
-    const rows = positions.map((p) => {
-      const arc = (sc.arcana || [])[p[2] - 1] || { name: "" };
-      return `<div class="spMatrixRow${S.matrixSel === p[2] ? " on" : ""}" data-arc="${p[2]}">
-        <span class="n">${p[2]}</span>
-        <span class="lab">${esc(p[1])}</span>
-        <span class="nm">${esc(arc.name)}</span>
-      </div>`;
+
+    // Список позиций: сгруппирован, у каждой — аркан и короткое значение.
+    const GROUPS = [
+      ["База", ["day", "month", "year"]],
+      ["Ядро", ["center", "karma"]],
+      ["Сферы", ["comfort", "career", "money"]],
+      ["Таланты", ["talent0", "talent1"]],
+      ["Род", ["father_male", "father_female", "mother_male", "mother_female"]],
+    ];
+    const byKey = {};
+    positions.forEach((p) => { byKey[p[0]] = p; });
+
+    const listHtml = GROUPS.map(([cap, keys]) => {
+      const rows = keys.map((k) => byKey[k]).filter(Boolean).map((p) => {
+        const arc = (sc.arcana || [])[p[2] - 1] || { name: "" };
+        return `<div class="spMatrixRow${S.matrixSel === p[2] ? " on" : ""}" data-arc="${p[2]}"
+                    title="${esc(arc.name)} — ${esc(arc.meaning)}">
+          <span class="n">${p[2]}</span>
+          <span class="lab">${esc(p[1])}</span>
+          <span class="nm">${esc(arc.name)}</span>
+        </div>`;
+      }).join("");
+      return rows ? `<div class="spMatrixGroup"><span class="spMatrixCap">${cap}</span>${rows}</div>` : "";
     }).join("");
+
+    // Пошаговый расчёт: те же числа, что считает сервер.
+    const stepsHtml = steps.map((s) => `
+      <div class="mcRow">
+        <div class="mcTop">
+          <span class="mcLabel">${esc(s.label)}</span>
+          <span class="mcNum">${s.value}</span>
+          <span class="mcArc">${esc(s.arcana.name)}</span>
+        </div>
+        <div class="mcExpr">${esc(s.expression)}</div>
+        ${s.fold && s.fold.indexOf("→") >= 0
+          ? `<div class="mcFold">свёртка: ${esc(s.fold)}</div>` : ""}
+      </div>`).join("");
+
+    // Полный справочник арканов — под спойлером.
+    const allArcana = (sc.arcana || []).map((a) => `
+      <div class="arcCard${S.matrixSel === a.value ? " on" : ""}" data-arc="${a.value}">
+        <span class="arcNum">${a.value}</span>
+        <span class="arcName">${esc(a.name)}</span>
+        <span class="arcText">${esc(stripName(a))}</span>
+      </div>`).join("");
+
+    // Одна цифра может стоять в нескольких точках — показываем их все
+    // и объяснение каждой точки матрицы.
+    const selNum = S.matrixSel;
+    const selPoints = selNum ? positions.filter((p) => p[2] === selNum) : [];
+    const whereHtml = selPoints.map((p) => {
+      const k = p[0];
+      const group = k.indexOf("talent") === 0 ? "talents"
+        : (k.indexOf("father") >= 0 || k.indexOf("mother") >= 0) ? "ancestral" : k;
+      const note = points[k] || points[group] || "";
+      const cut = note.indexOf(" — ");
+      // Если названия точки в тексте нет — показываем описание целиком.
+      let body = note;
+      if (cut > 0) {
+        const head = note.slice(0, cut);
+        const norm = (x) => String(x).toLowerCase().replace(/[^a-zа-яё]/g, "").slice(0, 4);
+        body = norm(head) === norm(p[1])
+          ? note.slice(cut + 3)
+          : `<b>${esc(head)}</b> — ${esc(note.slice(cut + 3))}`;
+      }
+      return note ? `<div class="arcWhere"><span>${esc(p[1])}</span>${body}</div>` : "";
+    }).join("");
+
+    box.className = "spaceInfoGrid spaceInfoMatrix";
     box.innerHTML = `
       <div class="spaceInfoCard">
-        <h4><span class="dotc" style="background:#38bdf8"></span>Арканы профиля</h4>
-        <div class="spMatrixList">${rows}</div>
+        <h4><span class="dotc" style="background:#38bdf8"></span>Точки матрицы</h4>
+        <div class="spMatrixList">${listHtml}</div>
+        <div class="spSub" style="margin-top:8px">Нажми на строку или сектор — покажу аркан.</div>
       </div>
-      <div class="spaceInfoCard">
-        <h4><span class="dotc" style="background:#a78bfa"></span>${selArc ? `${S.matrixSel} · ${esc(selArc.name)}` : "Выберите аркан"}</h4>
-        <div class="spSub">${selArc ? esc(selArc.meaning) : "Нажмите на сектор колеса или на строку слева — покажу значение аркана."}</div>
-        ${selArc ? `<div class="spSub" style="margin-top:8px">Аркан ${S.matrixSel} из 22.
-          В матрице судьбы числа сворачиваются до 1–22; каждое число — архетип,
-          а не оценка. Линии на колесе показывают, как связаны день, месяц, год,
-          карма и центр.</div>` : ""}
+
+      <div class="spaceInfoCard" id="spaceArcCard">
+        ${selArc ? `
+        <div class="arcHead">
+          <span class="arcBig">${selArc.value}</span>
+          <div>
+            <div class="arcBigName">${esc(selArc.name)}</div>
+            <div class="arcKeys">${esc(selArc.meaning)}</div>
+          </div>
+        </div>
+        <div class="arcFull">${esc(stripName(selArc))}</div>
+        ${whereHtml || (selPoints.length
+          ? `<div class="arcAt">стоит в точках: ${selPoints.map((p) => esc(p[1])).join(" · ")}</div>` : "")}` : `
+        <h4><span class="dotc" style="background:#a78bfa"></span>Выберите аркан</h4>
+        <div class="spSub">Кликни по сектору колеса или по строке слева — здесь появится
+          значение аркана и что он значит именно в этой точке матрицы.</div>`}
       </div>
+
       <div class="spaceInfoCard">
         <h4><span class="dotc" style="background:#34d399"></span>Как считается</h4>
-        <div class="spSub">
-          День, месяц и год сворачиваются в 1–22. Карма — сумма дня, месяца и года;
-          центр — сумма всех четырёх; дальше комфорт, карьера, деньги и родовые
-          позиции. Это символический слой: он не измеряет человека, а задаёт язык
-          описания. Портрет использует его с меньшим весом, чем тесты.
-        </div>
+        <div class="mcIntro">Два правила — и вся матрица считается сама:</div>
+        <ol class="mcRules">
+          <li>Каждое число даты <b>сворачиваем до 1–22</b>: если больше 22 — складываем
+            его цифры, и так до конца. Например, 1989 → 1+9+8+9 = 27 → 2+7 = <b>9</b>.</li>
+          <li>Каждая следующая точка — <b>сумма уже готовых</b> предыдущих,
+            тоже со свёрткой. Карма = день + месяц + год, Центр = всё вместе + карма, и т.д.</li>
+        </ol>
+        <details class="mcDetails" open>
+          <summary>Пошагово на твоих числах</summary>
+          <div class="mcList">${stepsHtml}</div>
+        </details>
+        <div class="mcRule">Почему ровно 22: в матрице судьбы 22 старших аркана. Число
+          вроде 23 сворачивается цифрами (23 → 2+3 = 5), а не «вычитанием 22» — иначе у
+          рождённых 23-го, 24-го и дальше не было бы своей карты.</div>
+      </div>
+
+      <div class="spaceInfoCard">
+        <details class="mcDetails">
+          <summary>Все 22 аркана · значения</summary>
+          <div class="spSub" style="margin-top:6px">Полный список. Клик по карточке
+            подсветит этот аркан на колесе и покажет его точки в матрице.</div>
+          <div class="arcGrid">${allArcana}</div>
+        </details>
       </div>`;
   }
 
@@ -1819,15 +1999,24 @@
     S.dirty = true;
   }
 
+  // Единый радиус матрицы: используется и при отрисовке, и при попадании клика.
+  function matrixRadius(w, h) {
+    return Math.min(w, h) * 0.42;
+  }
+
   function pickArcana(mx, my) {
     const cx = S.w / 2;
     const cy = S.h / 2 + 4;
-    const R = Math.min(S.w, S.h) * 0.40;
+    const R = matrixRadius(S.w, S.h);
     const dx = mx - cx;
     const dy = my - cy;
     const r = Math.hypot(dx, dy);
-    if (r < R * 0.62 || r > R * 1.02) {
+    if (r > R) {
       S.matrixSel = null;
+    } else if (r < R * 0.60) {
+      // Клик по середине — это точка «Центр» (самая важная).
+      const centre = matrixPositions().find((p) => p[0] === "center");
+      S.matrixSel = centre ? centre[2] : null;
     } else {
       let a = Math.atan2(dy, dx) + Math.PI / 2;
       if (a < 0) a += TAU;
@@ -1873,6 +2062,15 @@
     S.ctx = S.canvas.getContext("2d");
     S.open = true;
 
+    // deeplink: ?show=space&spaceMode=matrix&spaceArc=13
+    const q = new URLSearchParams(location.search);
+    const qMode = q.get("spaceMode");
+    if (qMode === "matrix" || qMode === "scene") S.mode = qMode;
+    const qArc = Number(q.get("spaceArc"));
+    $$("#spaceModes button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.mode === S.mode);
+    });
+
     const note = $("#spaceNote");
     if (note) note.textContent = MODE_NOTE[S.mode] || "";
 
@@ -1882,6 +2080,10 @@
     } else {
       renderInfo();
       renderHud();
+    }
+    if (qArc >= 1 && qArc <= 22) {
+      S.matrixSel = qArc;
+      renderInfo();
     }
     resize();
     renderTools();
@@ -1964,9 +2166,15 @@
         }
         const arc = e.target.closest("[data-arc]");
         if (arc) {
+          const fromGrid = !!arc.closest(".arcGrid");
           S.matrixSel = Number(arc.dataset.arc);
           renderInfo();
           S.dirty = true;
+          // Выбор из списка внизу — карточка аркана сверху, покажем её.
+          if (fromGrid) {
+            const card = $("#spaceArcCard");
+            if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
         }
       });
     }
@@ -1978,15 +2186,27 @@
     const helpClose = $("#spaceHelpClose");
     if (helpClose) helpClose.addEventListener("click", () => {
       const el = $("#spaceHelp");
-      if (el) el.className = "modal hidden";
+      if (el) el.classList.add("hidden");
+    });
+    const helpDone = $("#spaceHelpDone");
+    if (helpDone) helpDone.addEventListener("click", () => {
+      const el = $("#spaceHelp");
+      if (el) el.classList.add("hidden");
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         hidePopup();
         const el = $("#spaceHelp");
-        if (el) el.className = "modal hidden";
+        if (el) el.classList.add("hidden");
       }
     });
+    // Клик по затемнению вне карточки тоже закрывает справку.
+    const helpEl = $("#spaceHelp");
+    if (helpEl) {
+      helpEl.addEventListener("click", (e) => {
+        if (e.target === helpEl) helpEl.classList.add("hidden");
+      });
+    }
   }
 
   bind();
