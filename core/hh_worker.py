@@ -11,6 +11,13 @@ hides, plus the full description:
 
     python hh_worker.py --json '{"mode":"details","urls":["https://hh.ru/vacancy/123"]}'
 
+Own resume. hh.ru shows a resume only to a logged-in employer/owner, so
+these modes use a persistent browser profile kept under data/hh_profile:
+
+    python hh_worker.py --json '{"mode":"resume","action":"login"}'   # user logs in once
+    python hh_worker.py --json '{"mode":"resume","action":"fetch","url":"https://hh.ru/resume/..."}'
+    python hh_worker.py --json '{"mode":"resume","action":"probe","url":"https://hh.ru/resume/..."}'
+
 Kept as a separate file so that the main server (stdlib only) does not
 need playwright imported into its own process.
 """
@@ -19,12 +26,19 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import sys
+import time
 from urllib.parse import quote
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+# Persistent profile: hh.ru login lives here, so the user authorises once
+# and the app never sees the password.
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROFILE_DIR = os.path.join(os.path.dirname(HERE), "data", "hh_profile")
 
 
 def _extract_vid(url: str) -> str:
@@ -282,6 +296,166 @@ async def run_details(urls: list[str], concurrency: int = 4) -> dict:
             await browser.close()
 
 
+# ------------------------------------------------------------- own resume
+#
+# A resume on hh.ru is visible only to its owner (or to a logged-in
+# employer), so these modes drive a persistent Chromium profile stored in
+# data/hh_profile. The user logs in there once, by hand; the app reads the
+# cookies back from disk and never touches the password.
+
+RESUME_JS = """() => {
+  const norm = (s) => (s || '')
+    .replace(/\\u00a0/g, ' ')
+    .replace(/[ \\t]+\\n/g, '\\n')
+    .replace(/\\n[ \\t]+/g, '\\n')
+    .replace(/\\n{3,}/g, '\\n\\n')
+    .trim();
+  const one = (sel) => { const e = document.querySelector(sel); return e ? norm(e.innerText) : ''; };
+  const many = (sel) => Array.from(document.querySelectorAll(sel)).map(e => norm(e.innerText)).filter(Boolean);
+
+  const root = document.querySelector('[data-qa="content"]')
+            || document.querySelector('main') || document.body;
+
+  // 1. Structured work history, when hh exposes its own blocks.
+  const jobEls = Array.from(document.querySelectorAll(
+    '[data-qa="experience-experience"], [data-qa="resume-block-experience"]'));
+  const jobs = jobEls.map((el) => ({
+    company: norm((el.querySelector('[data-qa="experience-company-name"], [data-qa="resume-company-name"]') || {}).innerText),
+    position: norm((el.querySelector('[data-qa="experience-position"], [data-qa="resume-position"]') || {}).innerText),
+    dates: norm((el.querySelector('[data-qa="experience-date"], [data-qa="resume-date"]') || {}).innerText),
+    description: norm((el.querySelector('[data-qa="experience-description"]') || {}).innerText),
+    achievements: norm((el.querySelector('[data-qa="experience-achievements"]') || {}).innerText),
+    text: norm(el.innerText),
+  })).filter((j) => j.text);
+
+  // 2. Heading-based fallback: works whatever hh names its attributes.
+  const full = norm(root.innerText);
+  const heads = Array.from(root.querySelectorAll('h1, h2, h3, h4, [data-qa="resume-block-title"]'))
+    .map((h) => norm(h.innerText))
+    .filter((t) => t && t.length <= 120);
+  const marks = [];
+  let from = 0;
+  for (const t of heads) {
+    const i = full.indexOf(t, from);
+    if (i >= 0) { marks.push({ t, i }); from = i + t.length; }
+  }
+  const sections = [];
+  for (let k = 0; k < marks.length; k++) {
+    const start = marks[k].i + marks[k].t.length;
+    const end = k + 1 < marks.length ? marks[k + 1].i : full.length;
+    const body = norm(full.slice(start, end));
+    if (body) sections.push({ title: marks[k].t, body });
+  }
+
+  return {
+    title: one('h1'),
+    salary: one('[data-qa="salary"]'),
+    jobs,
+    sections,
+    full,
+  };
+}"""
+
+
+async def _open_ctx(p, headless: bool):
+    os.makedirs(PROFILE_DIR, exist_ok=True)
+    return await p.chromium.launch_persistent_context(
+        PROFILE_DIR,
+        headless=headless,
+        args=["--disable-blink-features=AutomationControlled"],
+        user_agent=UA,
+        locale="ru-RU",
+        viewport={"width": 1500, "height": 950},
+    )
+
+
+async def _logged_in(pg) -> bool:
+    """Applicant header appears once the session is live; the login wall does not."""
+    if await pg.locator('[data-qa="resume-access-denied"]').count():
+        return False
+    if await pg.locator('a[href*="/applicant/"]').count():
+        return True
+    return "account/login" not in (pg.url or "") and "Войти" not in await pg.title()
+
+
+async def run_login(timeout_s: int) -> dict:
+    """Open a real window, let the user sign in, keep the session on disk."""
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as p:
+        ctx = await _open_ctx(p, headless=False)
+        try:
+            pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            await pg.goto("https://hh.ru/account/login",
+                          wait_until="domcontentloaded", timeout=45000)
+            deadline = time.time() + max(60, timeout_s)
+            while time.time() < deadline:
+                await pg.wait_for_timeout(2500)
+                if await _logged_in(pg):
+                    return {"ok": True, "url": pg.url}
+            return {"ok": False, "error": "не дождались входа в аккаунт"}
+        finally:
+            await ctx.close()
+
+
+async def run_resumes_list() -> dict:
+    """List the owner's own resumes so the user never pastes a link."""
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as p:
+        ctx = await _open_ctx(p, headless=True)
+        try:
+            pg = await ctx.new_page()
+            await pg.goto("https://hh.ru/applicant/resumes",
+                          wait_until="domcontentloaded", timeout=45000)
+            await pg.wait_for_timeout(3500)
+            if await pg.locator('[data-qa="resume-access-denied"]').count():
+                return {"error": "need_login"}
+            rows = await pg.evaluate("""() => Array.from(
+                document.querySelectorAll('a[href*="/resume/"]')).map(a => ({
+                  href: a.href, title: (a.innerText || '').trim()
+                })).filter(x => x.title && x.title.length > 2)""")
+            seen, out = set(), []
+            for r in rows:
+                if r["href"] in seen:
+                    continue
+                seen.add(r["href"])
+                out.append(r)
+            return {"resumes": out}
+        finally:
+            await ctx.close()
+
+
+async def run_resume(url: str, probe: bool = False) -> dict:
+    """Read one resume page with the saved session."""
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as p:
+        ctx = await _open_ctx(p, headless=True)
+        try:
+            pg = await ctx.new_page()
+            await pg.goto(url, wait_until="domcontentloaded", timeout=45000)
+            await pg.wait_for_timeout(4000)
+            if await pg.locator('[data-qa="resume-access-denied"]').count():
+                return {"error": "need_login",
+                        "url": url, "page_title": await pg.title()}
+            data = await pg.evaluate(RESUME_JS)
+            if probe:
+                data["qa"] = await pg.evaluate("""() => {
+                  const c = {};
+                  document.querySelectorAll('[data-qa]').forEach(el => {
+                    const k = el.getAttribute('data-qa');
+                    c[k] = (c[k] || 0) + 1;
+                  });
+                  return c;
+                }""")
+            data["url"] = url
+            data["page_title"] = await pg.title()
+            return data
+        finally:
+            await ctx.close()
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -299,6 +473,15 @@ def main():
             details = asyncio.run(run_details(cfg.get("urls") or [],
                                              int(cfg.get("concurrency", 4))))
             payload = {"details": details}
+        elif mode == "resume":
+            action = cfg.get("action") or "fetch"
+            if action == "login":
+                payload = asyncio.run(run_login(int(cfg.get("timeout", 300))))
+            elif action == "list":
+                payload = asyncio.run(run_resumes_list())
+            else:
+                payload = asyncio.run(run_resume(cfg.get("url") or "",
+                                                 probe=bool(cfg.get("probe"))))
         else:
             queries = cfg.get("queries") or []
             pages_list = cfg.get("pages_list") or [cfg.get("pages", 1)] * len(queries)

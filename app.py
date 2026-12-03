@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,8 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
+from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile           # noqa: E402
-from core import hh, vacancy, geocode as geo, space, forecast     # noqa: E402
+from core import hh, vacancy, geocode as geo, space, forecast, cover     # noqa: E402
 
 WEB = os.path.join(HERE, "web")
 PORT = 8010
@@ -42,6 +44,28 @@ RE_SPACE = re.compile(r"^/api/profiles/([^/]+)/space$")
 RE_EXPORT = re.compile(r"^/api/profiles/([^/]+)/export$")
 RE_VACANCIES = re.compile(r"^/api/vacancies(/meta)?$")
 RE_FORECAST = re.compile(r"^/api/profiles/([^/]+)/forecast$")
+RE_TYPOLOGY = re.compile(r"^/api/profiles/([^/]+)/typology$")
+
+# hh.ru resume connection state. The login window blocks until the human
+# signs in, so it runs on its own thread and the UI polls this dict.
+LOGIN = {"running": False, "done": False, "error": "", "started_at": ""}
+LOGIN_LOCK = threading.Lock()
+
+
+def _resume_login_worker() -> None:
+    """Run the interactive hh.ru login in a background thread."""
+    try:
+        out = hh.resume_login(timeout=300)
+        with LOGIN_LOCK:
+            LOGIN["done"] = bool(out.get("ok"))
+            LOGIN["error"] = "" if out.get("ok") else str(out.get("error") or "")
+    except Exception as exc:
+        with LOGIN_LOCK:
+            LOGIN["done"] = False
+            LOGIN["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        with LOGIN_LOCK:
+            LOGIN["running"] = False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -104,6 +128,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/default":
             return self._json(_default_profile())
 
+        # ---------------------------------------------------------- hh resume
+        if path == "/api/resume/status":
+            # Cheap and offline: the UI polls this while the login window is up.
+            with LOGIN_LOCK:
+                state = dict(LOGIN)
+            try:
+                have_session = hh.session_exists()
+            except Exception:
+                have_session = False
+            return self._json({"session": have_session, "login": state})
+
         # -------------------------------------------------------- professions
         if path == "/api/professions":
             direction_id = query.get("direction", [None])[0]
@@ -164,6 +199,7 @@ class Handler(BaseHTTPRequestHandler):
                 "playwright": bool(py),
                 "playwright_python": py or "",
                 "suggestions": vacancy.suggest_queries(prof, 6) if prof else [],
+                "family_guide": vacancy.explain_families(),
             })
 
         if path == "/api/vacancies":
@@ -176,6 +212,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error("профиль не найден", 404)
             with_tests = (query.get("tests", ["0"])[0] == "1")
             return self._json(portrait.build(prof, with_tests=with_tests))
+
+        m = RE_TYPOLOGY.match(path)
+        if m:
+            prof = storage.load_profile(m.group(1))
+            if not prof:
+                return self._error("профиль не найден", 404)
+            try:
+                return self._json(typology.build(prof))
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}")
 
         m = RE_SPACE.match(path)
         if m:
@@ -303,6 +349,8 @@ class Handler(BaseHTTPRequestHandler):
             "kept": len(ranked),
             "vacancies": ranked,
             "distribution": vacancy.distribution(ranked),
+            "family_summary": vacancy.family_summary(ranked),
+            "family_guide": vacancy.explain_families(),
             "weights": vacancy.explain_weights(),
             "cache": hh.cache_stats(),
         })
@@ -354,9 +402,83 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(f"{type(exc).__name__}: {exc}")
             return self._json(prof)
 
+        # ---------------------------------------------------------- hh resume
+        if path == "/api/resume/login":
+            # One visible Chromium window; the human signs in, the session
+            # stays on disk, the app never learns the password.
+            with LOGIN_LOCK:
+                if LOGIN["running"]:
+                    return self._error("окно входа уже открыто")
+                LOGIN.update({"running": True, "done": False, "error": "",
+                              "started_at": time.strftime("%H:%M:%S")})
+            threading.Thread(target=_resume_login_worker, daemon=True).start()
+            return self._json({"ok": True, "running": True})
+
+        if path == "/api/resume/list":
+            try:
+                return self._json({"resumes": hh.resume_list()})
+            except Exception as exc:
+                return self._error(str(exc), 502)
+
+        if path == "/api/resume/fetch":
+            url = (data.get("url") or "").strip()
+            pid = (data.get("pid") or "").strip()
+            probe = bool(data.get("probe"))
+            try:
+                raw = hh.resume_fetch(url, probe=probe)
+            except Exception as exc:
+                return self._error(str(exc), 502)
+            if probe:
+                return self._json(raw)
+            parsed = hh.parse_resume(raw)
+            if pid:
+                prof = storage.load_profile(pid)
+                if prof:
+                    prof["resume"] = parsed
+                    storage.save_profile(prof)
+                    parsed["saved_to"] = pid
+            return self._json(parsed)
+
         if path == "/api/vacancies/clear_cache":
             hh.clear_cache()
             return self._json({"cleared": True, "cache": hh.cache_stats()})
+
+        if path == "/api/cover":
+            # Генератор сопроводительного письма. Источники (тесты, матрица)
+            # остаются на сервере: в тексте они не упоминаются.
+            pid = data.get("profile")
+            if pid:
+                # Явный профиль не подменяем чужим: письмо уходит работодателю,
+                # и подставить в него данные другого человека нельзя.
+                prof = storage.load_profile(pid)
+                if not prof:
+                    return self._error(f"профиль не найден: {pid}", 404)
+            else:
+                items = storage.list_profiles()
+                prof = storage.load_profile(items[0]["id"]) if items else None
+                if not prof:
+                    return self._error("нет ни одного профиля", 404)
+
+            vac = data.get("vacancy")
+            if not isinstance(vac, dict) or not vac.get("name"):
+                return self._error("нужна вакансия в поле vacancy")
+
+            ach = data.get("achievements") or []
+            if isinstance(ach, str):
+                ach = [x for x in re.split(r"[\n;]+", ach) if x.strip()]
+            sal = data.get("salary")
+            try:
+                sal = int(sal) if sal else None
+            except (TypeError, ValueError):
+                sal = None
+
+            try:
+                out = cover.build(prof, vac, achievements=ach,
+                                  name=data.get("name"), salary=sal,
+                                  variant=int(data.get("variant") or 0))
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}")
+            return self._json(out)
 
         m = RE_TESTS.match(path)
         if m:
@@ -367,27 +489,34 @@ class Handler(BaseHTTPRequestHandler):
 
             stored = dict(prof.get("tests") or {})
             now = time.strftime("%Y-%m-%dT%H:%M:%S")
+            saved_keys = []
 
             try:
-                if "bigfive" in data:
-                    stored["bigfive"] = testbank.score_bigfive(data["bigfive"])
-                    stored["bigfive"]["answered_at"] = now
-                if "riasec" in data:
-                    stored["riasec"] = testbank.score_riasec(data["riasec"])
-                    stored["riasec"]["answered_at"] = now
-                if "learning" in data:
-                    payload = data["learning"]
-                    stored["learning"] = testbank.score_learning(
-                        payload.get("answers", []), float(payload.get("seconds", 0)))
-                    stored["learning"]["answered_at"] = now
+                # Один проход для всех банков: взрослые bigfive / riasec /
+                # anchors / learning и школьные riasec_k1 / riasec_k2 отличаются
+                # только ключом, поэтому ветвления по имени больше нет.
+                known = testbank.bank()
+                for key, payload in data.items():
+                    if key not in known:
+                        continue
+                    scores = testbank.score_bank(key, payload)
+                    scores["answered_at"] = now
+                    scores["decode"] = testbank.decode(key, scores)
+                    stored[key] = scores
+                    saved_keys.append(key)
             except Exception as exc:
                 return self._error(f"{type(exc).__name__}: {exc}")
+
+            if not saved_keys:
+                return self._error("в запросе нет известных ключей тестов")
 
             # Rebuild so the traits engine picks the new tests up
             src = {**prof["birth"], "bac": prof.get("bac"), "tests": stored}
             rebuilt = build(src)
             rebuilt["id"] = pid
-            return self._json(storage.save_profile(rebuilt))
+            out = storage.save_profile(rebuilt)
+            out["saved_tests"] = saved_keys
+            return self._json(out)
 
         return self._send(404, b"not found")
 

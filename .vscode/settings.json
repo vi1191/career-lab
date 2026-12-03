@@ -1,16 +1,55 @@
 {
+  // --- watcher: НЕ смотреть в 1753 файла Chromium-профиля (197 МБ) и .venv (129 МБ / 1366 файлов).
+  // Без этого при старте VS Code обходит их заново → 30+ сек лага.
   "files.watcherExclude": {
     "**/.git/objects/**": true,
     "**/.git/subtree-cache/**": true,
     "**/node_modules/**": true,
-    "**/.venv/**": true
+    "**/.venv/**": true,
+    "**/data/**": true,
+    "**/__pycache__/**": true,
+    "**/*.pyc": true
   },
+
+  // search.exclude: уже было.
   "search.exclude": {
     "**/.venv": true,
     "**/web/data/**": true,
-    "**/data/**": true
+    "**/data/**": true,
+    "**/__pycache__": true
   },
+
+  // files.exclude: скрыть браузерный профиль и байт-код из Explorer.
+  // 1753 файла hh_profile = вечный scroll-бесконечный список.
   "files.exclude": {
-    "**/.venv": true
-  }
+    "**/.venv": true,
+    "**/__pycache__": true,
+    "**/*.pyc": true,
+    "**/data/hh_profile": true
+  },
+
+  // Pylance не индексирует 1366 файлов .venv на каждом открытии.
+  "python.analysis.exclude": [
+    "**/.venv/**",
+    "**/data/**",
+    "**/__pycache__/**"
+  ],
+  "python.analysis.indexing": false,
+
+  // data/hh_details.json = 2,2 МБ в ОДНУ СТРОКУ.
+  // Каждая восстановленная вкладка с ним = токенизация мегабайта одной линии.
+  // Лимит вкладок не даёт им накапливаться.
+  "workbench.editor.limit.enabled": true,
+  "workbench.editor.limit.value": 8,
+  "workbench.editor.limit.perWindow": true,
+
+  // .git есть (108 файлов, 1 МБ). Git-расширение при старте сканирует.
+  "git.autoRefresh": false,
+  "git.decorations.enabled": false,
+
+  // Explorer не скроллит в найденные файлы при каждом изменении.
+  "explorer.autoReveal": false,
+
+  // Терминал не копипастит 20000 строк в память.
+  "terminal.integrated.scrollback": 2000
 }

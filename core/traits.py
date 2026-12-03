@@ -166,6 +166,54 @@ def riasec_to_axes(rs: dict) -> dict:
     }
 
 
+# Карьерные якоря Шейна (8 шкал) -> общие оси. Якорь отвечает не на «что умеешь»,
+# а на «ради чего останешься», поэтому веса смещены в автономия/устойчивость/лидерство.
+ANCHOR_AXES = {
+    "tf": {"learning": 0.5, "analysis": 0.8, "autonomy": 0.3},
+    "mg": {"leadership": 0.6, "communication": 0.4},
+    "au": {"autonomy": 0.7, "creativity": 0.4, "risk": 0.3},
+    "se": {"stability": 0.7, "structure": 0.6, "detail": 0.3},
+    "dv": {"risk": 0.6, "learning": 0.4, "creativity": 0.3},
+    "sv": {"empathy": 0.7, "communication": 0.3},
+    "gg": {"leadership": 0.5, "communication": 0.4, "risk": 0.3},
+    "li": {"stability": 0.4, "autonomy": 0.3},
+}
+
+
+def anchors_to_axes(ac: dict) -> dict:
+    """Schein anchors 0..100 -> common axes (weighted mean per axis)."""
+    num: dict[str, float] = {}
+    den: dict[str, float] = {}
+    for anchor, contrib in ANCHOR_AXES.items():
+        val = float(ac.get(anchor, 0))
+        for axis, w in contrib.items():
+            num[axis] = num.get(axis, 0.0) + val * w
+            den[axis] = den.get(axis, 0.0) + w
+    return {axis: round(num[axis] / den[axis]) for axis in num if den[axis]}
+
+
+# Психотип (4 шкалы нервной системы) -> общие оси. Это измеренный слой:
+# сила даёт устойчивость, подвижность — темп и риск, пластичность — обучение.
+TEMPERAMENT_AXES = {
+    "fo": {"stability": 0.7, "physical": 0.5, "risk": 0.3},
+    "eq": {"stability": 0.6, "detail": 0.4, "structure": 0.3},
+    "mo": {"risk": 0.6, "communication": 0.4, "learning": 0.4, "physical": 0.3},
+    "pl": {"learning": 0.5, "autonomy": 0.5, "creativity": 0.3},
+}
+
+
+def temperament_to_axes(tp: dict) -> dict:
+    """Temperament scales 0..100 -> common axes (weighted mean per axis)."""
+    num: dict[str, float] = {}
+    den: dict[str, float] = {}
+    for scale, contrib in TEMPERAMENT_AXES.items():
+        val = float(tp.get(scale, 0))
+        for axis, w in contrib.items():
+            num[axis] = num.get(axis, 0.0) + val * w
+            den[axis] = den.get(axis, 0.0) + w
+    return {axis: round(num[axis] / den[axis]) for axis in num if den[axis]}
+
+
 # ---------------------------------------------------------- synthesis
 
 def _mean(vals: list) -> float:
@@ -214,11 +262,23 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
             add("riasec", riasec_to_axes(tests["riasec"]))
         if tests.get("learning"):
             add("learning", {"learning": tests["learning"].get("score", 50)})
+        if tests.get("anchors"):
+            add("anchors", anchors_to_axes(tests["anchors"]))
+        if tests.get("temperament"):
+            add("temperament", temperament_to_axes(tests["temperament"]))
+        # Школьные банки дают те же шесть шкал, что и взрослый RIASEC.
+        for kid_key in ("riasec_k1", "riasec_k2"):
+            if tests.get(kid_key):
+                add(kid_key, riasec_to_axes(tests[kid_key]))
 
     weight_of = {
         "bigfive": MEASURED_WEIGHT,
         "riasec": MEASURED_WEIGHT,
         "learning": MEASURED_WEIGHT,
+        "anchors": MEASURED_WEIGHT,
+        "temperament": MEASURED_WEIGHT,
+        "riasec_k1": MEASURED_WEIGHT,
+        "riasec_k2": MEASURED_WEIGHT,
     }
 
     result = []

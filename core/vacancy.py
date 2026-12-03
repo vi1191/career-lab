@@ -11,6 +11,12 @@ Result is 0..100. 100 means "the job asks for exactly what this person is".
 Experience is deliberately NOT scored — the user asked to keep it out.
 
 Every number comes with a breakdown so the UI can explain itself.
+
+On top of the score, every vacancy is classified into one of nine direction
+families (:func:`classify`). :func:`rank` uses it to cap how much of the visible
+list one family may take (a third by default), and :func:`suggest_queries` uses
+it to keep the generated search queries one-per-family — otherwise a profile
+with a high creative score turns the whole tab into videographers.
 """
 from __future__ import annotations
 
@@ -169,6 +175,198 @@ DIRECTIONS: list[tuple[str, str, dict[str, float]]] = [
     ("transport", "водитель", {"R": 1.0, "physical": .8, "autonomy": .8}),
 ]
 
+FAMILY_LABELS: dict[str, str] = {
+    "it": "IT и данные",
+    "management": "Управление и продажи",
+    "creative": "Творчество и медиа",
+    "people": "Люди и обучение",
+    "office": "Офис и финансы",
+    "engineering": "Инженерия и производство",
+    "service": "Сфера услуг",
+    "transport": "Транспорт и логистика",
+    "other": "Другое",
+}
+
+FAMILY_DESCRIPTIONS: dict[str, str] = {
+    "it": "Разработка, аналитика данных, тестирование, администрирование и другие цифровые роли.",
+    "management": "Руководство командами и проектами, продажи, развитие бизнеса и управленческие решения.",
+    "creative": "Дизайн, контент, маркетинг, фото/видео и другие роли, где важны идея и подача.",
+    "people": "Обучение, медицина, психология, HR и помощь людям в прямом контакте.",
+    "office": "Бухгалтерия, финансы, юриспруденция, логистика и операционная офисная работа.",
+    "engineering": "Инженерия, производство, техника, монтаж и работа с оборудованием или объектами.",
+    "service": "Клиентский сервис, администрирование и роли с постоянным взаимодействием с клиентами.",
+    "transport": "Перевозки, доставка, вождение и мобильная работа в дороге.",
+    "other": "Роли, которые не попали в основные направления или требуют отдельного разбора.",
+}
+
+# Keywords used as fallback when DIRECTIONS name matching is weak.
+_FAMILY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "it": (
+        "разработ", "программист", "developer", "engineer", "backend", "frontend",
+        "фронтенд", "бэкенд", "devops", "аналитик данных", "data", "sql", "python",
+        "тестиров", "qa", "системн", "админ", "ml", "ai", "нейросет",
+    ),
+    "management": (
+        "руководител", "директор", "head", "chief", "менеджер проект", "project manager",
+        "продаж", "sales", "коммерческ", "бизнес", "управляющ", "проджект", "проект",
+    ),
+    "creative": (
+        "дизайн", "маркет", "smm", "копирайт", "контент", "видео", "монтаж",
+        "фото", "съемк", "съёмк", "анимац", "редактор", "журналист", "креатив",
+        "иллюстратор", "худож",
+    ),
+    "people": (
+        "преподават", "учител", "тренер", "психолог", "врач", "медицин", "hr",
+        "рекрут", "социальн", "наставник", "репетитор", "педагог",
+    ),
+    "office": (
+        "бухгалт", "финанс", "юрист", "логист", "офис-менеджер", "делопроизвод",
+        "документооборот", "аудит", "экономист", "закупк",
+    ),
+    "engineering": (
+        "инженер", "механик", "электрик", "прораб", "технолог", "строител",
+        "производств", "сварщик", "слесарь", "монтажник", "цех",
+    ),
+    "service": (
+        "поддержк", "клиент", "оператор", "администратор", "продавец-консультант",
+        "сервис", "helpdesk", "кассир",
+    ),
+    "transport": (
+        "водител", "курьер", "экспедитор", "логист доставк", "машинист", "перевозк",
+    ),
+}
+
+def _family_signature() -> dict[str, dict[str, float]]:
+    """Family -> the signals its directions ask for.
+
+    Aggregated from :data:`DIRECTIONS`, i.e. from the same vocabulary the
+    scoring :data:`RULES` write into — so :func:`classify` can group the
+    signals of a vacancy by family without a second hand-written table.
+    """
+    agg: dict[str, dict[str, float]] = {}
+    for family, _query, sig in DIRECTIONS:
+        d = agg.setdefault(family, {})
+        for k, w in sig.items():
+            d[k] = max(d.get(k, 0.0), w)
+    return agg
+
+
+_FAMILY_SIGS = _family_signature()
+
+_RE_WORD = re.compile(r"[\w\-]+", re.UNICODE)
+
+
+def _stem(word: str) -> str:
+    """Crude Russian stem: the first five letters cover the case endings
+    ("менеджер" -> "менед", "логист" -> "логис") without inflection tables."""
+    return word if len(word) <= 5 else word[:5]
+
+
+def _kw(prefix: str) -> "re.Pattern[str]":
+    r"""A keyword that only fires at the START of a word.
+
+    Plain substring matching classifies "Руководитель проекта" as a driver:
+    "водител" sits inside "руководител". Anchoring on a word boundary keeps
+    the stems useful for Russian endings ("разработ*" -> "разработчики") while
+    stopping that kind of false positive. ``\w`` under UNICODE covers Cyrillic.
+    """
+    return re.compile(r"(?<!\w)" + re.escape(prefix), re.I)
+
+
+# direction -> compiled title words, prepared once: :func:`classify` runs per
+# vacancy over the whole search result.
+_DIRECTIONS_RE: list[tuple[str, str, list["re.Pattern[str]"]]] = [
+    (family, query, [_kw(_stem(w)) for w in _RE_WORD.findall(query) if len(w) > 2])
+    for family, query, _sig in DIRECTIONS
+]
+
+_FAMILY_KEYWORDS_RE: dict[str, list[tuple[str, "re.Pattern[str]"]]] = {
+    family: [(kw, _kw(kw)) for kw in keywords]
+    for family, keywords in _FAMILY_KEYWORDS.items()
+}
+
+
+def classify(vacancy: dict) -> tuple[str, str]:
+    """Determine ``(family, label_ru)`` of a vacancy from its own text.
+
+    Looks at name + skills + snippet only (not the full description — the
+    family must be readable from what the card shows).
+
+    * Pass 1 matches the text against the job titles in :data:`DIRECTIONS`;
+      the closest direction wins when its word overlap is at least 0.6. A title
+      hit is decisive: "видеограф" is creative whatever the blurb says.
+      Directions are tried in catalog order, so on equal overlap the earlier
+      (more specific) family wins.
+    * Pass 2 sums family keyword hits and, on top of them, the vacancy's
+      :data:`RULES` signals projected onto what each family asks for
+      (:data:`_FAMILY_SIGS`, aggregated from the DIRECTIONS signatures).
+    * Below a confidence of 1.0 — a single faint word or a stray signal —
+      the answer is ``("other", "Другое")``.
+    """
+    name = (vacancy.get("name") or "").lower()
+    skills = " ".join(vacancy.get("skills") or []).lower()
+    snippet = (vacancy.get("snippet") or "").lower()
+    text = f"{name} {skills} {snippet}"
+
+    # --- Pass 1: DIRECTIONS query matching ---
+    best_dir_score = 0.0
+    best_dir_family = "other"
+    for family, _query, pats in _DIRECTIONS_RE:
+        if not pats:
+            continue
+        hits = 0.0
+        for pat in pats:
+            if pat.search(name):
+                hits += 1.0
+            elif pat.search(skills):
+                hits += 0.7
+            elif pat.search(snippet):
+                hits += 0.35
+        dir_score = min(1.0, hits / len(pats))
+        if dir_score > best_dir_score:
+            best_dir_score = dir_score
+            best_dir_family = family
+
+    # Two thirds of the title words: "менеджер" alone must not claim the
+    # "менеджер по продажам" direction and drag every SMM role into management.
+    if best_dir_score >= 0.6:
+        return best_dir_family, FAMILY_LABELS.get(best_dir_family, best_dir_family)
+
+    # --- Pass 2: family keywords, then RULES signals grouped by family ---
+    family_scores: dict[str, float] = {}
+    for family, kws in _FAMILY_KEYWORDS_RE.items():
+        score = 0.0
+        for _prefix, pat in kws:
+            if pat.search(name):
+                score += 1.5
+            elif pat.search(skills):
+                score += 1.0
+            elif pat.search(snippet):
+                score += 0.5
+        if score > 0:
+            family_scores[family] = score
+
+    # The vacancy's own RULES signals, projected onto what each family asks
+    # for. Catches roles whose title carries no family keyword at all.
+    sig = _normalise_signals(_signals(text)[0])
+    if sig:
+        for family, want in _FAMILY_SIGS.items():
+            common = {k: w for k, w in want.items() if k in sig}
+            if not common:
+                continue
+            val = sum(sig[k] * w for k, w in common.items()) / sum(common.values())
+            family_scores[family] = family_scores.get(family, 0.0) + val * 1.5
+
+    if not family_scores:
+        return "other", "Другое"
+
+    best_family = max(family_scores, key=family_scores.get)
+    # Unreachable confidence: one faint snippet word or a stray signal.
+    if family_scores[best_family] < 1.0:
+        return "other", "Другое"
+    return best_family, FAMILY_LABELS.get(best_family, best_family)
+
+
 RIASEC_NAMES = {
     "R": "Реалист", "I": "Исследователь", "A": "Художник",
     "S": "Помощник", "E": "Организатор", "C": "Систематизатор",
@@ -188,12 +386,18 @@ AXIS_TO_RIASEC = {
 }
 
 
-def suggest_queries(profile: dict, limit: int = 3) -> list[str]:
+def suggest_queries(profile: dict, limit: int = 5) -> list[str]:
     """Suggest hh.ru search queries from the person's profile.
 
     Scores every direction in :data:`DIRECTIONS` against the person's
     RIASEC and trait axes, then returns the top *limit* with family
     diversity.
+
+    Diversity contract: at most ONE query per family, so a creative-heavy
+    profile can never turn the whole search into videographers and designers.
+    With the default limit of 5 the result covers 5 different families
+    (never less than 4). ``limit`` stays a positional parameter so existing
+    callers such as ``suggest_queries(prof, 3)`` keep working unchanged.
     """
     axes = _profile_axes(profile)
     riasec = _profile_riasec(profile)
@@ -219,9 +423,22 @@ def suggest_queries(profile: dict, limit: int = 3) -> list[str]:
     out: list[str] = []
     used_families: set[str] = set()
     for _score, family, query in scored:
-        if family not in used_families and len(out) < limit:
+        if len(out) >= limit:
+            break
+        if family not in used_families:
             out.append(query)
             used_families.add(family)
+
+    # There are 8 families in DIRECTIONS, so any limit <= 8 is filled with
+    # distinct families. If the catalog ever shrinks below 4 families, top up
+    # with the best remaining directions so the search is never starved.
+    if len(used_families) < min(4, limit):
+        for _score, family, query in scored:
+            if len(out) >= limit:
+                break
+            if query not in out:
+                out.append(query)
+                used_families.add(family)
 
     return out
 
@@ -314,9 +531,6 @@ def _strength(rank: float) -> float:
     a fit score. 100 stays reachable; asking for weak axes still costs.
     """
     return min(1.0, rank * 1.5)
-
-
-_RE_WORD = re.compile(r"[\w\-]+", re.UNICODE)
 
 
 # -------------------------------------------------------------------- blocks
@@ -520,6 +734,7 @@ def score_vacancy(vacancy: dict, profile: dict, prefs: dict | None = None,
              + WEIGHTS["archetype"] * archetype)
 
     notes = n1 + n2 + n3 + n4
+    family, family_label = classify(vacancy)
     return {
         **vacancy,
         "score": int(round(_clamp(total))),
@@ -532,17 +747,114 @@ def score_vacancy(vacancy: dict, profile: dict, prefs: dict | None = None,
         },
         "notes": notes[:4],
         "signals": sorted(sig, key=sig.get, reverse=True)[:6],
+        "family": family,
+        "family_label": family_label,
     }
+
+
+def _family_quota(counts: dict[str, int], cap_share: float) -> int:
+    """Largest per-family quota whose primary block still obeys *cap_share*.
+
+    With a quota ``c`` the primary block holds ``sum(min(n_f, c))`` items, so
+    the cap holds only while ``c <= cap_share * that``. Scanning downwards from
+    the pool-relative bound returns the biggest block that satisfies it. 0
+    means "the pool cannot be diversified" — fewer families than 1/cap_share,
+    so capping would only hide good matches without adding variety.
+    """
+    if not counts or cap_share <= 0 or cap_share >= 1:
+        return 0
+    pool = sum(counts.values())
+    for c in range(int(math.floor(pool * cap_share)), 0, -1):
+        if c <= cap_share * sum(min(n, c) for n in counts.values()):
+            return c
+    return 0
 
 
 def rank(vacancies: list[dict], profile: dict, prefs: dict | None = None,
          min_score: int = 60, max_score: int = 100,
-         queries: list[str] | None = None) -> list[dict]:
-    """Score every vacancy, keep those in [min_score, max_score], sort desc."""
+         queries: list[str] | None = None,
+         cap_share: float = 0.34) -> list[dict]:
+    """Score every vacancy, keep those in [min_score, max_score], sort desc.
+
+    Every vacancy carries ``family`` / ``family_label`` (see :func:`classify`)
+    and ``demoted``. ``cap_share`` limits how much of the *primary* block one
+    family may occupy — 0.34 by default, i.e. no more than a third, so a
+    creative-heavy profile never sees a wall of videographers. The vacancies
+    that miss the cap are appended at the end with ``"demoted": True``; the UI
+    shows them collapsed as "ещё N из тех же направлений".
+
+    The primary block stays sorted by score desc, the demoted tail likewise.
+    When the pool simply has too few different families to fill a third each,
+    nothing is demoted — the cap would hide matches without buying variety.
+    Pass ``cap_share=0`` to switch the limit off entirely.
+    """
     scored = [score_vacancy(v, profile, prefs, queries) for v in vacancies]
     kept = [v for v in scored if min_score <= v["score"] <= max_score]
     kept.sort(key=lambda v: (-v["score"], v.get("salary_to") or v.get("salary_from") or 0))
-    return kept
+
+    counts: dict[str, int] = {}
+    for v in kept:
+        counts[v["family"]] = counts.get(v["family"], 0) + 1
+
+    quota = _family_quota(counts, cap_share) if kept else 0
+    if not quota:
+        for v in kept:
+            v["demoted"] = False
+        return kept
+
+    primary: list[dict] = []
+    demoted: list[dict] = []
+    taken: dict[str, int] = {}
+    for v in kept:
+        fam = v["family"]
+        if taken.get(fam, 0) < quota:
+            taken[fam] = taken.get(fam, 0) + 1
+            v["demoted"] = False
+            primary.append(v)
+        else:
+            v["demoted"] = True
+            demoted.append(v)
+    return primary + demoted
+
+
+def family_summary(ranked: list[dict]) -> list[dict]:
+    """Aggregate a ranked list by family — data source for the UI chips.
+
+    ``[{"family": "creative", "label": "Творчество и медиа",
+       "count": 12, "in_view": 8, "demoted": 4, "best_score": 87}, ...]``
+    sorted by ``count`` desc, then ``best_score`` desc. ``count`` covers both
+    blocks; ``in_view`` counts only the vacancies that passed the cap, so a
+    chip can render "8 + 4 скрытых".
+    """
+    summary: dict[str, dict] = {}
+    for v in ranked:
+        fam = v.get("family") or "other"
+        entry = summary.setdefault(fam, {
+            "family": fam,
+            "label": v.get("family_label") or FAMILY_LABELS.get(fam, fam),
+            "count": 0, "in_view": 0, "demoted": 0, "best_score": 0,
+        })
+        entry["count"] += 1
+        if v.get("demoted"):
+            entry["demoted"] += 1
+        else:
+            entry["in_view"] += 1
+        score = int(v.get("score") or 0)
+        if score > entry["best_score"]:
+            entry["best_score"] = score
+    return sorted(summary.values(),
+                  key=lambda e: (-e["count"], -e["best_score"], e["label"]))
+
+
+def explain_families() -> dict:
+    """What each direction family is — for the UI legend and tooltips.
+
+    ``{"creative": {"label": "Творчество и медиа",
+                    "description": "Дизайн, контент, ..."}, ...}`` for the
+    eight families plus ``"other"``.
+    """
+    return {fam: {"label": FAMILY_LABELS[fam], "description": desc}
+            for fam, desc in FAMILY_DESCRIPTIONS.items()}
 
 
 def distribution(vacancies: list[dict]) -> dict:

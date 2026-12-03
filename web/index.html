@@ -25,6 +25,7 @@
   <div class="who">
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
+    <button id="masterToggle" class="ghost" title="Режим хозяина: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
   </div>
 </header>
 
@@ -94,10 +95,13 @@
       <div class="card">
         <h3>Тесты <span class="tag" id="testsStatus"></span></h3>
         <p class="note" style="margin:0 0 14px">
-          Три инструмента: <b>Big Five</b> — 50 утверждений о характере,
-          <b>RIASEC</b> — 60 занятий, <b>обучаемость</b> — 12 задач на время.
-          Всего около 20 минут. Можно проходить по одному и возвращаться:
-          ответы сохраняются в профиль после каждого теста.
+          Набор подбирается по году рождения профиля.
+          <b>Взрослым</b> — Big Five (50 утверждений), RIASEC (60 занятий),
+          карьерные якоря Шейна (24) и обучаемость (12 задач на время).
+          <b>Школьникам 5–11 класса</b> — две отдельные профориентации:
+          «Хочу пробовать» (5–8 класс) и «Кем быть» (9–11 класс).
+          После сохранения показывается цветная расшифровка: вердикт,
+          шкалы, рекомендации и подходящие направления.
         </p>
         <div class="testCards" id="testCards"></div>
       </div>
@@ -147,6 +151,7 @@
         </div>
 
         <div id="jobsChips" class="jobsChips"></div>
+        <div id="jobsFamilies" class="jobsChips famRow"></div>
         <span id="jobsQueriesUsed" class="note"></span>
 
         <div class="jobsRange">
@@ -159,6 +164,12 @@
         <p class="note" style="margin:10px 0 0">
           Пустое поле запроса — поиск по направлениям из профиля (интересы и черты),
           это не только IT: в подборку попадают управление, люди, офис, производство.
+          <br>
+          Каждая вакансия получает <b>направление</b> (техника, люди, управление,
+          офис, творчество, транспорт, наука, производство). Один профиль rarely
+          означает одну сферу, поэтому верхний блок ограничен: <b>не больше трети
+          мест на одно направление</b>. Остальное не теряется — оно лежит под
+          спойлером «ещё N из тех же направлений», а чипы сверху фильтруют список.
           <br>
           Адрес и координаты берутся со страницы вакансии: улица, дом и метка на карте.
           Если работодатель скрыл адрес, остаётся город — такие точки раскладываются
@@ -265,6 +276,25 @@
   <div class="modalCard">
     <button type="button" class="modalClose" id="spaceHelpClose" aria-label="Закрыть">×</button>
     <div id="spaceHelpBody"></div>
+  </div>
+</div>
+
+<div id="coverModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modalCard coverModalCard">
+    <button type="button" class="modalClose" id="coverModalClose" aria-label="Закрыть">×</button>
+    <h3 class="coverTitle">Сопроводительное письмо</h3>
+    <p class="note" id="coverFor"></p>
+    <label class="coverLbl" for="coverAch">Усилить цифрами (по одному достижению в строке, можно пустым)</label>
+    <textarea id="coverAch" class="coverAch" rows="3"
+      placeholder="Оптимизировал маршрутизацию парка из 134 единиц техники — экономия ГСМ ~10%"></textarea>
+    <div class="coverActions">
+      <button type="button" class="primary" id="coverGen">Сгенерировать</button>
+      <button type="button" class="ghost" id="coverCopy" disabled>Скопировать</button>
+      <button type="button" class="ghost" id="coverVariant" disabled>Другая формулировка</button>
+      <span class="note" id="coverStatus"></span>
+    </div>
+    <pre id="coverText" class="coverText" hidden></pre>
+    <p class="note coverBasis" id="coverBasis"></p>
   </div>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

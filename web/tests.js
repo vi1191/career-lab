@@ -1,20 +1,51 @@
 // Career Lab — test runner. Depends on helpers from app.js.
+// Взрослые: bigfive, riasec, anchors, learning. Школьники: riasec_k1, riasec_k2.
+// Набор показывается по возрасту профиля; после сдачи выводится цветная расшифровка.
 
 (function () {
   const T = {
     bank: null,
     running: null,   // { key, answers, page, startedAt, timer }
+    lastDecode: null, // { key, decode } — показывать после коммита
   };
 
   const PAGE = 10;   // questions per screen for the long inventories
 
-  const TESTS = [
+  const ADULT = [
     { key: "bigfive", title: "Big Five (IPIP-50)", desc: "50 утверждений о характере. Пять факторов: экстраверсия, доброжелательность, добросовестность, нейротизм, открытость." },
     { key: "riasec", title: "Интересы (RIASEC)", desc: "60 занятий. Шесть типов профессиональных интересов: реалист, исследователь, художник, помощник, организатор, систематизатор." },
+    { key: "anchors", title: "Карьерные якоря", desc: "24 утверждения. Восемь якорей Шейна: что вас удержит в работе, а что через год заставит уволиться — компетентность, менеджмент, вызов, автономия, предпринимательство, служение, образ жизни, безопасность." },
     { key: "learning", title: "Обучаемость", desc: "12 задач на последовательности с замером времени. Это не самооценка, а измерение: считается точность и скорость." },
+    { key: "temperament", title: "Психотип · нервная система", desc: "24 вопроса про поведение в обычной жизни, а не про настроение. Четыре шкалы: сила, уравновешенность, подвижность, пластичность. Даёт психотип и к какой работе он располагает." },
+  ];
+
+  const KID = [
+    { key: "riasec_k1", title: "Хочу пробовать · 5–8 класс", desc: "30 коротких заданий «нравится / не нравится» про дела и занятия. Показывает, к какому типу работы лежит душа: техника, люди, идеи, творчество, порядок, лидерство." },
+    { key: "riasec_k2", title: "Кем быть · 9–11 класс", desc: "36 заданий про настоящие профессии и форматы работы. Помогает выбрать профиль в старшей школе и направления ЕГЭ без «просто попробуй программиста»." },
   ];
 
   // ------------------------------------------------------------ helpers
+
+  function profileAge() {
+    const b = (state.profile && state.profile.birth) || {};
+    const y = +b.year || 0;
+    if (!y) return null;
+    return new Date().getFullYear() - y;
+  }
+
+  // Разделение по году рождения: школьник — примерно 10–18 лет (5–11 класс).
+  function isKid() {
+    const age = profileAge();
+    return age !== null && age >= 10 && age <= 18;
+  }
+
+  // «Режим хозяина»: снимает возрастное разделение, доступны оба набора.
+  function masterMode() {
+    try { return localStorage.getItem("kl-master") === "1"; } catch (e) { return false; }
+  }
+
+  function activeSet() { return masterMode() ? ADULT.concat(KID) : (isKid() ? KID : ADULT); }
+  function otherSet() { return masterMode() ? [] : (isKid() ? ADULT : KID); }
 
   function progressOf(key) {
     const t = (state.profile && state.profile.tests) || {};
@@ -33,13 +64,27 @@
     if (!box) return;
     box.innerHTML = "";
 
-    for (const def of TESTS) {
+    const set = activeSet();
+    const kid = isKid();
+    const master = masterMode();
+
+    // Active group header
+    const hdr = document.createElement("h4");
+    hdr.className = "testGroupHdr";
+    hdr.textContent = master ? "Все тесты · режим хозяина"
+      : (kid ? "Школьник (10–18 лет)" : "Взрослый (18+ лет)");
+    box.appendChild(hdr);
+
+    for (const def of set) {
       const done = progressOf(def.key) === 100;
       const el = document.createElement("div");
       el.className = "testCard" + (done ? " done" : "");
+      const spec = T.bank ? T.bank[def.key] : null;
+      const mins = spec ? (spec.est_minutes || "?") : "?";
       el.innerHTML =
         `<div class="t">${esc(def.title)}</div>
          <div class="d">${esc(def.desc)}</div>
+         <div class="tMeta">${spec ? spec.items.length + " вопросов · ~" + mins + " мин" : ""}</div>
          <div class="progress"><i style="width:${done ? 100 : 0}%"></i></div>
          <button class="${done ? "ghost" : "primary"}" data-k="${def.key}">
            ${done ? "Пройти заново" : "Начать"}
@@ -48,11 +93,27 @@
       box.appendChild(el);
     }
 
+    // Other group (disabled)
+    const other = kid ? ADULT : KID;
+    const othr = document.createElement("h4");
+    othr.className = "testGroupHdr muted";
+    othr.textContent = kid ? "Взрослые тесты" : "Школьные тесты";
+    box.appendChild(othr);
+    for (const def of other) {
+      const el = document.createElement("div");
+      el.className = "testCard disabled";
+      el.innerHTML =
+        `<div class="t">${esc(def.title)}</div>
+         <div class="d">${esc(def.desc)}</div>
+         <button class="ghost" disabled>Недоступен</button>`;
+      box.appendChild(el);
+    }
+
     const st = $("#testsStatus");
     if (st) {
-      const n = TESTS.filter((t) => progressOf(t.key) === 100).length;
-      st.textContent = `${n} из ${TESTS.length} пройдено`;
-      st.className = "tag " + (n === TESTS.length ? "ok" : n ? "warn" : "");
+      const n = set.filter((t) => progressOf(t.key) === 100).length;
+      st.textContent = `${n} из ${set.length} пройдено`;
+      st.className = "tag " + (n === set.length ? "ok" : n ? "warn" : "");
     }
   }
 
@@ -66,6 +127,10 @@
     if (!T.bank) T.bank = await api.get("/api/tests");
 
     const spec = T.bank[key];
+    if (!spec) {
+      alert("Тест ещё не загружен, попробуйте ещё раз.");
+      return;
+    }
     const total = spec.items.length;
     T.running = {
       key,
@@ -73,7 +138,9 @@
       page: 0,
       startedAt: key === "learning" ? Date.now() : 0,
     };
+    T.lastDecode = null;
     renderRunner();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   // ------------------------------------------------------------ runner
@@ -81,7 +148,11 @@
   function renderRunner() {
     const box = $("#testRunner");
     const r = T.running;
-    if (!r) { box.innerHTML = ""; return; }
+    if (!r) {
+      box.innerHTML = "";
+      if (T.lastDecode) renderDecode(box, T.lastDecode);
+      return;
+    }
 
     const spec = T.bank[r.key];
     const total = spec.items.length;
@@ -156,6 +227,96 @@
     if (save) save.onclick = () => commit();
   }
 
+  // ------------------------------------------------------- decode render
+  //
+  // decode comes from the server: {title, verdict:{text,tone},
+  // rows:[{name,score,band,text}], recs:[{text,tone}], fields:[str]}.
+  // tone/band drive the colors: good=green, warn=amber, info=violet.
+
+  function toneCls(tone) {
+    return tone === "good" ? "g" : tone === "warn" ? "w" : "i";
+  }
+
+  function renderDecode(box, dc) {
+    const d = dc.decode;
+    if (!d) return;
+    const spec = T.bank && T.bank[dc.key];
+    const title = (spec && spec.title) || d.title || dc.key;
+
+    const card = document.createElement("div");
+    card.className = "card decCard";
+
+    const h = document.createElement("h3");
+    h.innerHTML = `Результат · ${esc(title)} <span class="tag ok">пройдено</span>`;
+    card.appendChild(h);
+
+    // Verdict — the one-sentence headline of the test.
+    if (d.verdict) {
+      const v = document.createElement("div");
+      v.className = "decVerdict " + toneCls(d.verdict.tone);
+      v.textContent = d.verdict.text;
+      card.appendChild(v);
+    }
+
+    // Scale rows with colored bars.
+    if (d.rows && d.rows.length) {
+      const wrap = document.createElement("div");
+      wrap.className = "decRows";
+      for (const row of d.rows) {
+        const cls = row.band === "high" ? "hi" : row.band === "low" ? "lo" : "md";
+        const el = document.createElement("div");
+        el.className = "decRow " + cls;
+        el.innerHTML =
+          `<div class="decHead"><span class="decName">${esc(row.name)}</span>` +
+          `<span class="decScore">${row.score}%</span></div>` +
+          `<div class="decBar"><i style="width:${row.score}%"></i></div>` +
+          (row.text ? `<div class="decText">${esc(row.text)}</div>` : "");
+        wrap.appendChild(el);
+      }
+      card.appendChild(wrap);
+    }
+
+    // Recommendations — colored, same tones as the forecast.
+    if (d.recs && d.recs.length) {
+      const cap = document.createElement("div");
+      cap.className = "fcCap";
+      cap.textContent = "Что с этим делать";
+      card.appendChild(cap);
+      const list = document.createElement("div");
+      list.className = "fcAdvice";
+      for (const rec of d.recs) {
+        const line = document.createElement("div");
+        line.className = "fcAdv " + toneCls(rec.tone);
+        line.textContent = rec.text;
+        list.appendChild(line);
+      }
+      card.appendChild(list);
+    }
+
+    // Directions.
+    if (d.fields && d.fields.length) {
+      const cap = document.createElement("div");
+      cap.className = "fcCap";
+      cap.textContent = "Подходящие направления";
+      card.appendChild(cap);
+      const chips = document.createElement("div");
+      chips.className = "chips";
+      chips.innerHTML = d.fields.map((f) => `<span class="chip">${esc(f)}</span>`).join("");
+      card.appendChild(chips);
+    }
+
+    const nav = document.createElement("div");
+    nav.className = "testNav";
+    const close = document.createElement("button");
+    close.className = "ghost";
+    close.textContent = "Закрыть";
+    close.onclick = () => { T.lastDecode = null; box.innerHTML = ""; };
+    nav.appendChild(close);
+    card.appendChild(nav);
+
+    box.appendChild(card);
+  }
+
   // ------------------------------------------------------------ commit
 
   async function commit() {
@@ -191,11 +352,16 @@
       const prof = await api.post(`/api/profiles/${state.profileId}/tests`, body);
       state.profile = prof;
       T.running = null;
+
+      // Server attached the interpretation to the stored result.
+      const saved = (prof.tests || {})[r.key];
+      if (saved && saved.decode) T.lastDecode = { key: r.key, decode: saved.decode };
+
       renderRunner();
       renderCards();
       renderProfile(prof);
       $("#saved").textContent = "сохранено " + (prof.saved_at || "").replace("T", " ");
-      alert("Результаты сохранены. Откройте «Портрет» и переключите на «С тестами».");
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       alert("Не сохранилось: " + e.message);
       if (btn) { btn.disabled = false; btn.textContent = "Сохранить результаты"; }
@@ -207,7 +373,11 @@
   window.Tests = {
     render() {
       renderCards();
-      if (!T.running) $("#testRunner").innerHTML = "";
+      const box = $("#testRunner");
+      if (!T.running) {
+        box.innerHTML = "";
+        if (T.lastDecode) renderDecode(box, T.lastDecode);
+      }
     },
   };
 

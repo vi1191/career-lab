@@ -253,6 +253,7 @@ def _apply_gender(portrait: dict, gender: str) -> dict:
 
     portrait["headline"] = _to_female(portrait["headline"])
     portrait["summary"] = [_to_female(x) for x in portrait["summary"]]
+    portrait["details"] = [_to_female(x) for x in portrait.get("details") or []]
     for s in portrait["sections"]:
         s["title"] = _to_female(s["title"])
         if s.get("paragraphs"):
@@ -978,31 +979,52 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     top3 = sorted(axes.values(), key=lambda a: a["mean"] - base_mean,
                   reverse=True)[:3]
     top_words = ", ".join(a["label"].lower() for a in top3)
+    # Число согласованности в заголовке только путает: человек видит «62 из 100»
+    # и не понимает, хорошо это или плохо. Слово вместо цифры, цифра — в
+    # подробности под стрелку.
+    conf_word = ("почти не спорят" if conf >= 70 else
+                 "в основном согласны" if conf >= 50 else
+                 "заметно расходятся")
     headline = (f"{birth['name']}: главное в профиле — {top_words}. "
-                f"Насколько разные источники согласны между собой: {conf} из 100.")
+                f"Разные источники о тебе {conf_word}.")
 
-    # ---- summary: plain language, no jargon without explanation
+    # ---- summary: коротко о себе (первым делом)
+    # Здесь только то, что про самого человека. Числа матрицы, знак зодиака,
+    # китайский календарь и имя уехали в details — их читают по желанию.
     summary = []
 
     summary.append(
-        f"<b>Ты родился {birth['date']} в {birth['time']} в городе "
-        f"{birth['place']}.</b> По системе «матрица судьбы» (это метод, "
-        f"где числа считаются по дате рождения) твоё центральное число — "
-        f"<b>{mat.get('center', '—')}</b>, "
-        f"«{labels.get('center', {}).get('name', '')}». "
-        f"Оно описывает главный способ действовать: "
-        f"{labels.get('center', {}).get('meaning', '')}."
+        f"<b>Твои сильные стороны</b> — {top_words}. "
+        f"Это не приговор и не ярлык: это описание того, в каких условиях "
+        f"тебе легче быть собой и делать хорошо. Ниже — подробно по каждой части."
     )
 
     summary.append(
+        f"<b>Если совсем коротко:</b> {birth['name']}, {birth['date']} года "
+        f"рождения, {birth['place']}. Профиль собран из нескольких независимых "
+        f"слоёв — дата рождения, имя и результаты тестов сравниваются между "
+        f"собой, и в текст попадает то, где они не спорят. "
+        f"Откуда взялась каждая цифра — в конце, под стрелкой."
+    )
+
+    # ---- details: «почему так считает приложение» (под стрелкой)
+    details = []
+
+    details.append(
+        f"<b>Откуда числа.</b> Ты родился {birth['date']} в {birth['time']} "
+        f"в городе {birth['place']}. По системе «матрица судьбы» (метод, где "
+        f"числа считаются по дате рождения) твоё центральное число — "
+        f"<b>{mat.get('center', '—')}</b>, "
+        f"«{labels.get('center', {}).get('name', '')}». Оно описывает главный "
+        f"способ действовать: {labels.get('center', {}).get('meaning', '')}. "
         f"Второе ключевое число — карма, <b>{mat.get('karma', '—')}</b> "
         f"«{labels.get('karma', {}).get('name', '')}». В этой системе карма "
-        f"не про наказание: это задача, которую человек решает по жизни, "
-        f"то, чему он учится. У тебя она звучит так: "
-        f"{labels.get('karma', {}).get('meaning', '')}."
+        f"не про наказание: это задача, которую человек решает по жизни. "
+        f"У тебя она звучит так: {labels.get('karma', {}).get('meaning', '')}. "
+        f"Общая согласованность всех слоёв — <b>{conf}</b> из 100."
     )
 
-    summary.append(
+    details.append(
         f"<b>Солнце в знаке {sun_sign}.</b> Солнце в астрологии отвечает "
         f"за основное «я» — характер и то, к чему тебя тянет. "
         f"{ZODIAC_LEAD.get(sun_sign, '')} "
@@ -1011,7 +1033,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         f"{ZODIAC_LEAD.get(moon_sign, '')}"
     )
 
-    summary.append(
+    details.append(
         f"<b>Асцендент — {asc.get('degree', '')}° {asc.get('sign', '—')}.</b> "
         f"Асцендент — знак, который восходил на горизонте в момент рождения. "
         f"Он отвечает за первое впечатление: что о тебе думают, "
@@ -1020,7 +1042,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     )
 
     if ch:
-        summary.append(
+        details.append(
             f"<b>По китайскому календарю</b> ты родился в год "
             f"{ch.get('animal', '—')}, стихия {ch.get('element', '—')}, "
             f"{ch.get('yin_yang', '')}-полярность. Это дополнительный "
@@ -1030,7 +1052,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
 
     nm = name.get("stats", {})
     if nm:
-        summary.append(
+        details.append(
             f"<b>Имя «{name.get('name', '')}»</b> означает "
             f"«{name.get('etymology', {}).get('meaning', '')}» "
             f"({name.get('etymology', {}).get('origin', '')}). "
@@ -1041,15 +1063,14 @@ def build(prof: dict, with_tests: bool = False) -> dict:
             f"чувствуешь про себя, личность — как тебя видят другие."
         )
 
-    summary.append(
-        f"<b>Что из этого следует.</b> Твои сильные стороны — "
-        f"{', '.join(a['label'].lower() for a in top3)}. "
-        f"Это не приговор и не ярлык: это описание того, "
-        f"в каких условиях тебе легче быть собой и делать хорошо. "
-        f"Ниже — подробно по каждой части."
-    )
-
     # ---- sections
+    # Каждому разделу задаётся служебный ключ group: фронтенд группирует
+    # разделы по нему, а не по названию. Названия меняются («сильён»/«сильна»,
+    # разные наборы для ребёнка и взрослого), ключ — всегда стабилен.
+    #   self   — кто ты и как устроен
+    #   energy — ресурс: что заряжает, что выматывает, какие люди рядом
+    #   career — практика: тесты, профессии, направления, чего избегать
+    #   method — откуда данные и где источники расходятся
     sections = []
 
     # 1. strengths
@@ -1057,6 +1078,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     if strengths:
         sections.append({
             "title": "В чём ты силён",
+            "group": "self",
             "paragraphs": [
                 f"<b>{s['label']} — {s['value']} из 100.</b> {s['text'][0].upper()}{s['text'][1:]}."
                 for s in strengths
@@ -1085,17 +1107,20 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         if len(work_lines) >= 6:
             break
     if work_lines:
-        sections.append({"title": "Как ты работаешь", "paragraphs": work_lines})
+        sections.append({"title": "Как ты работаешь", "group": "self",
+                         "paragraphs": work_lines})
 
     # 3. how you decide
     dec = _how_decides(axes)
     if dec:
-        sections.append({"title": "Как ты принимаешь решения", "paragraphs": dec})
+        sections.append({"title": "Как ты принимаешь решения", "group": "self",
+                         "paragraphs": dec})
 
     # 4. how you learn
     learn = _how_learns(axes, tests if has_tests else {})
     if learn:
-        sections.append({"title": "Как ты учишься", "paragraphs": learn})
+        sections.append({"title": "Как ты учишься", "group": "self",
+                         "paragraphs": learn})
 
     # 5. what charges and drains
     risks = _risks(axes)
@@ -1104,6 +1129,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     if en["charges"]:
         sections.append({
             "title": "Что даёт тебе энергию",
+            "group": "energy",
             "paragraphs": [
                 f"<b>{c['label']}.</b> {c['text'][0].upper()}{c['text'][1:]}."
                 for c in en["charges"]
@@ -1114,6 +1140,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     if risks:
         sections.append({
             "title": "Что тебя выматывает",
+            "group": "energy",
             "paragraphs": [
                 f"<b>{r['label']} — {r['value']}.</b> {r['text'][0].upper()}{r['text'][1:]}."
                 for r in risks
@@ -1123,7 +1150,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     # 7. with whom
     ww = _with_whom(axes)
     if ww:
-        sections.append({"title": "С кем тебе легче работать", "paragraphs": ww})
+        sections.append({"title": "С кем тебе легче работать", "group": "energy",
+                         "paragraphs": ww})
 
     # 8. what the tests added
     if has_tests:
@@ -1151,7 +1179,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
                 ", ".join(f"{x['name']} ({x['value']})" for x in rs["low"]) +
                 " — эти задачи лучше не делать основой работы.")
         if extra:
-            sections.append({"title": "Что показали тесты", "paragraphs": extra})
+            sections.append({"title": "Что показали тесты", "group": "career",
+                             "paragraphs": extra})
 
     # 9. fit
     fits = _fits(axes)
@@ -1161,13 +1190,15 @@ def build(prof: dict, with_tests: bool = False) -> dict:
             fit_lines.append(
                 f"<b>{', '.join(f['roles'])}</b> — совпадение {f['score']} "
                 f"(основание: {f['why']}). {f['what']}")
-        sections.append({"title": "Какие профессии тебе подходят", "paragraphs": fit_lines})
+        sections.append({"title": "Какие профессии тебе подходят",
+                         "group": "career", "paragraphs": fit_lines})
 
     # 10. avoid
     av = _avoid(axes)
     if av:
         sections.append({
             "title": "Чего лучше избегать",
+            "group": "career",
             "bullets": [f"{a['text']}. {a['explain']}" for a in av],
         })
 
@@ -1181,7 +1212,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
                 f"{t['desc'][0].upper()}{t['desc'][1:]}. "
                 f"Сферы, где это ценится: {', '.join(t['fields'])}.")
         sections.append({"title": "Направления, куда смотреть",
-                         "paragraphs": fields})
+                         "group": "career", "paragraphs": fields})
 
     # 12. conflicts — plain language
     conflicts = _conflicts(traits)
@@ -1199,10 +1230,12 @@ def build(prof: dict, with_tests: bool = False) -> dict:
                 f"{c['high']['value']}. Разброс {c['spread']} пунктов. "
                 f"Возможно, в тебе действительно есть обе стороны, "
                 f"и они включаются в разных ситуациях.")
-        sections.append({"title": "Где данные расходятся", "paragraphs": conf_lines})
+        sections.append({"title": "Где данные расходятся", "group": "method",
+                         "paragraphs": conf_lines})
     else:
         sections.append({
             "title": "Где данные расходятся",
+            "group": "method",
             "paragraphs": [
                 "Все источники дают близкие значения — расхождений "
                 "выше порога не найдено. Это повышает доверие к выводу: "
@@ -1215,6 +1248,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     layers_text = ", ".join(layers_used) if layers_used else "дата рождения и имя"
     sections.append({
         "title": "Как это посчитано",
+        "group": "method",
         "paragraphs": [
             "Портрет собирается из нескольких независимых источников: "
             f"{layers_text}. Каждый источник даёт оценки по одним и тем же "
@@ -1258,6 +1292,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         "mode": "full" if has_tests else "baseline",
         "headline": headline,
         "summary": summary,
+        "details": details,
         "sections": sections,
         "strengths": _strengths(axes),
         "risks": _risks(axes),

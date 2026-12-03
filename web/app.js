@@ -192,49 +192,153 @@ function renderHero(p) {
     const chips = document.createElement("div");
     chips.className = "chips";
     chips.style.flexBasis = "100%";
-    chips.innerHTML = p.top_axes
-      .map((a) => `<span class="chip">${esc(a.label)} <b>${a.value}</b></span>`).join("");
+    // top_axes — это и есть самые сильные черты человека, поэтому здесь без
+    // цифр: три слова с пояснением во всплывающем окне по наведению.
+    const all = (p.traits && p.traits.axes) || (p.traits_base && p.traits_base.axes) || [];
+    const base = Math.round(axesBase(all));
+    chips.innerHTML = p.top_axes.slice(0, 3)
+      .map((a) => `<span class="chip has-tip"${
+        tip(`${a.label} — сильно`,
+            `${plainOf(a, 2)} Это ${a.value} из 100 у тебя, при среднем ${base}.`)}>${
+          esc(a.label)} — сильно</span>`).join("");
     el.appendChild(chips);
   }
   return el;
 }
 
+// Простые слова вместо цифр. Для каждой оси три уровня: слабее / умеренно / сильно.
+// Человек должен прочитать фразу и понять про себя, а не разбирать шкалу.
+const AXIS_PLAIN = {
+  structure: ["рамки душат, работаю по-своему", "план нужен, но не клетка",
+              "порядок и понятные правила очень помогают"],
+  analysis: ["хватает общего вида", "копаю, когда интересно",
+             "не успокоюсь, пока не пойму устройство"],
+  creativity: ["готовое решение лучше нового", "и своё придумаю, и чужое возьму",
+               "живу образами и обходными путями"],
+  communication: ["общение расходует, нужна тишина", "люди нормальны, но не заряд",
+                  "разговор заряжает"],
+  leadership: ["мне комфортнее, когда не ядро", "веду, когда надо",
+               "беру ответственность на себя"],
+  empathy: ["свои чувства ближе чужих", "замечаю настроение, если заняюсь",
+            "читаю людей на ходу"],
+  risk: ["сначала разберусь, потом пойду", "решаюсь, когда взвешу",
+         "решаюсь быстро, неопределённость не пугает"],
+  detail: ["суть важнее мелочей", "ошибки ловлю, если проверю",
+           "вижу нестыковки раньше других"],
+  autonomy: ["легче в связке с другими", "сам, но с опорой",
+             "микроменеджмент убивает"],
+  learning: ["нужно время и повторение", "осваиваюсь в своём ритме",
+             "схватываю на лету"],
+  stability: ["работаю волнами", "ровность зависит от дня",
+              "стабильно каждый день"],
+  physical: ["голова важнее рук", "иногда нужен осязаемый результат",
+             "нужно движение и вещественный итог"],
+};
+
+// Уровень черты — ранговый, а не абсолютный: у человека без тестов все оси
+// лежат в узком диапазоне (68–76), и абсолютный порог дал бы «в меру» на
+// каждой черте — такая шкала ничего не объясняет. Поэтому «сильно»/«слабее»
+// означают место черты среди черт этого же человека.
+const LEVEL_WORDS = ["слабее", "в меру", "сильно"];
+const levelWord = (lvl) => LEVEL_WORDS[lvl];
+
+function axesBase(axes) {
+  if (!axes || !axes.length) return 50;
+  return axes.reduce((s, a) => s + a.mean, 0) / axes.length;
+}
+
+function plainOf(a, lvl) {
+  const list = AXIS_PLAIN[a.axis];
+  return list ? list[lvl] : "";
+}
+
+// Строка одной черты: имя — слово — фраза. Цифры и слои только под стрелкой.
+function traitRow(a, lvl, base) {
+  const row = document.createElement("div");
+  row.className = "trait";
+  const head = document.createElement("div");
+  head.className = "traitHead";
+  head.innerHTML =
+    `<b>${esc(a.label)}</b> <span class="traitWord">${levelWord(lvl)}</span>` +
+    `<span class="traitPlain">${esc(plainOf(a, lvl))}</span>`;
+  row.appendChild(head);
+
+  const bar = document.createElement("div");
+  bar.className = "bar" + (lvl === 0 ? " low" : "");
+  bar.innerHTML = `<i style="width:${a.mean}%"></i>`;
+  row.appendChild(bar);
+
+  const det = document.createElement("details");
+  det.className = "traitWhy";
+  det.innerHTML =
+    `<summary>откуда это</summary>` +
+    `<div class="traitNum">${esc(a.label)} — <b>${a.mean}</b> из 100. Среднее по твоим чертам ${Math.round(base)}, ` +
+    `то есть это ${lvl === 2 ? "выше" : lvl === 0 ? "ниже" : "на уровне"} твоей обычной меры. ` +
+    `Слои данных согласуются на ${a.agreement}%. Число показывает, насколько качество выражено: ` +
+    `чем выше, тем чаще оно работает.</div>` +
+    `<div class="chips">${a.sources.map((s) => {
+      const grp = LAYER_GROUP[s.layer] || s.layer;
+      const off = Math.abs(s.value - a.mean) > 22;
+      return `<span class="chip${off ? " dis" : ""}">${esc(grp)} <b>${s.value}</b></span>`;
+    }).join("")}</div>` +
+    `<div class="muted">${esc(g("axes", a.axis) || "")}</div>`;
+  row.appendChild(det);
+  return row;
+}
+
+function traitLine(a, lvl, base) {
+  const line = document.createElement("div");
+  line.className = "traitHead";
+  line.style.padding = "5px 0";
+  line.innerHTML = `<b>${esc(a.label)}</b> <span class="traitWord">${levelWord(lvl)}</span>` +
+    `<span class="traitPlain">${esc(plainOf(a, lvl))} (${a.mean} из 100)</span>`;
+  return line;
+}
+
 function renderTraits(axes, title) {
-  const el = card(title, axes.length + " осей");
-  for (const a of axes) {
-    const row = document.createElement("div");
-    row.className = "axis";
+  const el = card(title, null);
+  if (!axes.length) {
+    el.innerHTML += '<div class="empty">Черты ещё не посчитаны.</div>';
+    return el;
+  }
+  const base = axesBase(axes);
+  const sorted = [...axes].sort((a, b) => b.mean - a.mean);
+  const n = sorted.length;
+  const strong = sorted.slice(0, Math.min(3, Math.ceil(n / 2)));
+  const weak = n > 6 ? sorted.slice(-3).reverse() : [];
+  const middle = sorted.slice(strong.length, n - weak.length);
 
-    const desc = g("axes", a.axis);
-    const name = document.createElement("div");
-    name.className = "axis-name";
-    name.innerHTML =
-      `<span class="has-tip"${tip(a.label, desc)}>${esc(a.label)}</span>` +
-      `<small>${a.sources.length} слоёв · разброс ${a.spread}</small>`;
+  const lead = document.createElement("div");
+  lead.className = "note";
+  lead.style.margin = "0 0 10px";
+  lead.textContent = "Сравнивается не с чужой нормой, а с тобой самим: "
+    + "что у тебя выражено сильнее обычного, что слабее. Цифры — под стрелкой.";
+  el.appendChild(lead);
 
-    const bar = document.createElement("div");
-    bar.className = "bar" + (a.mean < 45 ? " low" : "");
-    bar.innerHTML = `<i style="width:${a.mean}%"></i>`;
+  if (strong.length) {
+    const cap1 = document.createElement("h4");
+    cap1.className = "traitCap";
+    cap1.textContent = "Что у тебя сильнее всего";
+    el.appendChild(cap1);
+    for (const a of strong) el.appendChild(traitRow(a, 2, base));
+  }
 
-    const chips = document.createElement("div");
-    chips.className = "chips";
-    chips.innerHTML = a.sources
-      .map((s) => {
-        const g = LAYER_GROUP[s.layer] || s.layer;
-        const off = Math.abs(s.value - a.mean) > 22;
-        return `<span class="chip${off ? " dis" : ""}">${esc(g)} <b>${s.value}</b></span>`;
-      })
-      .join("") + `<span class="chip${a.agreement < 60 ? " dis" : ""}">согласие <b>${a.agreement}</b></span>`;
+  if (weak.length) {
+    const cap2 = document.createElement("h4");
+    cap2.className = "traitCap";
+    cap2.textContent = "Что выражено слабее";
+    el.appendChild(cap2);
+    for (const a of weak) el.appendChild(traitRow(a, 0, base));
+  }
 
-    const wrap = document.createElement("div");
-    wrap.append(bar, chips);
-
-    const val = document.createElement("div");
-    val.className = "axis-val";
-    val.textContent = a.mean;
-
-    row.append(name, wrap, val);
-    el.appendChild(row);
+  if (middle.length) {
+    const det = document.createElement("details");
+    det.className = "traitWhy";
+    const s = document.createElement("summary");
+    s.textContent = `Ещё ${middle.length} черт в обычной для тебя мере`;
+    det.appendChild(s);
+    for (const a of middle) det.appendChild(traitLine(a, 1, base));
+    el.appendChild(det);
   }
   return el;
 }
@@ -327,12 +431,44 @@ function renderChinese(c) {
      <div class="chinese-info">
        <div class="big"><span class="has-tip"${tip(c.pillar_ru, g("misc", "stem"))}>${esc(c.pillar_ru)}</span>,
          <span class="has-tip"${tip(c.animal, an && an.full)}>${esc(c.animal)}</span></div>
-       <div class="small">Год ${c.year} · Новый год по календарю ${esc(c.new_year)}</div>
-       <div class="small">Ствол <span class="has-tip"${tip(c.stem, g("misc", "stem"))}>${esc(c.stem)}</span>
-         · ветвь <span class="has-tip"${tip(c.branch, g("misc", "branch"))}>${esc(c.branch)}</span>
-         · стихия <span class="has-tip"${tip(c.element, elm && elm.full)}>${esc(c.element)}</span></div>
+       <div class="small">Год ${c.year} · Новый год по календарю ${esc(dayRu(c.new_year))}</div>
      </div>`;
   el.appendChild(box);
+
+  // Краткое объяснение человеческим языком: что этот год вообще значит.
+  const plain = document.createElement("div");
+  plain.className = "chPlain";
+  plain.innerHTML =
+    `<b>Если коротко:</b> по китайскому календарю ты родился в год ` +
+    `<b>${esc(c.animal)}</b>, стихия года — <b>${esc(c.element)}</b> ` +
+    `(${esc(c.yin_yang)}-полярность). ` +
+    (an && an.short ? `Животное года — это про поведение: <i>${esc(an.short)}</i> ` : "") +
+    (elm && elm.short ? `А стихия — про стиль: <i>${esc(elm.short)}</i>` : "") +
+    `<div class="muted" style="margin-top:6px">Это дополнительный слой: он не ` +
+    `противоречит остальным данным, а добавляет оттенок. Совпадение с другими ` +
+    `источниками — приятная деталь, а не доказательство.</div>`;
+  el.appendChild(plain);
+
+  // Технические подробности (иероглифы, ствол/ветвь) — под стрелку.
+  const det = document.createElement("details");
+  det.className = "chDetails";
+  const ds = document.createElement("summary");
+  ds.textContent = "Как это посчитано: ствол, ветвь, столп";
+  det.appendChild(ds);
+  const db = document.createElement("div");
+  db.className = "chDetailsBody";
+  db.innerHTML =
+    `<p>Китайский календарь считает годы парами: <b>небесный ствол</b> ` +
+    `(их 10, они дают стихию и полярность инь/ян) и <b>земная ветвь</b> ` +
+    `(их 12, это те самые животные). Пара повторяется раз в 60 лет.</p>` +
+    `<p>Твоя пара: ствол <b>${esc(c.stem)}</b> (${esc(c.pillar_ru)}) + ` +
+    `ветвь <b>${esc(c.branch)}</b> (${esc(c.animal)}) = столп ` +
+    `<b>${esc(c.pillar)}</b>.</p>` +
+    `<p class="muted">Год по этому календарю начинается не 1 января, а в день ` +
+    `первого новолуния между 21 января и 21 февраля — в ${c.year} году это ` +
+    `${esc(c.new_year)}. Дата рождения позже этого дня, поэтому год взят ${c.year}.</p>`;
+  det.appendChild(db);
+  el.appendChild(det);
   return el;
 }
 
@@ -395,11 +531,12 @@ function renderForecast() {
   const h = document.createElement("h3");
   const title = document.createElement("span");
   title.id = "fcTitle";
-  title.textContent = "Прогноз на сегодня";
+  title.textContent = "Прогноз";
   h.appendChild(title);
   const tag = document.createElement("span");
   tag.className = "tag";
-  tag.textContent = "локальный расчёт";
+  tag.id = "fcDateTag";
+  tag.textContent = "сегодня";
   h.appendChild(tag);
   el.appendChild(h);
 
@@ -447,36 +584,76 @@ async function loadForecast() {
 
 function paintForecast(box, f) {
   const t = document.getElementById("fcTitle");
-  if (t) t.textContent = f.date === localIso() ? "Прогноз на сегодня" : `Прогноз на ${dayRu(f.date)}`;
-
-  const m = f.moon || {};
-  const chips = [
-    `☽ ${esc(m.sign || "—")} · ${esc(m.phase || "")} · ${Math.round((m.illum || 0) * 100)}%`,
-    `стихия дня: ${esc(f.dominant_element || "—")}`,
-  ];
-  const retro = f.retrograde || [];
-  chips.push(retro.length
-    ? "ретро: " + retro.map((k) => esc(PLANET_RU[k] || k)).join(", ")
-    : "ретроградных планет нет");
+  if (t) t.textContent = f.person ? `Прогноз · ${f.person}` : "Прогноз";
+  const tg = document.getElementById("fcDateTag");
+  if (tg) tg.textContent = f.date === localIso() ? "сегодня" : dayRu(f.date);
 
   box.innerHTML = "";
 
-  const cw = document.createElement("div");
-  cw.className = "fcChips";
-  cw.innerHTML = chips.map((c) => `<span class="fcChip">${c}</span>`).join("");
-  box.appendChild(cw);
+  // --- простая версия: что делать сегодня, без астрологического жаргона ---
+  if (f.simple) {
+    const s = f.simple;
+    const lead = document.createElement("p");
+    lead.className = "fcHead";
+    lead.textContent = s.lead;
+    box.appendChild(lead);
 
-  const sum = document.createElement("p");
-  sum.className = "fcSummary";
-  sum.textContent = f.summary || "";
-  box.appendChild(sum);
+    const lists = document.createElement("div");
+    lists.className = "fcSimple";
+    if (s.easy && s.easy.length) {
+      lists.innerHTML += `<div class="fcDo"><b>Легко сегодня:</b> ` +
+        s.easy.map((x) => esc(x)).join(", ") + `.</div>`;
+    }
+    if (s.avoid && s.avoid.length) {
+      lists.innerHTML += `<div class="fcNo"><b>Лучше отложить:</b> ` +
+        s.avoid.map((x) => esc(x)).join(", ") + `.</div>`;
+    }
+    if (s.phase) {
+      lists.innerHTML += `<div class="muted">${esc(s.phase)}</div>`;
+    }
+    if (s.retro) {
+      lists.innerHTML += `<div class="muted">${esc(s.retro)}</div>`;
+    }
+    box.appendChild(lists);
+  }
 
+  // --- персональное: то, что верно только для этого человека ---
+  const pers = f.personal || [];
+  if (pers.length) {
+    const pb = document.createElement("div");
+    pb.className = "fcPersonal";
+    pb.innerHTML = `<div class="fcPersonalHead">Тебе лично</div>` +
+      pers.map((x) => `<div class="fcPersonalLine">${esc(x)}</div>`).join("");
+    box.appendChild(pb);
+  }
+
+  // --- подробности: понятная расшифровка, а не сырые транзиты ---
+  const det = document.createElement("details");
+  det.className = "fcDisc";
+  const ds = document.createElement("summary");
+  ds.textContent = "почему так: разбор дня";
+  det.appendChild(ds);
+
+  const body = document.createElement("div");
+  body.style.marginTop = "8px";
+
+  const blocks = f.explain || [];
+  for (const bl of blocks) {
+    const sec = document.createElement("div");
+    sec.className = "fcExplBlock";
+    sec.innerHTML = `<div class="fcExplTitle">${esc(bl.title)}</div>` +
+      `<p>${esc(bl.text)}</p>`;
+    body.appendChild(sec);
+  }
+
+  // Сырые транзиты — самым мелким шрифтом, для тех, кто хочет проверить расчёт.
   const tr = f.transits || [];
   if (tr.length) {
-    const cap = document.createElement("div");
-    cap.className = "fcCap";
-    cap.textContent = "Транзиты дня к натальной карте";
-    box.appendChild(cap);
+    const raw = document.createElement("details");
+    raw.className = "fcRaw";
+    const rs = document.createElement("summary");
+    rs.textContent = "точные астрономические формулировки";
+    raw.appendChild(rs);
     const ul = document.createElement("ul");
     ul.className = "fcTransits";
     for (const line of tr) {
@@ -484,22 +661,11 @@ function paintForecast(box, f) {
       li.textContent = line;
       ul.appendChild(li);
     }
-    box.appendChild(ul);
-  } else {
-    const p = document.createElement("p");
-    p.className = "note";
-    p.textContent = "Заметных аспектов к натальной карте сегодня нет — " +
-      "обычный день без астрологических акцентов.";
-    box.appendChild(p);
+    raw.appendChild(ul);
+    body.appendChild(raw);
   }
 
-  const det = document.createElement("details");
-  det.className = "fcDisc";
-  const s = document.createElement("summary");
-  s.textContent = "как это считается и почему это не предсказание";
-  const dp = document.createElement("p");
-  dp.textContent = f.disclaimer || "";
-  det.append(s, dp);
+  det.appendChild(body);
   box.appendChild(det);
 }
 
@@ -507,6 +673,9 @@ function renderProfile(p) {
   const c = $("#view-profile");
   c.innerHTML = "";
   const axes = (p.traits && p.traits.axes) || (p.traits_base && p.traits_base.axes) || [];
+  // Порядок: сначала вывод и черты (простыми словами), потом все слои данных —
+  // матрица, небо, прогноз, календарь, имя. Их не прячем: расшифровки
+  // читаются нормально, а подробности по каждой цифре — под стрелкой.
   c.append(
     renderHero(p),
     renderTraits(axes, p.tests && Object.keys(p.tests).length ? "Сводка черт · с тестами" : "Сводка черт · без тестов"),
@@ -519,96 +688,243 @@ function renderProfile(p) {
   loadForecast();
 }
 
-// -------------------------------------------------------------- portrait
+// ------------------------------------------------------------- portrait
+
+// Разделы портрета приходят с сервера по 11 штук на 7700 знаков — сплошным
+// столбцом это читается как стена текста. Поэтому они группируются в четыре
+// смысловых блока, а показывается только один. Ключ группы приходит с сервера
+// (s.group): названия разделов меняются по полу и возрасту, ключ — нет.
+const PT_GROUPS = [
+  {
+    id: "self", label: "Кто ты",
+    hint: "Сильные стороны, как работаешь, решаешь и учишься",
+  },
+  {
+    id: "energy", label: "Энергия и люди",
+    hint: "Что заряжает, что выматывает, с кем легко работать",
+  },
+  {
+    id: "career", label: "Учёба и профессия",
+    hint: "Что показали тесты, какие роли и направления подходят",
+  },
+  {
+    id: "method", label: "Откуда данные",
+    hint: "Где источники расходятся и как всё посчитано",
+  },
+];
+
+// Контейнер «Темп и сила» живёт отдельно: его наполняет loadTypology() по
+// своему запросу. Держим элемент в переменной, чтобы переключение групп его
+// не теряло.
+let typologyBox = null;
 
 function renderPortrait(pt) {
   const c = $("#portraitBody");
   c.innerHTML = "";
   const d = pt.diff || null;
 
+  typologyBox = document.createElement("section");
+  typologyBox.className = "card ptSection";
+  typologyBox.id = "typologyBox";
+  typologyBox.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
+
+  // --- hero: одна главная мысль + из чего сложен профиль ---
   const head = card("", null);
-  head.classList.add("hero");
+  head.classList.add("hero", "ptHero");
   const h = document.createElement("div");
   h.className = "portraitHead" + (d && d.headline_changed ? " pChanged" : "");
   h.textContent = pt.headline;
   head.appendChild(h);
+
+  const meta = document.createElement("div");
+  meta.className = "ptMeta";
+  const conf = pt.confidence || 0;
+  // Пороги те же, что в core: 70 — слои близки, 50 — заметный разброс.
+  // Слово вместо голой цифры: взрослому и ребёнку понятна формулировка,
+  // а не число «62 из 100».
+  const confWord = conf >= 70 ? "источники согласны"
+    : conf >= 50 ? "есть расхождения" : "источники спорят";
+  meta.innerHTML =
+    `<span class="ptMetaItem" title="Насколько разные источники дают близкие значения">` +
+    `согласованность <b>${conf}</b> · ${confWord}</span>` +
+    `<span class="ptMetaItem">${pt.mode === "full" ? "с тестами" : "без тестов"}</span>`;
+  head.appendChild(meta);
   c.appendChild(head);
 
-  const sum = card("Коротко о тебе", null);
-  const sp = document.createElement("div");
-  sp.className = "portraitSummary";
-  const sumMarks = (d && d.summary) || [];
-  sp.innerHTML = pt.summary.map((x, i) =>
-    `<p${sumMarks.includes(i) ? ' class="pChanged"' : ""}>${x}</p>`).join("");
-  sum.appendChild(sp);
-  c.appendChild(sum);
+  // --- сводка: 2 коротких абзаца, чтобы понять суть без прокрутки ---
+  if (pt.summary && pt.summary.length) {
+    const sum = document.createElement("section");
+    sum.className = "card ptSummary";
+    const sp = document.createElement("div");
+    sp.className = "portraitSummary";
+    const sumMarks = (d && d.summary) || [];
+    sp.innerHTML = pt.summary.map((x, i) =>
+      `<p${sumMarks.includes(i) ? ' class="pChanged"' : ""}>${x}</p>`).join("");
+    sum.appendChild(sp);
+    c.appendChild(sum);
+  }
 
+  // --- что изменили тесты: только в режиме «с тестами» ---
   if (d) {
-    const panel = document.createElement("div");
-    panel.className = "diffPanel";
-    const axes = d.axes || [];
-    const chips = axes.map((a) =>
-      `<span class="chip">${esc(a.label)}: ${a.base} → ${a.now}
-        <b class="${a.up ? "up" : "down"}">${a.delta > 0 ? "+" : ""}${a.delta}</b></span>`
-    ).join("");
-    const moved = d.sections_moved || [];
-    const added = d.sections_added || [];
-    const parts = [];
-    parts.push(axes.length
-      ? `Тесты сдвинули ${axes.length} из 12 осей. Сильнее всего: <b>${esc(axes[0].label)}</b> (${axes[0].delta > 0 ? "+" : ""}${axes[0].delta}).`
-      : "Оси не сдвинулись: тесты подтвердили базовый профиль.");
-    if (moved.length) parts.push(`Переписаны разделы: ${moved.map(esc).join(", ")}.`);
-    if (added.length) parts.push(`Добавлены разделы: ${added.map(esc).join(", ")}.`);
-    parts.push("Совпадения с профессиями и подбор вакансий считаются по этим же осям, поэтому после тестов проценты меняются.");
-    panel.innerHTML =
-      `<h4>Что изменили тесты</h4>` +
-      `<div>${parts.join(" ")}</div>` +
-      (chips ? `<div class="diffAxes">${chips}</div>` : "") +
-      `<div class="diffLegend">
-         <span><i style="background:#38bdf8"></i>изменено тестами</span>
-         <span><i style="background:#84cc16"></i>добавлено тестами</span>
-       </div>`;
-    c.appendChild(panel);
+    c.appendChild(renderPortraitDiff(d));
   }
 
+  // --- навигация по группам ---
+  // Разложив разделы по ключу group, получаем четыре экрана вместо одного
+  // длинного: человек видит оглавление и читает то, что нужно ему сейчас.
+  const byGroup = {};
   for (const s of pt.sections) {
-    const el = card(s.title, null);
-    if (s.added) el.classList.add("secAdded");
-    else if (s.changed) el.classList.add("secMoved");
-    const pMarks = (s.changed && s.changed.paragraphs) || [];
-    const bMarks = (s.changed && s.changed.bullets) || [];
-    const pCls = (i) => s.added ? "pAdded" : (pMarks.includes(i) ? "pChanged" : "");
-    const bCls = (i) => s.added ? "liAdded" : (bMarks.includes(i) ? "liChanged" : "");
-    if (s.paragraphs && s.paragraphs.length) {
-      const d2 = document.createElement("div");
-      d2.className = "psec";
-      d2.style.marginTop = "0";
-      d2.innerHTML = s.paragraphs.map((x, i) => {
-        const cls = pCls(i);
-        return `<p${cls ? ` class="${cls}"` : ""}>${x}</p>`;
-      }).join("");
-      el.appendChild(d2);
-    }
-    if (s.bullets && s.bullets.length) {
-      const d2 = document.createElement("div");
-      d2.className = "psec";
-      d2.style.marginTop = "0";
-      d2.innerHTML = `<ul>${s.bullets.map((x, i) => {
-        const cls = bCls(i);
-        return `<li${cls ? ` class="${cls}"` : ""}>${esc(x)}</li>`;
-      }).join("")}</ul>`;
-      el.appendChild(d2);
-    }
-    c.appendChild(el);
+    const gk = s.group || "self";
+    (byGroup[gk] || (byGroup[gk] = [])).push(s);
   }
 
-  const dis = document.createElement("div");
-  dis.className = "disclaimer";
-  dis.textContent = pt.disclaimer;
-  c.appendChild(dis);
+  const nav = document.createElement("nav");
+  nav.className = "ptNav";
+  const panel = document.createElement("div");
+  panel.className = "ptPanel";
+
+  const buttons = [];
+  PT_GROUPS.forEach((grp, idx) => {
+    const items = byGroup[grp.id] || [];
+    // Пустая группа не показывается: показывать «пусто» вместо контента —
+    // это ещё один источник ощущения свалки.
+    if (!items.length && grp.id !== "self") return;
+
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ptTab";
+    b.dataset.group = grp.id;
+    b.innerHTML =
+      `<span class="ptTabNum">${String(idx + 1).padStart(2, "0")}</span>` +
+      `<span class="ptTabLabel">${esc(grp.label)}</span>` +
+      `<span class="ptTabCount">${items.length}</span>`;
+    b.title = grp.hint;
+    b.onclick = () => selectGroup(grp.id);
+    nav.appendChild(b);
+    buttons.push(b);
+  });
+  c.appendChild(nav);
+  c.appendChild(panel);
+
+  const first = (PT_GROUPS.find((g) => (byGroup[g.id] || []).length) || PT_GROUPS[0]).id;
+
+  function selectGroup(id) {
+    const grp = PT_GROUPS.find((g) => g.id === id) || PT_GROUPS[0];
+    panel.innerHTML = "";
+
+    const cap = document.createElement("div");
+    cap.className = "ptGroupCap";
+    cap.innerHTML = `<b>${esc(grp.label)}</b><span>${esc(grp.hint)}</span>`;
+    panel.appendChild(cap);
+
+    (byGroup[id] || []).forEach((s) => panel.appendChild(renderPortraitSection(s)));
+
+    // «Темп и сила» догружается отдельно (loadTypology) — держим его в
+    // первой группе, чтобы контейнер всегда был в DOM.
+    if (id === "self") panel.appendChild(typologyBox);
+
+    // «Откуда это» — подробности по астрологии/календарю/имени.
+    if (id === "method" && pt.details && pt.details.length) {
+      panel.appendChild(renderPortraitDetails(pt.details));
+    }
+
+    // Дисклеймер — в самом конце последнего блока, а не отдельной карточкой
+    // в начале: он про честность метода, а не про человека.
+    if (id === "method" && pt.disclaimer) {
+      const dis = document.createElement("div");
+      dis.className = "disclaimer";
+      dis.textContent = pt.disclaimer;
+      panel.appendChild(dis);
+    }
+
+    buttons.forEach((b) => b.classList.toggle("on", b.dataset.group === id));
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  selectGroup(first);
 
   $("#portraitMode").textContent = pt.mode === "full" ? "с тестами" : "без тестов";
   $("#portraitMode").className = "tag " + (pt.mode === "full" ? "ok" : "");
+}
+
+// Панель «что изменили тесты» — вынесена из renderPortrait, чтобы сама
+// функция осталась про структуру страницы, а не про разметку diffs.
+function renderPortraitDiff(d) {
+  const panel = document.createElement("div");
+  panel.className = "diffPanel";
+  const axes = d.axes || [];
+  const chips = axes.map((a) =>
+    `<span class="chip">${esc(a.label)}: ${a.base} → ${a.now}
+      <b class="${a.up ? "up" : "down"}">${a.delta > 0 ? "+" : ""}${a.delta}</b></span>`
+  ).join("");
+  const moved = d.sections_moved || [];
+  const added = d.sections_added || [];
+  const parts = [];
+  parts.push(axes.length
+    ? `Тесты сдвинули ${axes.length} из 12 осей. Сильнее всего: <b>${esc(axes[0].label)}</b> (${axes[0].delta > 0 ? "+" : ""}${axes[0].delta}).`
+    : "Оси не сдвинулись: тесты подтвердили базовый профиль.");
+  if (moved.length) parts.push(`Переписаны разделы: ${moved.map(esc).join(", ")}.`);
+  if (added.length) parts.push(`Добавлены разделы: ${added.map(esc).join(", ")}.`);
+  parts.push("Совпадения с профессиями и подбор вакансий считаются по этим же осям, поэтому после тестов проценты меняются.");
+  panel.innerHTML =
+    `<h4>Что изменили тесты</h4>` +
+    `<div>${parts.join(" ")}</div>` +
+    (chips ? `<div class="diffAxes">${chips}</div>` : "") +
+    `<div class="diffLegend">
+       <span><i style="background:#38bdf8"></i>изменено тестами</span>
+       <span><i style="background:#84cc16"></i>добавлено тестами</span>
+     </div>`;
+  return panel;
+}
+
+// Один раздел портрета: заголовок + абзацы/список + подсветка изменений.
+function renderPortraitSection(s) {
+  const el = document.createElement("article");
+  el.className = "ptSection";
+  if (s.added) el.classList.add("secAdded");
+  else if (s.changed) el.classList.add("secMoved");
+
+  const t = document.createElement("h4");
+  t.className = "ptSectionTitle";
+  t.textContent = s.title;
+  el.appendChild(t);
+
+  const pMarks = (s.changed && s.changed.paragraphs) || [];
+  const bMarks = (s.changed && s.changed.bullets) || [];
+  const pCls = (i) => s.added ? "pAdded" : (pMarks.includes(i) ? "pChanged" : "");
+  const bCls = (i) => s.added ? "liAdded" : (bMarks.includes(i) ? "liChanged" : "");
+
+  const body = document.createElement("div");
+  body.className = "psec";
+  if (s.paragraphs && s.paragraphs.length) {
+    body.innerHTML += s.paragraphs.map((x, i) => {
+      const cls = pCls(i);
+      return `<p${cls ? ` class="${cls}"` : ""}>${x}</p>`;
+    }).join("");
+  }
+  if (s.bullets && s.bullets.length) {
+    body.innerHTML += `<ul>${s.bullets.map((x, i) => {
+      const cls = bCls(i);
+      return `<li${cls ? ` class="${cls}"` : ""}>${esc(x)}</li>`;
+    }).join("")}</ul>`;
+  }
+  el.appendChild(body);
+  return el;
+}
+
+// Подробности «откуда это»: астрология, знак, календарь, имя. Умышленно
+// спойлер, а не раздел: это про метод, а не про человека, и нужно он не всем.
+function renderPortraitDetails(details) {
+  const det = document.createElement("details");
+  det.className = "portraitDetails";
+  const sum = document.createElement("summary");
+  sum.textContent = "Откуда это: астрология, знак, китайский календарь, имя";
+  det.appendChild(sum);
+  const body = document.createElement("div");
+  body.className = "psec";
+  body.innerHTML = details.map((x) => `<p>${x}</p>`).join("");
+  det.appendChild(body);
+  return det;
 }
 
 async function loadPortrait() {
@@ -620,6 +936,81 @@ async function loadPortrait() {
   } catch (e) {
     $("#portraitBody").innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
   }
+  await loadTypology();
+}
+
+async function loadTypology() {
+  if (!state.profileId) return;
+  try {
+    const ty = await api.get(`/api/profiles/${state.profileId}/typology`);
+    renderTypology(ty);
+  } catch (e) {
+    const box = $("#typologyBox");
+    if (box) box.innerHTML = `<div class="empty">Таблицу не удалось построить: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderTypology(t) {
+  const box = $("#typologyBox");
+  if (!box) return;
+  const kid = t.is_kid;
+  const verdictCls = t.verdict.tone === "good" ? "g" : (t.verdict.tone === "warn" ? "w" : "i");
+
+  // Топ-3 направления — крупно и без таблиц.
+  const bar = (v, cls) => `<div class="bar"><i class="${cls}" style="width:${v}%"></i></div>`;
+  const clsOf = (s) => (s >= 80 ? "s90" : s >= 70 ? "s80" : s >= 60 ? "s70" : "s60");
+  const top3 = t.rows.slice(0, 3).map((r) =>
+    `<div class="topType">
+       <div class="topTypeName">${esc(r.name)} <span class="muted">${esc(r.tag)}</span></div>
+       ${bar(r.score, clsOf(r.score))}
+       <div class="muted">${esc(r.why)}</div>
+       <div class="topTypeRoles">${esc(r.roles.slice(0, 3).join(" · "))}</div>
+     </div>`).join("");
+
+  // Остальные — под стрелку таблицей.
+  const restRows = t.rows.slice(3).map((r) =>
+    `<tr>
+       <td><b>${esc(r.name)}</b> <span class="muted">${esc(r.tag)}</span></td>
+       <td style="width:90px">${bar(r.score, clsOf(r.score))}</td>
+       <td style="width:42px">${r.score}%</td>
+       <td class="muted">${esc(r.roles.slice(0, 2).join(" · "))}</td>
+     </tr>`).join("");
+
+  // Пять признаков — под стрелку: они нужны тем, кто хочет разобраться.
+  const sigRows = t.signals.map((s) =>
+    `<tr>
+       <td>${esc(s.label)}</td>
+       <td style="width:120px">${bar(s.value, s.value >= 62 ? "s80" : s.value <= 38 ? "s60" : "s70")}</td>
+       <td style="width:120px">${esc(s.word)}</td>
+       <td class="muted" style="width:70px">${s.measured ? "тесты" : "оценка"}</td>
+     </tr>`).join("");
+
+  // Школьная версия: что делать прямо сейчас.
+  let kidBlock = "";
+  if (kid && t.kid_notes) {
+    const n = t.kid_notes;
+    kidBlock =
+      `<div class="verdict i" style="margin-top:10px">${esc(n.now)}</div>
+       <div class="muted" style="margin-top:6px">
+         Предметы в помощь: ${esc(n.subjects.join(" · "))}<br>
+         Что сделать в этом году: ${esc(n.steps.join(" · "))}
+       </div>`;
+  }
+
+  box.innerHTML =
+    `<h3>Темп и сила <span class="tag">${kid ? "школьная версия" : "взрослая версия"}</span></h3>
+     <div class="verdict ${verdictCls}">${esc(t.verdict.text)}</div>
+     <div class="topTypes">${top3}</div>
+     ${kidBlock}
+     <details class="traitWhy" style="margin-top:10px">
+       <summary>Ещё ${t.rows.length - 3} направлений</summary>
+       <table class="sens" style="margin-top:6px">${restRows}</table>
+     </details>
+     <details class="traitWhy">
+       <summary>Из чего это: пять признаков и их источники</summary>
+       <table class="sens" style="margin-top:6px">${sigRows}</table>
+       <div class="muted" style="margin-top:8px">${esc(t.honest)}</div>
+     </details>`;
 }
 
 // ---------------------------------------------------------------- people
@@ -788,6 +1179,11 @@ async function boot() {
   const id = exists ? state.profileId : state.profiles[0].id;
   await selectProfile(id);
   await loadPeople();
+
+  // Временный параметр ?show=<view> для headless-проверок: открывает нужную
+  // вкладку после того, как профиль уже выбран (иначе портрет считать не с чем).
+  const show = new URLSearchParams(location.search).get("show");
+  if (show) switchView(show);
 }
 
 // -------------------------------------------------------------------- jobs
@@ -799,6 +1195,7 @@ const jobsState = {
   data: null,
   min: 60,
   busy: false,
+  fam: "",        // активный фильтр по направлению ("" = все)
 };
 
 const scoreColor = (s) => s >= 90 ? "#22c55e" : s >= 80 ? "#84cc16"
@@ -957,6 +1354,66 @@ function drawJobMarkers(list) {
   }
 }
 
+// Направление (family) — стабильный цвет, чтобы чип и бейдж совпадали.
+const FAMILY_HUE = {
+  creative: "#a78bfa", tech: "#38bdf8", people: "#34d399", mgmt: "#fbbf24",
+  office: "#60a5fa", transport: "#f97316", science: "#22d3ee",
+  production: "#f472b6", other: "#94a3b8",
+};
+
+function jobCardHtml(v) {
+  const w = Math.max(0, Math.min(100, ((v.score - 60) / 40) * 100));
+  const b = v.breakdown || {};
+  const chips = [
+    ["интерес", b.interest], ["обучаемость", b.learning],
+    ["черты", b.traits], ["условия", b.conditions], ["архетип", b.archetype],
+  ].map(([k, val]) => `<span class="chip">${k} ${val}</span>`).join("");
+  const sal = v.salary ? `<span class="jobSal">${esc(v.salary)}</span>` : "";
+  const addr = v.address ? `<span class="jobAddr">${esc(v.address)}</span>` : "";
+  const hue = FAMILY_HUE[v.family] || FAMILY_HUE.other;
+  const fam = v.family_label
+    ? `<span class="famBadge" style="--fh:${hue}">${esc(v.family_label)}</span>` : "";
+  return `<article class="jobCard${v.demoted ? " demoted" : ""}" data-jid="${esc(v.id || "")}">
+      <div class="jobTop">
+        <div class="jobScore ${scoreClass(v.score)}">${v.score}%</div>
+        <div class="jobMain">
+          <a class="jobName" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.name)}</a> ${fam}
+          <div class="jobMeta">${esc(v.employer || "")} ${sal} ${addr}</div>
+          <div class="jobBar"><i style="width:${w}%;background:${scoreColor(v.score)}"></i></div>
+          <div class="jobChips">${chips}</div>
+          ${(v.notes || []).length ? `<ul class="jobNotes">${v.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+          <div class="jobActions">
+            <button type="button" class="coverBtn" data-jid="${esc(v.id || "")}">✉ Письмо</button>
+          </div>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderFamilyChips(summary) {
+  const box = $("#jobsFamilies");
+  if (!box) return;
+  if (!summary || !summary.length) { box.innerHTML = ""; return; }
+
+  const guide = (jobsState.data && jobsState.data.family_guide) || {};
+  box.innerHTML = '<span class="jobsChipsLabel">Направления:</span>' + summary.map((f) => {
+    const hue = FAMILY_HUE[f.family] || FAMILY_HUE.other;
+    const on = jobsState.fam === f.family ? " on" : "";
+    const hid = f.demoted ? ` <b class="famHidden">+${f.demoted}</b>` : "";
+    const tip = (guide[f.family] && guide[f.family].description) || f.label;
+    return `<button class="famChip${on}" data-f="${esc(f.family)}" style="--fh:${hue}"
+              data-tip-h="${esc(f.label)}" data-tip="${esc(tip)}" tabindex="0">
+              ${esc(f.label)} <b>${f.in_view}</b>${hid}</button>`;
+  }).join("");
+
+  $$(".famChip", box).forEach((b) => {
+    b.onclick = () => {
+      jobsState.fam = jobsState.fam === b.dataset.f ? "" : b.dataset.f;
+      renderJobs(jobsState.data);
+    };
+  });
+}
+
 function renderJobList(list) {
   const box = $("#jobsList");
   if (!list.length) {
@@ -964,35 +1421,36 @@ function renderJobList(list) {
       + 'Снизьте порог или измените запрос.</div>';
     return;
   }
-  box.innerHTML = list.map((v) => {
-    const w = Math.max(0, Math.min(100, ((v.score - 60) / 40) * 100));
-    const b = v.breakdown || {};
-    const chips = [
-      ["интерес", b.interest], ["обучаемость", b.learning],
-      ["черты", b.traits], ["условия", b.conditions], ["архетип", b.archetype],
-    ].map(([k, val]) => `<span class="chip">${k} ${val}</span>`).join("");
-    const sal = v.salary ? `<span class="jobSal">${esc(v.salary)}</span>` : "";
-    const addr = v.address ? `<span class="jobAddr">${esc(v.address)}</span>` : "";
-    return `<article class="jobCard">
-      <div class="jobTop">
-        <div class="jobScore ${scoreClass(v.score)}">${v.score}%</div>
-        <div class="jobMain">
-          <a class="jobName" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.name)}</a>
-          <div class="jobMeta">${esc(v.employer || "")} ${sal} ${addr}</div>
-          <div class="jobBar"><i style="width:${w}%;background:${scoreColor(v.score)}"></i></div>
-          <div class="jobChips">${chips}</div>
-          ${(v.notes || []).length ? `<ul class="jobNotes">${v.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
-        </div>
-      </div>
-    </article>`;
-  }).join("");
+
+  const shown = list.filter((v) => !v.demoted);
+  const hidden = list.filter((v) => v.demoted);
+  let html = shown.map(jobCardHtml).join("");
+
+  // Cap-демпфированные вакансии не теряются — они под спойлером.
+  if (hidden.length) {
+    html += `<details class="jobsMore">
+      <summary>Ещё ${hidden.length} из тех же направлений — ниже порога разнообразия</summary>
+      ${hidden.map(jobCardHtml).join("")}
+    </details>`;
+  }
+  box.innerHTML = html;
 }
 
 function renderJobs(data) {
   jobsState.data = data;
   const all = data.vacancies || [];
-  const list = all.filter((v) => v.score >= jobsState.min);
-  $("#jobsCount").textContent = `${list.length} из ${data.fetched} · ${data.area_name || ""}`;
+
+  renderFamilyChips(data.family_summary || []);
+
+  const byFam = jobsState.fam
+    ? all.filter((v) => (v.family || "other") === jobsState.fam) : all;
+  const list = byFam.filter((v) => v.score >= jobsState.min);
+
+  const famNote = jobsState.fam
+    ? ` · фильтр: ${(data.family_guide || {})[jobsState.fam]?.label || jobsState.fam}` : "";
+  const dem = (data.family_summary || []).reduce((a, f) => a + f.demoted, 0);
+  $("#jobsCount").textContent = `${list.length} из ${data.fetched} · ${data.area_name || ""}${famNote}`
+    + (dem && !jobsState.fam ? ` · ${dem} скрыто лимитом направления` : "");
 
   const used = data.queries_used || [];
   const qu = $("#jobsQueriesUsed");
@@ -1020,6 +1478,7 @@ async function runJobs(refresh = false) {
 
   const p = jobsPrefs();
   saveJobsPrefs();
+  jobsState.fam = "";   // новый поиск — сбрасываем фильтр направления
   const qs = new URLSearchParams({
     query: p.query, area: p.area, pages: p.pages,
     min_salary: p.min_salary, work_format: p.work_format,
@@ -1124,6 +1583,30 @@ $("#exportAll").onclick = () => {
 $$("#portraitToggle button").forEach((b) => {
   b.classList.toggle("on", (b.dataset.mode === "1") === state.portraitMode);
 });
+
+// ------------------------------------------------- режим хозяина (доступ ко всему)
+
+function paintMasterToggle() {
+  const b = $("#masterToggle");
+  if (!b) return;
+  const on = localStorage.getItem("kl-master") === "1";
+  b.textContent = on ? "🔓 Полный доступ" : "🔒 Обычный";
+  b.classList.toggle("on", on);
+  b.title = on
+    ? "Режим хозяина включён: все тесты и разделы доступны для любого возраста"
+    : "Включить режим хозяина: все тесты и разделы для любого возраста";
+}
+
+const masterBtn = $("#masterToggle");
+if (masterBtn) {
+  masterBtn.onclick = () => {
+    const on = localStorage.getItem("kl-master") === "1";
+    localStorage.setItem("kl-master", on ? "0" : "1");
+    paintMasterToggle();
+    if (window.Tests) window.Tests.render();
+  };
+  paintMasterToggle();
+}
 
 // ---------------------------------------------------------------- professions
 
@@ -1232,6 +1715,103 @@ if ($("#profModal")) {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeProfModal();
+  });
+}
+
+// ------------------------------------------------------- cover letters
+
+const coverState = { vacancy: null, variant: 0, last: null };
+
+function findVacancy(id) {
+  const all = (jobsState.data && jobsState.data.vacancies) || [];
+  return all.find((v) => String(v.id) === String(id)) || null;
+}
+
+function openCoverModal(id) {
+  const v = findVacancy(id);
+  if (!v) return;
+  coverState.vacancy = v;
+  coverState.variant = 0;
+  coverState.last = null;
+
+  $("#coverFor").textContent = `«${v.name}»${v.employer ? " · " + v.employer : ""} · совпадение ${v.score}%`;
+  $("#coverText").hidden = true;
+  $("#coverCopy").disabled = true;
+  $("#coverVariant").disabled = true;
+  $("#coverStatus").textContent = "цифры усиливают письмо — впишите 1–2 достижения";
+  $("#coverBasis").textContent = "";
+  $("#coverAch").value = localStorage.getItem("careerlab.coverAch") || "";
+  $("#coverModal").classList.remove("hidden");
+  genCover();
+}
+
+function closeCoverModal() {
+  $("#coverModal").classList.add("hidden");
+}
+
+async function genCover() {
+  if (!coverState.vacancy) return;
+  const ach = ($("#coverAch").value || "").trim();
+  localStorage.setItem("careerlab.coverAch", ach);
+  const status = $("#coverStatus");
+  status.textContent = "пишу…";
+  try {
+    const out = await api.post("/api/cover", {
+      profile: state.profileId,
+      vacancy: coverState.vacancy,
+      achievements: ach ? ach.split("\n").filter(Boolean) : [],
+      salary: parseInt($("#jobsSalary").value || "0", 10) || null,
+      variant: coverState.variant,
+    });
+    coverState.last = out;
+    const pre = $("#coverText");
+    pre.textContent = out.text;
+    pre.hidden = false;
+    $("#coverCopy").disabled = false;
+    $("#coverVariant").disabled = false;
+    status.textContent = "";
+    // Служебная строка: из чего собрано. Пользователю видно, работодателю — нет.
+    const basis = (out.axes_used || []).map((a) => AXIS_RU_SHORT[a] || a).join(", ");
+    const facts = out.facts_used ? ` + ${out.facts_used} ваших цифр` : "";
+    $("#coverBasis").textContent = "основано на: " + basis + facts
+      + ` · ${out.words} слов, ${out.chars} знаков`;
+  } catch (e) {
+    status.textContent = "не вышло: " + e.message;
+  }
+}
+
+if ($("#coverModal")) {
+  $("#coverModalClose").addEventListener("click", closeCoverModal);
+  $("#coverModal").addEventListener("click", (e) => {
+    if (e.target === $("#coverModal")) closeCoverModal();
+  });
+  $("#coverGen").addEventListener("click", () => { coverState.variant = 0; genCover(); });
+  $("#coverVariant").addEventListener("click", () => { coverState.variant += 1; genCover(); });
+  $("#coverCopy").addEventListener("click", async () => {
+    if (!coverState.last) return;
+    const full = (coverState.last.subject ? coverState.last.subject + "\n\n" : "")
+      + coverState.last.text;
+    try {
+      await navigator.clipboard.writeText(full);
+      $("#coverStatus").textContent = "скопировано";
+    } catch (e) {
+      // Fallback для file:// и старых браузеров
+      const ta = document.createElement("textarea");
+      ta.value = full;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      $("#coverStatus").textContent = "скопировано";
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#coverModal").classList.contains("hidden")) closeCoverModal();
+  });
+  // Делегирование: кнопки появляются при каждой перерисовке списка.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".coverBtn");
+    if (b) openCoverModal(b.dataset.jid);
   });
 }
 

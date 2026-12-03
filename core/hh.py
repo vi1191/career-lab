@@ -170,7 +170,7 @@ def find_playwright_python() -> str | None:
 
 # ------------------------------------------------------------------- scrape
 
-def _run_worker(cfg: dict) -> dict | list:
+def _run_worker(cfg: dict, timeout: int = 300) -> dict | list:
     """Run hh_worker.py in the Playwright-enabled interpreter."""
     python = find_playwright_python()
     if not python:
@@ -182,7 +182,7 @@ def _run_worker(cfg: dict) -> dict | list:
 
     proc = subprocess.run(
         [python, WORKER, "--json", json.dumps(cfg, ensure_ascii=False)],
-        capture_output=True, timeout=300,
+        capture_output=True, timeout=timeout,
         cwd=os.path.dirname(WORKER),
     )
     raw = proc.stdout.decode("utf-8", errors="replace").strip()
@@ -395,3 +395,165 @@ def _apply_detail(v: dict, d: dict) -> None:
         v["schedule"] = d["schedule"]
     if d.get("experience"):
         v["experience"] = d["experience"]
+
+
+# --------------------------------------------------------------- own resume
+
+RE_RESUME_URL = re.compile(r"^https?://(?:[a-z]+\.)?hh\.ru/resume/[0-9a-f]+(?:\?.*)?$", re.I)
+SESSION_DIR = os.path.join(DATA, "hh_profile")
+
+
+def resume_login(timeout: int = 300) -> dict:
+    """Open a visible Chromium window and wait for the user to sign in.
+
+    The browser profile is kept in data/hh_profile, so the login survives
+    restarts and the app can read the resume without ever seeing the
+    password.
+    """
+    return _run_worker({"mode": "resume", "action": "login",
+                        "timeout": timeout}, timeout=timeout + 60)
+
+
+def resume_list() -> list[dict]:
+    """Return the owner's own resume links (titles + urls) using the session."""
+    out = _run_worker({"mode": "resume", "action": "list"})
+    if isinstance(out, dict) and out.get("error") == "need_login":
+        raise RuntimeError("сессия hh.ru не найдена — сначала войдитесь в аккаунт")
+    return out.get("resumes", []) if isinstance(out, dict) else []
+
+
+def resume_fetch(url: str, probe: bool = False) -> dict:
+    """Read one public/private resume page and return structured text."""
+    if not RE_RESUME_URL.match(url or ""):
+        raise RuntimeError("нужна ссылка вида https://hh.ru/resume/<хеш>")
+    out = _run_worker({"mode": "resume", "action": "fetch", "url": url,
+                       "probe": probe})
+    if isinstance(out, dict) and out.get("error") == "need_login":
+        raise RuntimeError("hh.ru просит войти — нажмите «Подключить hh.ru» ещё раз")
+    return out if isinstance(out, dict) else {}
+
+
+def session_exists() -> bool:
+    """True if a hh.ru browser profile has been saved on disk."""
+    return os.path.isdir(SESSION_DIR) and bool(os.listdir(SESSION_DIR))
+
+
+# ------------------------------------------------------- resume -> profile
+
+_MONTH = r"(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек)"
+# Braces are doubled: this is an f-string, and {1,2} would otherwise be read
+# as a format field instead of a regex quantifier.
+RE_PERIOD = re.compile(
+    rf"({_MONTH}[а-яё]*\.?\s*\d{{4}})\s*[—–\-]{{1,2}}\s*"
+    rf"({_MONTH}[а-яё]*\.?\s*\d{{4}}|сейчас|не\s*указано)", re.I)
+RE_BULLET = re.compile(r"^\s*[•\-–—]\s+", re.M)
+
+
+def _split_bullets(text: str) -> list[str]:
+    """Achievement lines out of one blob of resume text."""
+    out = []
+    for chunk in RE_BULLET.split(text or ""):
+        for line in chunk.splitlines():
+            s = re.sub(r"\s+", " ", line).strip(" .—-")
+            # A real achievement carries a verb or a number; section labels
+            # ("Обязанности:") and one-word bullets are noise.
+            if len(s) < 25:
+                continue
+            if s.endswith(":"):
+                continue
+            out.append(s)
+    return out
+
+
+def _section(sections: list[dict], *keys: str) -> str:
+    """First section whose title mentions any of the keywords."""
+    for s in sections:
+        t = (s.get("title") or "").lower()
+        if any(k in t for k in keys):
+            return s.get("body") or ""
+    return ""
+
+
+def parse_resume(raw: dict) -> dict:
+    """Turn scraped resume text into the fields the app actually uses.
+
+    Kept separate from scraping so that a layout change in hh.ru is fixed
+    here, not in the browser code.
+    """
+    sections = raw.get("sections") or []
+    jobs = raw.get("jobs") or []
+
+    exp: list[dict] = []
+    for j in jobs:
+        exp.append({
+            "company": j.get("company") or "",
+            "position": j.get("position") or "",
+            "period": j.get("dates") or "",
+            "duties": j.get("description") or "",
+            "achievements": _split_bullets(j.get("achievements")
+                                           or j.get("description")),
+        })
+
+    # Fallback: no data-qa blocks — rebuild history from the period markers.
+    # hh prints each job as "company \n position \n period \n bullets", so the
+    # two last lines before a period are the header of that job.
+    if not exp:
+        body = _section(sections, "опыт работы", "опыт")
+        marks = list(RE_PERIOD.finditer(body or ""))
+        regions = []
+        for k, m in enumerate(marks):
+            end = marks[k + 1].start() if k + 1 < len(marks) else len(body)
+            head = body[marks[k - 1].end() if k else 0:m.start()]
+            lines = [l.strip() for l in head.splitlines()
+                     if l.strip()
+                     and not l.strip().endswith(":")
+                     and not re.fullmatch(r"\(.*\)", l.strip())]
+            regions.append(body[m.end():end])
+            exp.append({
+                "company": lines[-2] if len(lines) > 1 else "",
+                "position": lines[-1] if lines else "",
+                "period": re.sub(r"\s+", " ", m.group(0)),
+                "duties": "",
+                "achievements": [],
+            })
+
+        # A job's text stops where the next job's company line begins.
+        for k, e in enumerate(exp):
+            region = regions[k] if k < len(regions) else ""
+            nxt = exp[k + 1]["company"] if k + 1 < len(exp) else ""
+            if nxt and nxt in region:
+                region = region[:region.index(nxt)]
+            e["duties"] = region.strip()
+            e["achievements"] = _split_bullets(region)
+
+    achievements = []
+    for e in exp:
+        achievements.extend(e.get("achievements") or [])
+    if not achievements:
+        achievements = _split_bullets(_section(sections, "достижения", "проекты")
+                                      or body_of(raw, "достижения"))
+
+    return {
+        "url": raw.get("url") or "",
+        "title": raw.get("title") or "",
+        "salary": raw.get("salary") or "",
+        "headline": (raw.get("sections") or [{}])[0].get("body", "")[:300]
+        if sections else "",
+        "experience": exp,
+        "about": _section(sections, "обо мне", "о себе", "обо мне"),
+        "skills": _section(sections, "навык", "компетенц"),
+        "education": _section(sections, "образован"),
+        "languages": _section(sections, "язык"),
+        "achievements": achievements[:12],
+        "sections": [s.get("title") for s in sections if s.get("title")],
+        "text": raw.get("full") or "",
+        "imported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+
+
+def body_of(raw: dict, key: str) -> str:
+    for s in raw.get("sections") or []:
+        if key in (s.get("title") or "").lower():
+            return s.get("body") or ""
+    return ""
+
