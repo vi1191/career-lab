@@ -1210,6 +1210,8 @@
         <div class="helpItem"><span class="helpTerm">Свёртка числа</span><span class="helpText">Число сворачивают до 1–22 суммой цифр: 1989 → 1+9+8+9 = 27 → 2+7 = 9. Так любое число даты попадает в один из 22 арканов.</span></div>
         <div class="helpItem"><span class="helpTerm">Точки матрицы</span><span class="helpText">День, Месяц, Год — база. Карма — задача, Центр — ядро личности. Комфорт, Занятость, Деньги — сферы жизни. Таланты и четыре точки Рода — то, что дано от рождения и передано семьёй.</span></div>
       </div>
+      // Справка открывается из любого режима, поэтому список арканов
+      // берётся из уже загруженной сцены; без неё блок просто пустой.
       <div class="helpGroup">
         <h4>🃏 Все 22 аркана</h4>
         <div class="helpArcana">${(S.scene && S.scene.arcana || []).map((a) =>
@@ -1238,6 +1240,8 @@
     return full.startsWith(a.name + " — ") ? full.slice(a.name.length + 3) : full;
   }
 
+  // Плоский список всех точек матрицы: [ключ, подпись, число].
+  // Число уже свёрнуто сервером в 1..22; фильтр отбрасывает отсутствующее.
   function matrixPositions() {
     const raw = (S.scene && S.scene.matrix && S.scene.matrix.raw) || {};
     const list = [
