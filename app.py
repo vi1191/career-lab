@@ -156,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             if not prof:
                 return self._error("профиль не найден", 404)
             direction_id = query.get("direction", [None])[0]
-            limit = max(5, min(600, int(query.get("limit", ["50"])[0])))
+            limit = max(5, min(700, int(query.get("limit", ["50"])[0])))
             results = professions.match(prof, direction_id, limit)
             return self._json({
                 "matches": results,
