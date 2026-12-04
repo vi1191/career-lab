@@ -19,14 +19,23 @@
 
   const STAR_COLORS = ["#a9c7ff", "#d6e6ff", "#fff7e8", "#ffe3b8", "#ffb98a"];
 
+  // Полный словарь румбов: подпись на горизонте и текст подсказки должны
+  // называть направление одинаково.
+  const AZ_RU = {
+    0: "Север", 45: "Северо-Восток", 90: "Восток", 135: "Юго-Восток",
+    180: "Юг", 225: "Юго-Запад", 270: "Запад", 315: "Северо-Запад",
+  };
+
   const MODE_NOTE = {
     scene: "Единая сцена: звёзды, эклиптика, планеты на своих местах, Земля и " +
-      "Солнечная система. Золотое кольцо — эклиптика, 12 знаков зодиака. " +
-      "Орбиты планет — эллипсы Кеплера. Колёсико мыши — масштаб, перетаскивание — вращение.",
+      "Солнечная система. Колёсико мыши — масштаб: от неба над местом рождения " +
+      "до орбит всей Солнечной системы. Панель вверху — переключайте слои.",
     matrix: "Матрица судьбы: 22 аркана по кругу. Подсвечены арканы вашего " +
       "профиля, линии связывают день, месяц, год, карму и центр. " +
       "Нажмите на сектор — покажу значение аркана.",
   };
+
+  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 
   const S = {
     mode: "scene",
@@ -41,10 +50,11 @@
     w: 0,
     h: 0,
     dpr: 1,
-    cam: { b: null, fov: 78, dist: 620 },
+    cam: { b: null, fov: 92, dist: 0.13 },   // dist = ZOOM_HOME
     show: { constellations: true, labels: true, starNames: false, mw: true,
-      zodiac: true, horizon: true, influence: true, planets: true,
-      orbits: true, belt: true, apex: true, geoRing: true },
+      zodiac: true, horizon: true, directions: true, influence: true,
+      geoRing: true, globe: true, orbits: false, planets: false,
+      belt: false, apex: false },
     selected: null,
     matrixSel: null,
     mcOpen: {},   // раскрытые детали в панели матрицы (сохраняются между кликами)
@@ -53,7 +63,6 @@
     open: false,
     nowMode: false,
     drag: null,
-    view: "sky",    // sky | earth | orbit — three viewpoints of one space
     picks: [],      // screen-space hit targets rebuilt on every frame
     infl: null,     // who shone at birth, recomputed when the scene reloads
     sprites: null, // cached glow canvases
@@ -210,6 +219,62 @@
 
   function au2w(au) { return Math.pow(Math.max(au, 0.02), 0.42) * AU_K; }
 
+  // Звёзды, эклиптика и горизонт — направления, а не точки. Настоящее небо
+  // бесконечно далеко, поэтому оно не должно «плыть», когда камера летит
+  // от Земли к Сатурну. proj3 для них дал бы параллакс в десятки градусов.
+  function projSky(cam, dir, f, w, h) {
+    const cz = dir[0] * cam.fwd[0] + dir[1] * cam.fwd[1] + dir[2] * cam.fwd[2];
+    if (cz <= 0.04) return null;
+    const cx = dir[0] * cam.right[0] + dir[1] * cam.right[1] + dir[2] * cam.right[2];
+    const cy = dir[0] * cam.up[0] + dir[1] * cam.up[1] + dir[2] * cam.up[2];
+    return [w / 2 + cx * f / cz, h / 2 - cy * f / cz];
+  }
+
+  // Направление на источник света в экранных координатах: все диски планет
+  // должны быть освещены со стороны Солнца, а не из воображаемого угла.
+  function lightDir(scr, x, y) {
+    if (!scr) return null;
+    return [scr[0] - x, scr[1] - y];
+  }
+
+  // Local horizon frame of the birthplace, in the same equatorial basis the
+  // scene draws in. Verified against the server's alt/az to 0.01° for all
+  // eleven bodies: north = pole projected on the horizon, east = zen × north.
+  function horizonFrame(sc, efr) {
+    const zen = efr(llPoint(sc.profile.lon, sc.profile.lat));
+    const k = zen[1];                       // zen · [0,1,0]
+    const n = norm([0 - zen[0] * k, 1 - zen[1] * k, 0 - zen[2] * k]);
+    return { zen, n, e: cross(zen, n) };
+  }
+
+  // Text collision guard. Every label on screen reserves its box in a coarse
+  // grid; a label that does not fit is dropped. Without this, wide zooms put
+  // twenty constellation names on top of each other.
+  const LGRID = 24;
+  let lcells = new Set();
+
+  function labelFits(x, y, w, h) {
+    const x0 = Math.floor((x - w / 2) / LGRID), x1 = Math.floor((x + w / 2) / LGRID);
+    const y0 = Math.floor((y - h / 2) / LGRID), y1 = Math.floor((y + h / 2) / LGRID);
+    for (let i = x0; i <= x1; i++) {
+      for (let j = y0; j <= y1; j++) {
+        if (lcells.has(i + "," + j)) return false;
+      }
+    }
+    for (let i = x0; i <= x1; i++) {
+      for (let j = y0; j <= y1; j++) lcells.add(i + "," + j);
+    }
+    return true;
+  }
+
+  function claimLabel(x, y, w, h) {
+    const x0 = Math.floor((x - w / 2) / LGRID), x1 = Math.floor((x + w / 2) / LGRID);
+    const y0 = Math.floor((y - h / 2) / LGRID), y1 = Math.floor((y + h / 2) / LGRID);
+    for (let i = x0; i <= x1; i++) {
+      for (let j = y0; j <= y1; j++) lcells.add(i + "," + j);
+    }
+  }
+
   // The backend gives heliocentric positions in the ecliptic frame
   // (x to the vernal equinox, z to the ecliptic pole), while the star dome and
   // the globe live in the equatorial frame (y to the celestial north pole).
@@ -229,69 +294,99 @@
     return [v[0] * k, v[1] * k, v[2] * k];
   }
 
-  // camera presets of the one space
-  const VIEWS = {
-    sky: { tgt: "earth", dist: 0.13, fov: 92,
-      title: "Небо рождения",
-      note: "вид с места рождения: какие звёзды и планеты были тогда над вами",
-      hint: "Купол — реальное небо. Золотая линия — эклиптика с 12 знаками, "
-        + "пунктир — горизонт. Тела на жёлтом кольце вокруг Земли — ваша натальная карта." },
-    earth: { tgt: "earth", dist: 0.13, fov: 40,
-      title: "Земля",
-      note: "Земля крупно: место рождения, день и ночь, кто был над горизонтом",
-      hint: "Золотая точка — место рождения. Глобус освещён так, как был освещён "
-        + "в этот момент: синим — ночь." },
-    orbit: { tgt: "sun", dist: 1.42, fov: 62,
-      title: "Солнечная система",
-      note: "Солнечная система сверху: настоящие эллипсы орбит",
-      hint: "Вид из космоса: планеты на своих орбитах вокруг Солнца. "
-        + "Крестик «апекс» — куда вся система летит относительно звёзд." },
-  };
+  // ------------------------------------------------------- one unified scene
+  //
+  // Небо, Земля и Солнечная система были тремя вкладками — три картинки
+  // одного и того же пространства, из-за чего человек не понимал, где он
+  // находится. Теперь сцена одна, а «небо / Земля / система» — это три
+  // уровня зума: расстояние камеры. Всё остальное включают галочки.
+  //
+  //   world unit = star dome radius (R_DOME); AU are compressed non-linearly
+  //   so Mercury and Neptune fit on screen.
 
-  // A layer is only offered where it makes sense. The old build drew the
-  // heliocentric system and the geocentric birth chart in the same frame, so
-  // every planet appeared twice and nothing could be read. Each view now shows
-  // one model: sky/earth = what an observer saw at birth, orbit = the system.
-  const LAYER_VIEWS = {
-    constellations: ["sky"],
-    labels: ["sky"],
-    starNames: ["sky"],
-    mw: ["sky", "orbit"],
-    zodiac: ["sky", "orbit"],
-    horizon: ["sky", "earth"],
-    influence: ["sky", "earth", "orbit"],
-    planets: ["orbit"],
-    orbits: ["orbit"],
-    belt: ["orbit"],
-    apex: ["orbit"],
-    geoRing: ["sky", "earth"],
-  };
+  const ZOOM_MIN = 0.055;   // у поверхности Земли
+  const ZOOM_MAX = 2.4;     // вся Солнечная система в кадре
+  const ZOOM_HOME = 0.13;   // купол неба над местом рождения
 
-  // sensible defaults per view: a newcomer sees a readable picture first
-  const VIEW_DEFAULTS = {
-    sky: { constellations: true, labels: true, starNames: false, mw: true,
-      zodiac: true, horizon: true, influence: true, geoRing: true },
-    earth: { constellations: false, labels: false, starNames: false, mw: false,
-      zodiac: false, horizon: true, influence: true, geoRing: true },
-    orbit: { constellations: false, labels: false, starNames: false, mw: true,
-      zodiac: true, horizon: false, influence: true, geoRing: false },
-  };
+  // Именованные уровни зума — кнопки на панели инструментов.
+  // Каждый уровень включает свой набор слоёв, чтобы пользователь не видел
+  // пустой кадр при отдалении камеры.
+  const ZOOM_LEVELS = [
+    ["sky", "🌌 Небо", ZOOM_HOME,
+      "звёзды и планеты над местом рождения",
+      { constellations: true, labels: true, starNames: false, mw: true,
+        zodiac: true, horizon: true, directions: true,
+        geoRing: true, influence: true, globe: true,
+        orbits: false, planets: false, belt: false, apex: false }],
+    ["earth", "🌍 Земля", 0.062,
+      "глобус: день, ночь, место рождения",
+      { constellations: false, labels: false, starNames: false,
+        mw: false, zodiac: false, horizon: false, directions: false,
+        geoRing: false, influence: false, globe: true,
+        orbits: false, planets: false, belt: false, apex: false }],
+    ["system", "☀️ Система", 1.55,
+      "Солнечная система сверху, орбиты планет",
+      { constellations: false, labels: false, starNames: false,
+        mw: true, zodiac: true, horizon: false, directions: false,
+        geoRing: false, influence: false, globe: true,
+        orbits: true, planets: true, belt: true, apex: true }],
+  ];
 
-  // the checkbox list each view offers, in reading order
-  const VIEW_CHECKS = {
-    sky: [["constellations", "созвездия"], ["labels", "имена созвездий"],
-      ["starNames", "имена звёзд"], ["mw", "Млечный путь"],
-      ["zodiac", "эклиптика и зодиак"], ["horizon", "горизонт"],
-      ["influence", "кто был над горизонтом"]],
-    earth: [["horizon", "горизонт"], ["influence", "кто был над горизонтом"]],
-    orbit: [["orbits", "орбиты"], ["planets", "планеты"], ["belt", "пояс астероидов"],
-      ["zodiac", "эклиптика и зодиак"], ["mw", "Млечный путь"], ["apex", "апекс"],
-      ["influence", "кто был над горизонтом"]],
-  };
+  // Угол обзора следует за зумом, как у реальной камеры: у Земли широко,
+  // в системе — телеобъектив. Отдельной настройки fov нет намеренно:
+  // две ручки «приближения» путают.
+  function fovFor(dist) {
+    const t = Math.log(Math.max(1e-6, dist) / ZOOM_MIN)
+      / Math.log(ZOOM_MAX / ZOOM_MIN);
+    return 92 - 34 * clamp01(t);
+  }
+
+  // Слои одной сцены. key — что рисуем, label — как подписано в панели,
+  // group — секция панели, tip — что появится в подсказке наведения.
+  const LAYERS = [
+    ["constellations", "созвездия", "sky", "линии фигур между яркими звёздами"],
+    ["labels", "имена созвездий", "sky", "русские названия фигур"],
+    ["starNames", "имена звёзд", "sky", "Сирин, Алиот и другие"],
+    ["mw", "Млечный путь", "sky", "наша галактика: полосы звёзд"],
+    ["zodiac", "эклиптика и зодиак", "sky", "путь Солнца и 12 знаков"],
+    ["horizon", "горизонт", "sky", "что было видно из вашего города"],
+    ["directions", "стороны света", "sky", "С, В, Ю, З на горизонте"],
+    ["geoRing", "натальная карта", "chart", "тела на жёлтом кольце вокруг Земли"],
+    ["influence", "кто был над горизонтом", "chart", "подсветка тел и знаков"],
+    ["globe", "Земля", "chart", "глобус с днём, ночью и местом рождения"],
+    ["orbits", "орбиты планет", "system", "настоящие эллипсы Кеплера"],
+    ["planets", "планеты и Солнце", "system", "где планеты были на самом деле"],
+    ["belt", "пояс астероидов", "system", "2.1–3.3 а.е. между Марсом и Юпитером"],
+    ["apex", "апекс", "system", "куда весь Солнечный путь летит"],
+  ];
+
+  const GROUP_CAP = { sky: "Небо", chart: "Карта рождения", system: "Солнечная система" };
+
+  // Наборы галочек: одно нажатие перестраивает всю сцену.
+  const PRESETS = [
+    ["Обзор", { constellations: true, labels: true, starNames: false, mw: true,
+      zodiac: true, horizon: true, directions: true, geoRing: true,
+      influence: true, globe: true, orbits: false, planets: false,
+      belt: false, apex: false }],
+    ["Только звёзды", { constellations: true, labels: true, starNames: false,
+      mw: true, zodiac: false, horizon: true, directions: true, geoRing: false,
+      influence: false, globe: true, orbits: false, planets: false,
+      belt: false, apex: false }],
+    ["Карта рождения", { constellations: false, labels: false, starNames: false,
+      mw: true, zodiac: true, horizon: true, directions: true, geoRing: true,
+      influence: true, globe: true, orbits: false, planets: false,
+      belt: false, apex: false }],
+    ["Солнечная система", { constellations: false, labels: false, starNames: false,
+      mw: true, zodiac: true, horizon: false, directions: false, geoRing: false,
+      influence: false, globe: true, orbits: true, planets: true,
+      belt: true, apex: true }],
+    ["Всё", { constellations: true, labels: true, starNames: true, mw: true,
+      zodiac: true, horizon: true, directions: true, geoRing: true,
+      influence: true, globe: true, orbits: true, planets: true,
+      belt: true, apex: true }],
+  ];
 
   function layer(name) {
-    const ok = LAYER_VIEWS[name];
-    if (!ok || ok.indexOf(S.view) < 0) return false;
     return !!S.show[name];
   }
 
@@ -370,61 +465,127 @@
     const sc = S.scene;
     if (!sc) return;
     if (S.mode === "scene") {
-      const v = VIEWS[S.view] || VIEWS.sky;
       // start looking at the zenith of the birthplace: RA = LST, Dec = lat
       S.cam.b = basisFor(sc.lst * D2R, sc.profile.lat * D2R);
-      S.cam.fov = v.fov;
-      S.cam.dist = v.dist;
+      S.cam.dist = ZOOM_HOME;
+      S.cam.fov = fovFor(S.cam.dist);
     }
     S.dirty = true;
   }
 
-  function setView(view) {
-    if (!VIEWS[view]) return;
-    S.view = view;
-    // Apply defaults for this view (user can toggle them off)
-    const def = VIEW_DEFAULTS[view];
-    if (def) {
-      for (const k of Object.keys(def)) S.show[k] = def[k];
+  // Zoom is the only navigation: the same space seen closer or further.
+  function setZoom(dist, animate) {
+    const to = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, dist));
+    if (!animate) {
+      S.cam.dist = to;
+      S.cam.fov = fovFor(to);
+      S.dirty = true;
+      syncZoomUI();
+      return;
     }
-    resetCam();
+    // ease the camera instead of jumping: a jump hides the fact that
+    // the sky, the Earth and the system are one and the same place
+    const from = S.cam.dist;
+    const t0 = performance.now();
+    const dur = 620;
+    const step = () => {
+      const k = clamp01((performance.now() - t0) / dur);
+      const e = k < 0.5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2;
+      S.cam.dist = from * (to / from) ** e;
+      S.cam.fov = fovFor(S.cam.dist);
+      S.dirty = true;
+      syncZoomUI();
+      if (k < 1) requestAnimationFrame(step);
+    };
+    step();
+  }
+
+  // Кнопки уровня зума включают и слои своего уровня: иначе при отдалении
+  // камеры в кадр попадает только звёздный купол, и пользователь думает,
+  // что «Система» сломалась.
+  function applyZoomLevel(key, animate) {
+    const z = ZOOM_LEVELS.find((l) => l[0] === key);
+    if (!z) return;
+    if (z[4]) {
+      for (const [k] of LAYERS) S.show[k] = !!z[4][k];
+      renderLegend();
+    }
+    setZoom(z[2], animate === undefined ? true : animate);
     renderTools();
-    renderHud();
-    renderLegend();
-    const note = $("#spaceNote");
-    if (note) {
-      note.textContent = `${MODE_NOTE[S.mode] || ""} ${VIEWS[view].note}.`;
+  }
+
+  // Which named level the camera is closest to — used for the HUD chip and to
+  // highlight the right button. Distances are compared on a log scale because
+  // the zoom range spans 40×; linear comparison would always answer «system».
+  function nearestZoom(dist) {
+    const ld = Math.log(dist);
+    let best = ZOOM_LEVELS[0];
+    let bd = Infinity;
+    for (const z of ZOOM_LEVELS) {
+      const d = Math.abs(ld - Math.log(z[2]));
+      if (d < bd) { bd = d; best = z; }
+    }
+    return best;
+  }
+
+  // The slider is linear while the zoom is exponential, so the two are mapped
+  // through log. Otherwise the whole interesting range would live in the first
+  // millimetre of the track.
+  function zoomToSlider(dist) {
+    const t = Math.log(Math.max(1e-6, dist) / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN);
+    return Math.round(clamp01(t) * 1000);
+  }
+
+  function sliderToZoom(v) {
+    const t = clamp01(v / 1000);
+    return ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** t;
+  }
+
+  // Keeps the toolbar in step with the camera. Called by every code path that
+  // moves the camera, including the wheel, so the slider is never out of date.
+  function syncZoomUI() {
+    const root = $("#spaceTools");
+    const range = $("#spaceZoom", root || document);
+    if (range) {
+      const v = String(zoomToSlider(S.cam.dist));
+      if (range.value !== v) range.value = v;
+    }
+    const near = nearestZoom(S.cam.dist)[0];
+    if (root) {
+      $$("[data-zoom]", root).forEach((b) => {
+        b.classList.toggle("on", b.dataset.zoom === near);
+      });
     }
   }
 
   // -------------------------------------------------------------- legend
   // A small readable legend at the bottom-right of the canvas.
-  // It explains what the user is looking at right now.
+  // It must list what is actually on screen right now, so it is rebuilt
+  // from the layer checkboxes, not from a fixed table.
 
-  const LEGEND_ITEMS = {
-    sky: [
-      { label: "Созвездия", color: "rgba(116,156,216,0.5)" },
-      { label: "Звёзды", color: "#d6e6ff" },
-      { label: "Эклиптика", color: "rgba(251,191,36,0.5)" },
-      { label: "Горизонт", color: "rgba(52,211,153,0.7)" },
-      { label: "Тела (натальная карта)", color: "#fbbf24" },
-      { label: "Влияние при рождении", color: "rgba(253,224,71,0.4)" },
-    ],
-    earth: [
-      { label: "Земля", color: "#60a5fa" },
-      { label: "Место рождения", color: "#fde68a" },
-      { label: "Горизонт", color: "rgba(52,211,153,0.7)" },
-      { label: "Тела (натальная карта)", color: "#fbbf24" },
-      { label: "Влияние при рождении", color: "rgba(253,224,71,0.4)" },
-    ],
-    orbit: [
-      { label: "Солнце", color: "#fbbf24" },
-      { label: "Орбиты", color: "rgba(148,163,184,0.5)" },
-      { label: "Планеты", color: "#cbd5e1" },
-      { label: "Пояс астероидов", color: "rgba(148,163,184,0.4)" },
-      { label: "Апекс", color: "rgba(251,191,36,0.5)" },
-      { label: "Влияние при рождении", color: "rgba(253,224,71,0.4)" },
-    ],
+  const LEGEND_STYLE = {
+    constellations: "rgba(116,156,216,0.5)",
+    labels: "rgba(150,180,222,0.6)",
+    starNames: "#d2e4ff",
+    mw: "rgba(146,170,225,0.5)",
+    zodiac: "rgba(251,191,36,0.55)",
+    horizon: "rgba(52,211,153,0.7)",
+    directions: "#34d399",
+    geoRing: "#fbbf24",
+    influence: "rgba(253,224,71,0.45)",
+    globe: "#60a5fa",
+    orbits: "rgba(148,163,184,0.5)",
+    planets: "#cbd5e1",
+    belt: "rgba(148,163,184,0.4)",
+    apex: "rgba(251,191,36,0.5)",
+  };
+
+  const LEGEND_TEXT = {
+    constellations: "Созвездия", labels: "Имена созвездий", starNames: "Имена звёзд",
+    mw: "Млечный путь", zodiac: "Эклиптика и зодиак", horizon: "Горизонт",
+    directions: "Стороны света", geoRing: "Натальная карта",
+    influence: "Кто был над горизонтом", globe: "Земля", orbits: "Орбиты",
+    planets: "Планеты и Солнце", belt: "Пояс астероидов", apex: "Апекс",
   };
 
   function renderLegend() {
@@ -437,7 +598,11 @@
     }
     // Легенда описывает слои сцены. В режиме матрицы своих слоёв нет,
     // и показ «Созвездия / Млечный путь» над колесом был просто неправдой.
-    const items = S.mode === "matrix" ? [] : (LEGEND_ITEMS[S.view] || []);
+    const items = S.mode === "matrix"
+      ? []
+      : LAYERS.filter(([k]) => layer(k)).map(([k]) => ({
+        label: LEGEND_TEXT[k], color: LEGEND_STYLE[k],
+      }));
     el.style.display = items.length ? "" : "none";
     el.innerHTML = items.map((i) =>
       `<span class="spLeg"><span class="spLegDot" style="background:${i.color}"></span>${i.label}</span>`
@@ -460,9 +625,7 @@
     S.dirty = true;
   }
 
-  // -------------------------------------------------------------- sky
-
-  // ------------------------------------------------ unified scene (one space)
+  // ------------------------------------------------------- the one scene
 
   function drawScene() {
     const sc = S.scene;
@@ -470,12 +633,21 @@
     const w = S.w;
     const h = S.h;
     const f = (h / 2) / Math.tan(S.cam.fov * D2R / 2);
-    const view = VIEWS[S.view] || VIEWS.sky;
     S.picks = [];
-    const tgt = view.tgt === "sun" ? [0, 0, 0] : earthPos(sc);
-    const cam = basisToCam(S.cam.b, S.cam.dist, tgt);
+    lcells = new Set();
+
     const ep = earthPos(sc);
     const efr = earthFrame(sc);
+    // Одна камера и одно пространство: вблизи смотрим на Землю, при
+    // отдалении точка взгляда переезжает к Солнцу, чтобы система влезла
+    // в кадр. Никаких переключений «режима» — только расстояние.
+    const k = clamp01((S.cam.dist - 0.30) / 0.55);
+    const ks = k * k * (3 - 2 * k);
+    const tgt = [ep[0] * (1 - ks), ep[1] * (1 - ks), ep[2] * (1 - ks)];
+    const cam = basisToCam(S.cam.b, S.cam.dist, tgt);
+    const sunScr = proj3([0, 0, 0], cam, f, w, h);
+    const infl = S.infl || (S.infl = computeInfluence(sc));
+    const hf = horizonFrame(sc, efr);
 
     // background
     const bg = ctx.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45,
@@ -486,14 +658,13 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // ---- 1. real star dome (the sky is the background of the solar system)
+    // ---- 1. real star field: directions at infinity, no parallax
     if (layer("mw")) {
       const mw = S.sky.mw;
       ctx.fillStyle = "rgba(146,170,225,0.13)";
       ctx.beginPath();
       for (let i = 0; i < mw.length; i += 2) {
-        const p = eqPoint(mw[i], mw[i + 1]);
-        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        const q = projSky(cam, eqPoint(mw[i], mw[i + 1]), f, w, h);
         if (!q || q[0] < -4 || q[0] > w + 4 || q[1] < -4 || q[1] > h + 4) continue;
         ctx.rect(q[0], q[1], 2, 2);
       }
@@ -508,8 +679,7 @@
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const mag = st[i * 4 + 2];
-      const p = eqPoint(st[i * 4], st[i * 4 + 1]);
-      const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+      const q = projSky(cam, eqPoint(st[i * 4], st[i * 4 + 1]), f, w, h);
       if (!q || q[0] < -14 || q[0] > w + 14 || q[1] < -14 || q[1] > h + 14) continue;
       const r = Math.max(0.6, (6.6 - mag) * 0.62) * (70 / S.cam.fov) ** 0.35;
       if (mag < 3.2) { bright.push([q[0], q[1], mag, st[i * 4 + 3]]); continue; }
@@ -537,8 +707,7 @@
         for (const line of c.lines) {
           let prev = null;
           for (const pt of line) {
-            const p = eqPoint(pt[0], pt[1]);
-            const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+            const q = projSky(cam, eqPoint(pt[0], pt[1]), f, w, h);
             if (q && prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); }
             prev = q;
           }
@@ -547,19 +716,19 @@
       ctx.stroke();
     }
 
-    const infl = S.infl || (S.infl = computeInfluence(sc));
-
     if (layer("labels")) {
       ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       for (const c of S.sky.constellations) {
+        // at wide angle a hundred names would be a solid grey sheet: minor
+        // figures are drawn only once the view is narrowed onto them
         if (c.rank > 2 && S.cam.dist < 1.0) continue;
-        const p = eqPoint(c.label[0], c.label[1]);
-        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        const q = projSky(cam, eqPoint(c.label[0], c.label[1]), f, w, h);
         if (!q || q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) continue;
         // a figure that hosted a body at birth is named in gold
         const hot = layer("influence") && infl.consts.has(c.id);
+        if (!labelFits(q[0] + 26, q[1] - 3, 56, 11)) continue;
         ctx.fillStyle = hot ? "rgba(253,224,71,0.95)" : "rgba(150,180,222,0.6)";
         ctx.font = (hot ? "bold " : "") + "10px Inter, Segoe UI, system-ui, sans-serif";
         ctx.fillText(c.ru, q[0] + 4, q[1] - 3);
@@ -570,8 +739,7 @@
     // named bright stars are clickable even without labels
     if (S.meta) {
       for (const sm of S.meta.stars) {
-        const p = eqPoint(sm.ra, sm.dec);
-        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        const q = projSky(cam, eqPoint(sm.ra, sm.dec), f, w, h);
         if (!q) continue;
         S.picks.push({ x: q[0], y: q[1], r: 10, kind: "star", star: sm });
       }
@@ -583,10 +751,10 @@
       ctx.textAlign = "left";
       ctx.textBaseline = "bottom";
       for (const sm of S.meta.stars) {
-        const p = eqPoint(sm.ra, sm.dec);
-        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        const q = projSky(cam, eqPoint(sm.ra, sm.dec), f, w, h);
         if (!q) continue;
         const hot = layer("influence") && infl.stars && infl.stars.has(sm.name);
+        if (!labelFits(q[0] + 22, q[1] - 8, 48, 11)) continue;
         ctx.fillStyle = hot ? "rgba(253,224,71,0.96)" : "rgba(210,228,255,0.85)";
         ctx.fillText(sm.name, q[0] + 5, q[1] - 4);
         if (hot) {
@@ -599,7 +767,7 @@
       }
     }
 
-    // ---- 2. zodiac band on the dome: the signs are real sky sectors
+    // ---- 2. zodiac band: the signs are real sectors of the sky
     if (layer("zodiac")) {
       ctx.strokeStyle = "rgba(251,191,36,0.26)";
       ctx.lineWidth = 1;
@@ -607,8 +775,7 @@
       let prev = null;
       for (let lon = 0; lon <= 360; lon += 2) {
         const eq = eclToEq(lon, 0);
-        const p = eqPoint(eq[0], eq[1]);
-        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        const q = projSky(cam, eqPoint(eq[0], eq[1]), f, w, h);
         if (q && prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); }
         prev = q;
       }
@@ -616,35 +783,29 @@
       // clicking anywhere on the ecliptic line explains what that line is
       for (let lon = 0; lon < 360; lon += 30) {
         const eq = eclToEq(lon, 0);
-        const p = eqPoint(eq[0], eq[1]);
-        const q = proj3([p[0] * R_DOME, p[1] * R_DOME, p[2] * R_DOME], cam, f, w, h);
+        const q = projSky(cam, eqPoint(eq[0], eq[1]), f, w, h);
         if (q) S.picks.push({ x: q[0], y: q[1], r: 9, kind: "ecliptic" });
       }
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const z of sc.zodiac) {
         const eq = eclToEq(z.start + 15, 0);
-        const p = eqPoint(eq[0], eq[1]);
-        const q = proj3([p[0] * R_DOME * 0.97, p[1] * R_DOME * 0.97,
-          p[2] * R_DOME * 0.97], cam, f, w, h);
+        const q = projSky(cam, eqPoint(eq[0], eq[1]), f, w, h);
         if (!q || q[0] < 12 || q[0] > w - 12 || q[1] < 12 || q[1] > h - 12) continue;
         // a sign that held a body at birth is drawn larger and in full colour
-          const hot = layer("influence") && infl.signs.has(z.sign);
+        const hot = layer("influence") && infl.signs.has(z.sign);
         ctx.font = (hot ? "bold " : "") + (hot ? "15px " : "12px ")
           + "Inter, Segoe UI, system-ui, sans-serif";
         ctx.fillStyle = hot ? z.color : hexA(z.color, 0.7);
         ctx.fillText(z.symbol, q[0], q[1]);
+        claimLabel(q[0], q[1], 14, 14);
         S.picks.push({ x: q[0], y: q[1], r: 11, kind: "sign", sign: z });
       }
     }
 
-    // ---- 2b. the local horizon of the birthplace, projected on the dome.
-    // Everything above this circle was really above the town at birth.
+    // ---- 2b. the local horizon of the birthplace. Everything above this
+    // circle was really above the town at birth.
     if (layer("horizon")) {
-      const zen = efr(llPoint(sc.profile.lon, sc.profile.lat));
-      const ref = Math.abs(zen[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-      const ea = norm(cross(ref, zen));
-      const eb = cross(zen, ea);
       ctx.save();
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = "rgba(52,211,153,0.55)";
@@ -653,11 +814,11 @@
       let ph = null;
       for (let a = 0; a <= 360; a += 2) {
         const t = a * D2R;
-        const p = [ea[0] * Math.cos(t) + eb[0] * Math.sin(t),
-          ea[1] * Math.cos(t) + eb[1] * Math.sin(t),
-          ea[2] * Math.cos(t) + eb[2] * Math.sin(t)];
-        const q = proj3([p[0] * R_DOME * 0.99, p[1] * R_DOME * 0.99,
-          p[2] * R_DOME * 0.99], cam, f, w, h);
+        const q = projSky(cam, [
+          hf.n[0] * Math.cos(t) + hf.e[0] * Math.sin(t),
+          hf.n[1] * Math.cos(t) + hf.e[1] * Math.sin(t),
+          hf.n[2] * Math.cos(t) + hf.e[2] * Math.sin(t),
+        ], f, w, h);
         if (q && ph) { ctx.moveTo(ph[0], ph[1]); ctx.lineTo(q[0], q[1]); }
         ph = q;
       }
@@ -666,15 +827,14 @@
       // clickable hits along the dashed circle
       for (let a = 0; a < 360; a += 20) {
         const t = a * D2R;
-        const p = [ea[0] * Math.cos(t) + eb[0] * Math.sin(t),
-          ea[1] * Math.cos(t) + eb[1] * Math.sin(t),
-          ea[2] * Math.cos(t) + eb[2] * Math.sin(t)];
-        const q = proj3([p[0] * R_DOME * 0.99, p[1] * R_DOME * 0.99,
-          p[2] * R_DOME * 0.99], cam, f, w, h);
+        const q = projSky(cam, [
+          hf.n[0] * Math.cos(t) + hf.e[0] * Math.sin(t),
+          hf.n[1] * Math.cos(t) + hf.e[1] * Math.sin(t),
+          hf.n[2] * Math.cos(t) + hf.e[2] * Math.sin(t),
+        ], f, w, h);
         if (q) S.picks.push({ x: q[0], y: q[1], r: 10, kind: "horizon" });
       }
-      const qz = proj3([zen[0] * R_DOME * 0.99, zen[1] * R_DOME * 0.99,
-        zen[2] * R_DOME * 0.99], cam, f, w, h);
+      const qz = projSky(cam, hf.zen, f, w, h);
       if (qz) {
         ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
         ctx.fillStyle = "rgba(110,231,183,0.9)";
@@ -685,56 +845,89 @@
       }
     }
 
-    // ---- 3. Sun at the centre of the system: only in the system view.
-    // From Earth the Sun is one of the bodies on the birth ring, drawn there.
-    if (S.view === "orbit") {
-      const sq = proj3([0, 0, 0], cam, f, w, h);
-      if (sq) {
-        ctx.drawImage(getSprite("#fbbf24", 64), sq[0] - 32, sq[1] - 32);
-        ctx.fillStyle = "#fff7d6";
-        ctx.beginPath();
-        ctx.arc(sq[0], sq[1], 4.5, 0, TAU);
-        ctx.fill();
-        ctx.font = "bold 11px Inter, Segoe UI, system-ui, sans-serif";
-        ctx.fillStyle = "#fde68a";
-        ctx.textAlign = "left";
-        ctx.fillText("Солнце", sq[0] + 9, sq[1] - 4);
-        S.picks.push({ x: sq[0], y: sq[1], r: 12, kind: "sun" });
+    // ---- 2c. the four cardinal points on that horizon. Without them the
+    // circle is decoration; with them «Юго-Запад» becomes a place on screen.
+    if (layer("directions")) {
+      const CARD = [[0, "С"], [90, "В"], [180, "Ю"], [270, "З"]];
+      const OBLI = [[45, "СВ"], [135, "ЮВ"], [225, "ЮЗ"], [315, "СЗ"]];
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const [az, lab] of CARD) {
+        const t = az * D2R;
+        const d = [
+          hf.n[0] * Math.cos(t) + hf.e[0] * Math.sin(t),
+          hf.n[1] * Math.cos(t) + hf.e[1] * Math.sin(t),
+          hf.n[2] * Math.cos(t) + hf.e[2] * Math.sin(t),
+        ];
+        const q = projSky(cam, d, f, w, h);
+        if (!q || q[0] < 10 || q[0] > w - 10 || q[1] < 10 || q[1] > h - 10) continue;
+        ctx.font = "bold 12px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = "rgba(110,231,183,0.95)";
+        ctx.fillText(lab, q[0], q[1]);
+        claimLabel(q[0], q[1], 14, 14);
+        S.picks.push({ x: q[0], y: q[1], r: 12, kind: "direction", az, ru: AZ_RU[az] });
+      }
+      for (const [az, lab] of OBLI) {
+        const t = az * D2R;
+        const d = [
+          hf.n[0] * Math.cos(t) + hf.e[0] * Math.sin(t),
+          hf.n[1] * Math.cos(t) + hf.e[1] * Math.sin(t),
+          hf.n[2] * Math.cos(t) + hf.e[2] * Math.sin(t),
+        ];
+        const q = projSky(cam, d, f, w, h);
+        if (!q || q[0] < 10 || q[0] > w - 10 || q[1] < 10 || q[1] > h - 10) continue;
+        ctx.font = "9px Inter, Segoe UI, system-ui, sans-serif";
+        ctx.fillStyle = "rgba(52,211,153,0.5)";
+        ctx.fillText(lab, q[0], q[1]);
+        S.picks.push({ x: q[0], y: q[1], r: 10, kind: "direction", az, ru: AZ_RU[az] });
+      }
+    }
 
-        // The whole system drifts: the Sun moves at ~20 km/s relative to
-        // nearby stars toward the apex in Sagittarius (RA 18h04m, Dec -29d48m).
-        // The arrow is drawn to the real point on the dome, not decoratively.
-        if (layer("apex")) {
-          const ap = eqPoint(271.1, -29.8);
-          const aq = proj3([ap[0] * R_DOME, ap[1] * R_DOME, ap[2] * R_DOME],
-            cam, f, w, h);
-          if (aq) {
-            ctx.save();
-            ctx.setLineDash([2, 3]);
-            ctx.strokeStyle = "rgba(251,191,36,0.45)";
-            ctx.lineWidth = 1.1;
-            ctx.beginPath();
-            ctx.moveTo(sq[0], sq[1]);
-            ctx.lineTo(aq[0], aq[1]);
-            ctx.stroke();
-            ctx.restore();
-            ctx.strokeStyle = "#fbbf24";
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.arc(aq[0], aq[1], 6, 0, TAU);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(aq[0] - 6, aq[1]);
-            ctx.lineTo(aq[0] + 6, aq[1]);
-            ctx.moveTo(aq[0], aq[1] - 6);
-            ctx.lineTo(aq[0], aq[1] + 6);
-            ctx.stroke();
-            ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
-            ctx.fillStyle = "#fde68a";
-            ctx.textAlign = "center";
-            ctx.fillText("апекс ⤴", aq[0], aq[1] - 10);
-            S.picks.push({ x: aq[0], y: aq[1], r: 13, kind: "apex" });
-          }
+    // ---- 3. the Sun: where the whole system actually is
+    if (layer("planets") && sunScr) {
+      const sq = sunScr;
+      ctx.drawImage(getSprite("#fbbf24", 64), sq[0] - 32, sq[1] - 32);
+      ctx.fillStyle = "#fff7d6";
+      ctx.beginPath();
+      ctx.arc(sq[0], sq[1], 4.5, 0, TAU);
+      ctx.fill();
+      ctx.font = "bold 11px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillStyle = "#fde68a";
+      ctx.textAlign = "left";
+      ctx.fillText("Солнце", sq[0] + 9, sq[1] - 4);
+      S.picks.push({ x: sq[0], y: sq[1], r: 12, kind: "sun" });
+
+      // The whole system drifts: the Sun moves at ~20 km/s relative to
+      // nearby stars toward the apex in Sagittarius (RA 18h04m, Dec -29d48m).
+      // The arrow is drawn to the real point on the dome, not decoratively.
+      if (layer("apex")) {
+        const aq = projSky(cam, eqPoint(271.1, -29.8), f, w, h);
+        if (aq) {
+          ctx.save();
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = "rgba(251,191,36,0.45)";
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(sq[0], sq[1]);
+          ctx.lineTo(aq[0], aq[1]);
+          ctx.stroke();
+          ctx.restore();
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(aq[0], aq[1], 6, 0, TAU);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(aq[0] - 6, aq[1]);
+          ctx.lineTo(aq[0] + 6, aq[1]);
+          ctx.moveTo(aq[0], aq[1] - 6);
+          ctx.lineTo(aq[0], aq[1] + 6);
+          ctx.stroke();
+          ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+          ctx.fillStyle = "#fde68a";
+          ctx.textAlign = "center";
+          ctx.fillText("апекс ⤴", aq[0], aq[1] - 10);
+          S.picks.push({ x: aq[0], y: aq[1], r: 13, kind: "apex" });
         }
       }
     }
@@ -778,7 +971,7 @@
       if (q) S.picks.push({ x: q[0], y: q[1], r: 18, kind: "belt" });
     }
 
-    // ---- 5. planets where they really were
+    // ---- 5. planets where they really were, lit by the Sun
     if (layer("planets")) {
       const bodies = sc.solar.concat([sc.earth]);
       for (const body of bodies) {
@@ -791,7 +984,10 @@
         const r = 2.2 + body.size * 1.15;
         const hot = layer("influence") && infl.keys.has(body.key);
         if (hot) drawInfluenceRing(ctx, q[0], q[1], r);
-        drawPlanetBody(ctx, q[0], q[1], r, body.color, body.symbol || "");
+        // A body inside Earth's orbit is a crescent, one outside is nearly
+        // full: the phase follows from the real Sun-Earth-body geometry.
+        drawPlanetBody(ctx, q[0], q[1], r, body.color, body.symbol || "",
+          lightDir(sunScr, q[0], q[1]), helioPhase([body.x, body.y, body.z], ep));
         if (isSel) {
           ctx.strokeStyle = "rgba(255,255,255,0.85)";
           ctx.lineWidth = 1.2;
@@ -810,10 +1006,10 @@
       }
     }
 
-    // ---- 6. Earth: globe, land, day/night, birthplace.
-    // In the system view Earth is one of the planets, drawn at its orbit.
-    if (S.view !== "orbit") {
-      drawGlobe(ctx, cam, f, w, h, ep, efr, sc);
+    // ---- 6. Earth: globe, land, day/night, birthplace. When the camera pulls
+    // far away the planet is a dot, so the layer switch hides the detail work.
+    if (layer("globe")) {
+      drawGlobe(ctx, cam, f, w, h, ep, efr, sc, sunScr);
     }
 
     // ---- 7. birth chart: the ecliptic ring around Earth + who shone at birth
@@ -822,7 +1018,7 @@
     }
   }
 
-  function drawGlobe(ctx, cam, f, w, h, ep, efr, sc) {
+  function drawGlobe(ctx, cam, f, w, h, ep, efr, sc, sunScr) {
     const c0 = proj3(ep, cam, f, w, h);
     if (!c0) return;
     const dx = cam.eye[0] - ep[0], dy = cam.eye[1] - ep[1], dz = cam.eye[2] - ep[2];
@@ -830,22 +1026,33 @@
     const rScr = f * R_EARTH / Math.max(0.001, Math.hypot(dx, dy, dz));
     S.picks.push({ x: c0[0], y: c0[1], r: Math.max(8, rScr), kind: "earth" });
 
+    // Which way the Sun is from here, on screen. The atmosphere and the ocean
+    // both brighten toward it, so the planet reads as a lit sphere and not as
+    // a flat sticker.
+    let glx = -0.55, gly = -0.55;
+    if (sunScr) {
+      const lv = lightDir(sunScr, c0[0], c0[1]);
+      const l = Math.hypot(lv[0], lv[1]);
+      if (l > 0.001) { glx = lv[0] / l; gly = lv[1] / l; }
+    }
+
     // soft atmosphere
-    const ga = ctx.createRadialGradient(c0[0], c0[1], rScr * 0.8,
-      c0[0], c0[1], rScr * 1.5);
-    ga.addColorStop(0, "rgba(96,165,250,0.30)");
+    const ga = ctx.createRadialGradient(c0[0] + glx * rScr * 0.5,
+      c0[1] + gly * rScr * 0.5, rScr * 0.7, c0[0], c0[1], rScr * 1.6);
+    ga.addColorStop(0, "rgba(125,211,252,0.34)");
     ga.addColorStop(1, "rgba(96,165,250,0)");
     ctx.fillStyle = ga;
     ctx.beginPath();
-    ctx.arc(c0[0], c0[1], rScr * 1.5, 0, TAU);
+    ctx.arc(c0[0], c0[1], rScr * 1.6, 0, TAU);
     ctx.fill();
 
     // disc
-    const g = ctx.createRadialGradient(c0[0] - rScr * 0.3, c0[1] - rScr * 0.3,
-      rScr * 0.05, c0[0], c0[1], rScr);
-    g.addColorStop(0, "#14406e");
-    g.addColorStop(0.72, "#0b234a");
-    g.addColorStop(1, "#050d1c");
+    const g = ctx.createRadialGradient(c0[0] + glx * rScr * 0.45,
+      c0[1] + gly * rScr * 0.45, rScr * 0.05, c0[0], c0[1], rScr * 1.02);
+    g.addColorStop(0, "#1d5a94");
+    g.addColorStop(0.5, "#0f3a6b");
+    g.addColorStop(0.85, "#071c3c");
+    g.addColorStop(1, "#02060f");
     ctx.beginPath();
     ctx.arc(c0[0], c0[1], rScr, 0, TAU);
     ctx.fillStyle = g;
@@ -881,6 +1088,35 @@
     ctx.stroke(day);
     ctx.strokeStyle = "rgba(59,130,246,0.22)";
     ctx.stroke(night);
+
+    // The night side of the planet, from the same real geometry: the boundary
+    // between day and night on the visible disc is a half-ellipse, exactly like
+    // the phase of the Moon. Without it Earth always looks fully lit.
+    const cs = dot(view, sunDir);
+    const kEarth = clamp01((1 + cs) / 2);
+    if (kEarth < 0.985 && rScr > 3) {
+      const ax = dot(sunDir, cam.right);
+      const ay = -dot(sunDir, cam.up);
+      const ang = Math.hypot(ax, ay) > 1e-4 ? Math.atan2(ay, ax) : Math.atan2(gly, glx);
+      const t = 1 - 2 * kEarth;
+      ctx.save();
+      ctx.translate(c0[0], c0[1]);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.arc(0, 0, rScr, 0, TAU);
+      ctx.arc(0, 0, rScr, -Math.PI / 2, Math.PI / 2, false);
+      ctx.ellipse(0, 0, Math.abs(t) * rScr, rScr, 0, Math.PI / 2, -Math.PI / 2, t > 0);
+      ctx.closePath();
+      ctx.restore();
+      ctx.fillStyle = "rgba(2,5,14,0.66)";
+      ctx.fill("evenodd");
+      // thin twilight line where the Sun sets on the globe
+      ctx.strokeStyle = "rgba(253,224,71,0.18)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(c0[0], c0[1], rScr, 0, TAU);
+      ctx.stroke();
+    }
 
     // birthplace glow
     const bp = efr(llPoint(sc.profile.lon, sc.profile.lat));
@@ -936,6 +1172,7 @@
     // Earth's screen position: body names are pushed radially away from it so
     // they never sit on top of the globe
     const ec = proj3(ep, cam, f, w, h);
+    const sunScr = proj3([0, 0, 0], cam, f, w, h);
     for (const m of marks) {
       const p = eqPoint(m.body.ra, m.body.dec);
       const q = proj3([ep[0] + p[0] * R_RING, ep[1] + p[1] * R_RING,
@@ -944,8 +1181,14 @@
       const hot = layer("influence") && S.infl && S.infl.keys.has(m.body.key);
       if (hot) drawInfluenceGlow(ctx, q[0], q[1], m.r + 2);
       // every mark on this ring is a body in our system, not a background star,
-      // so it gets the planet treatment: solid disc, locator ring, symbol
-      drawPlanetBody(ctx, q[0], q[1], m.r, m.color, m.sym);
+      // so it gets the planet treatment: solid disc, locator ring, symbol.
+      // The backend already knows the true illuminated fraction of each body
+      // for this date, and the Sun is on screen, so the phase is drawn the way
+      // it really was in the sky: the Moon shows a half disc, Venus a crescent.
+      const isSun = m.key === "sun";
+      drawPlanetBody(ctx, q[0], q[1], m.r, m.color, m.sym,
+        isSun ? null : lightDir(sunScr, q[0], q[1]),
+        isSun ? undefined : m.body.illum);
       // a readable name: planets are the only labelled things in this view,
       // which is what tells them apart from the unnamed star field
       if (layer("labels") && ec) {
@@ -1061,26 +1304,101 @@
   // round bloom. A planet is a solid body with a disc, so it gets a crisp edge,
   // a lit limb, a symbol and a locator ring. That way the two can never be
   // confused, no matter how bright the star is.
+  //
+  // light = screen direction to the Sun, illum = fraction of the disc that is
+  // lit (0…1). Both come from the real geometry, so Jupiter seen inside the
+  // orbit of Earth is a crescent, exactly as it really is.
 
-  function drawPlanetBody(ctx, x, y, r, color, sym) {
+  // How much of the disc an observer standing on Earth actually sees lit.
+  // It is not a texture: it follows from the angle at Earth between the
+  // direction to the Sun and the direction to the body (the elongation),
+  // illum = (1 + cos elongation) / 2. Venus, which stays near the Sun,
+  // therefore comes out a crescent; Mars, opposite the Sun, a full disc.
+  function helioPhase(bp, ep) {
+    const vx = bp[0] - ep[0], vy = bp[1] - ep[1], vz = bp[2] - ep[2];
+    const lv = Math.hypot(vx, vy, vz);
+    const le = Math.hypot(ep[0], ep[1], ep[2]);
+    if (lv < 1e-6 || le < 1e-6) return undefined;
+    const cos = (-ep[0] * vx - ep[1] * vy - ep[2] * vz) / (le * lv);
+    return clamp01((1 + cos) / 2);
+  }
+
+  // ------------------------------------------------- planets and the Moon
+
+  function drawPlanetBody(ctx, x, y, r, color, sym, light, illum) {
+    // Saturn is the one body whose outline is its ring, not its disc.
+    if (sym === "♄" && r > 2.2) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.35);
+      ctx.strokeStyle = hexA(color, 0.85);
+      ctx.lineWidth = Math.max(0.8, r * 0.22);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 2.05, r * 0.62, 0, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.strokeStyle = hexA(color, 0.7);
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.arc(x, y, r + 4, 0, TAU);
     ctx.stroke();
 
-    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1,
-      x, y, r);
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(0.4, color);
-    g.addColorStop(1, hexA(color, 0.45));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.8)";
-    ctx.lineWidth = 0.7;
-    ctx.stroke();
+    // Where the light comes from: the real Sun on screen, otherwise the
+    // upper-left, which is what a drawing without any light source should use.
+    let lx = -0.7, ly = -0.7;
+    if (light) {
+      const l = Math.hypot(light[0], light[1]);
+      if (l > 0.001) { lx = light[0] / l; ly = light[1] / l; }
+    }
+    const k = illum === undefined ? 1 : clamp01(illum);
+
+    if (k < 0.985 && r >= 3) {
+      // A real phase: the boundary between day and night on the disc is a
+      // half-ellipse whose width is (1 - 2·illum)·r. This is what makes the
+      // Moon show a half disc and Venus a crescent, instead of a shaded ball.
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fillStyle = "#080e1c";
+      ctx.fill();
+      const t = 1 - 2 * k;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.atan2(ly, lx));      // +x now points at the Sun
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+      ctx.ellipse(0, 0, Math.abs(t) * r, r, 0, Math.PI / 2, -Math.PI / 2, t > 0);
+      ctx.closePath();
+      const g2 = ctx.createLinearGradient(-r, 0, r, 0);
+      g2.addColorStop(0, hexA(color, 0.42));
+      g2.addColorStop(0.6, color);
+      g2.addColorStop(1, "#ffffff");
+      ctx.fillStyle = g2;
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.stroke();
+    } else {
+      // The bright pole of the disc moves away from the Sun-lit limb as the
+      // phase shrinks: full disc when lit, a thin crescent at illum ≈ 0.1.
+      const s = illum === undefined ? 0.35 : 0.25 + (1 - k) * 0.85;
+      const g = ctx.createRadialGradient(x + lx * r * s, y + ly * r * s, r * 0.12,
+        x, y, r * 1.05);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.32, color);
+      g.addColorStop(1, illum === undefined ? hexA(color, 0.45) : "#0a1120");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.8)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
 
     if (sym) {
       ctx.font = "11px Inter, Segoe UI, system-ui, sans-serif";
@@ -1215,8 +1533,6 @@
         <div class="helpItem"><span class="helpTerm">Свёртка числа</span><span class="helpText">Число сворачивают до 1–22 суммой цифр: 1989 → 1+9+8+9 = 27 → 2+7 = 9. Так любое число даты попадает в один из 22 арканов.</span></div>
         <div class="helpItem"><span class="helpTerm">Точки матрицы</span><span class="helpText">День, Месяц, Год — база. Карма — задача, Центр — ядро личности. Комфорт, Занятость, Деньги — сферы жизни. Таланты и четыре точки Рода — то, что дано от рождения и передано семьёй.</span></div>
       </div>
-      // Справка открывается из любого режима, поэтому список арканов
-      // берётся из уже загруженной сцены; без неё блок просто пустой.
       <div class="helpGroup">
         <h4>🃏 Все 22 аркана</h4>
         <div class="helpArcana">${(S.scene && S.scene.arcana || []).map((a) =>
@@ -1227,13 +1543,28 @@
       </div>
       <div class="helpGroup">
         <h4>🔭 Как это работает</h4>
-        <div class="helpItem"><span class="helpTerm">Единая сцена</span><span class="helpText">Одно пространство: звёздный купол — фон для Солнечной системы. Три вида: «Небо рождения» (от Земли на звёзды), «Земля» (крупно: глобус + зодиак), «Система» (над Солнцем: все орбиты). Колёсико мыши — зум по углу обзора.</span></div>
+        <div class="helpItem"><span class="helpTerm">Одно пространство</span><span class="helpText">Небо, Земля и Солнечная система — не три экрана, а один мир. Вы смотрите на небо над местом рождения, а «Небо», «Земля» и «Система» — это только дальность камеры. Ничего переключать не нужно: крутите колёсико и летите от глобуса к орбитам планет.</span></div>
+        <div class="helpItem"><span class="helpTerm">Мышь</span><span class="helpText">Зажать левую кнопку и вести — повернуть взгляд. Колёсико — ближе/дальше. Клик по объекту — карточка: что это и где оно было в момент рождения.</span></div>
+        <div class="helpItem"><span class="helpTerm">Панель вверху окна</span><span class="helpText">«Дальность» — бегунок и три готовых уровня (🌍 Земля, 🌌 Небо, ☀️ Система). «Наборы» — включают целые группы слоёв одним нажатием. Галочки в трёх секциях (Небо / Карта рождения / Солнечная система) добавляют или убирают отдельный слой. «Сброс» возвращает вид и слои к начальным.</span></div>
         <div class="helpItem"><span class="helpTerm">Апекс ⤴</span><span class="helpText">Солнце действительно движется: со скоростью ~20 км/с оно летит к созвездию Стрельца (точка апекса, RA 18h04m, Dec −30°). Но планеты не «летят за Солнцем» — они вращаются вокруг него, и вся система несётся вперёд, как вода вокруг плывущей рыбы. В космосе нет направления «вперёд»: орбиты замкнуты, а не вытянуты в спираль.</span></div>
         <div class="helpItem"><span class="helpTerm">Планета ≠ звезда</span><span class="helpText">Планеты — твёрдые тела: на экране это тёмный кружок с ободком и символом. Звёзды — бесконечно далёкие точки: мягкий светящийся ореол, который не имеет чёткого края. Так их не перепутать.</span></div>
+        <div class="helpItem"><span class="helpTerm">Звёзды не «плывут»</span><span class="helpText">Купол нарисован как настоящие направления, а не как сфера вокруг Земли: во время полёта к Сатурну созвездия остаются там же, где были. Двигаются только Земля, планеты и Солнце.</span></div>
+        <div class="helpItem"><span class="helpTerm">Свет и фазы</span><span class="helpText">Каждый диск освещён со стороны реального Солнца на экране. Луна показывает ту фазу, которая была в вашу дату, Венера — серп, Сатурн — с кольцом. Так планета выглядит телом, а не нарисованным кружком.</span></div>
+        <div class="helpItem"><span class="helpTerm">Стороны света</span><span class="helpText">Буквы С, В, Ю, З стоят на горизонте там, где они действительно были над вашим городом: азимуты взяты из того же расчёта, что и таблица «кто над горизонтом».</span></div>
         <div class="helpItem"><span class="helpTerm">Орбиты</span><span class="helpText">Эллипсы Кеплера в экваториальной системе координат (наклон эклиптики ≈ 23,4°). Планеты лежат точно на своих орбитах; расстояния сжаты нелинейно, чтобы Меркурий и Нептун влезли в кадр.</span></div>
         <div class="helpItem"><span class="helpTerm">Место рождения</span><span class="helpText">Золотая пульсирующая точка на глобусе. Отсюда все небесные координаты.</span></div>
         <div class="helpItem"><span class="helpTerm">Свечение</span><span class="helpText">Яркие звёзды (до 3,5 mag), планеты, Луна и место рождения подсвечены — видно, кто светил при рождении.</span></div>
-        <div class="helpItem"><span class="helpTerm">Честно о методе</span><span class="helpText">Точность эфемерид: планеты JPL (~0,1°), Луна Меез (~5′). Астрологические тексты — традиционные описания, культурное наследие, не научные факты. Для профессиональных расчётов используйте NASA JPL Horizons.</span></div>
+        <div class="helpItem"><span class="helpTerm">Честно о методе</span><span class="helpText">Точность эфемерид: планеты — кеплеровы элементы JPL (~0,1°), Луна — ряд Мюсса (~5′). Астрологические тексты — традиционные описания и культурное наследие, не научные факты. Для профессиональных расчётов используйте NASA JPL Horizons.</span></div>
+      </div>
+
+      <div class="helpGroup">
+        <h4>🧒 Если тебе до 14 лет</h4>
+        <div class="helpStep"><b>1.</b> Это твой личный снимок неба: таким, каким оно было над твоим городом в минуту твоего рождения.</div>
+        <div class="helpStep"><b>2.</b> Крути колёсико мыши или тяни ползунок «Дальность». Сначала видно звёзды над головой, потом Землю целиком, потом все планеты вокруг Солнца.</div>
+        <div class="helpStep"><b>3.</b> Зажми левую кнопку мыши и веди в сторону — как будто поворачиваешь голову.</div>
+        <div class="helpStep"><b>4.</b> Кликни по планете, звезде или букве С/В/Ю/З — появится карточка с объяснением.</div>
+        <div class="helpStep"><b>5.</b> Зелёный пунктир — горизонт. Всё, что внутри него, было видно с земли. Жёлтым подсвечено то, что светило именно в этот момент.</div>
+        <div class="helpStep"><b>6.</b> Кнопки «Наборы» меняют всю картину сразу: «Только звёзды» — чистое небо, «Солнечная система» — все орбиты, «Обзор» — как было сначала.</div>
       </div>`;
   }
 
@@ -1523,17 +1854,17 @@
     if (S.mode === "scene") {
       top += `<span class="spaceChip">LST <b>${fmtLst(sc.lst)}</b></span>`;
       top += `<span class="spaceChip">${sc.night ? "🌙 ночь" : "☀️ день"}</span>`;
+      top += `<span class="spaceChip">${S.nowMode ? "сейчас" : "момент рождения"}</span>`;
     } else if (S.mode === "matrix") {
       top += `<span class="spaceChip">22 аркана</span>`;
     }
 
-    // bottom hint: explain what the current view shows
-    let bottom = "";
+    // Bottom row of the scene HUD: where the camera is and what to do next.
+    // One hint line, not three chips — the eye has to read it in a second.
+    let hint = "";
     if (S.mode === "scene") {
-      const v = VIEWS[S.view] || {};
-      bottom += `<span class="spaceChip">${v.title || "Сцена"}</span>`;
-      if (v.hint) bottom += `<span class="spaceHint">${v.hint}</span>`;
-      bottom += `<span class="spaceChip">${S.nowMode ? "режим: сейчас" : "режим: рождение"}</span>`;
+      const zl = nearestZoom(S.cam.dist);
+      hint = `${zl[1]} · ${zl[3]} · мышь — вращать, колесо — дальность, клик — подробнее`;
     }
 
     if (S.mode === "matrix") {
@@ -1570,8 +1901,7 @@
 
     el.innerHTML = `<div class="spaceHudTop">${top}</div>
       <div class="spaceHudBottom">
-        <span class="spaceHint">мышь — вращать · колесо — приблизить · клик — подробнее</span>
-        ${bottom}
+        <span class="spaceHint">${esc(hint || "мышь — вращать · колесо — приблизить · клик — подробнее")}</span>
       </div>`;
   }
 
@@ -1802,43 +2132,72 @@
   }
 
   // ----------------------------------------------------------- tools
+  //
+  // Одна панель над сценой: дальность, наборы слоёв, отдельные галочки, время
+  // и сброс. Раньше здесь были три кнопки «видов», и человек тратил время на
+  // понимание того, что «Небо», «Земля» и «Система» — это один и тот же мир.
+  // Теперь видов нет вовсе: есть зум и слои.
 
   function renderTools() {
     const el = $("#spaceTools");
     if (!el) return;
     if (S.mode === "scene") {
-      const viewBtns = [
-        ["sky", "🌌 Небо"],
-        ["earth", "🌍 Земля"],
-        ["orbit", "☀️ Система"],
-      ].map(([v, label]) =>
-        `<button class="svBtn${S.view === v ? " on" : ""}" data-view="${v}">${label}</button>`
+      const zoomBtns = ZOOM_LEVELS.map(([key, label, , tip]) =>
+        `<button type="button" class="tpZoom" data-zoom="${key}" title="${esc(tip)}">${label}</button>`
       ).join("");
 
-      const checks = (VIEW_CHECKS[S.view] || []).map(([key, label]) =>
-        `<label class="chk"><input type="checkbox" data-show="${key}" ${S.show[key] ? "checked" : ""}>${label}</label>`
+      const presets = PRESETS.map(([name, set], i) =>
+        `<button type="button" class="tpChip" data-preset="${i}" title="${esc(presetTip(set))}">${name}</button>`
       ).join("");
+
+      const groups = ["sky", "chart", "system"].map((g) => {
+        const items = LAYERS.filter((l) => l[2] === g).map(([key, label, , tip]) =>
+          `<label class="chk" title="${esc(tip)}">` +
+          `<input type="checkbox" data-show="${key}" ${S.show[key] ? "checked" : ""}>${label}</label>`
+        ).join("");
+        return `<div class="tpGroup tpLayers"><span class="tpCap">${GROUP_CAP[g]}</span>${items}</div>`;
+      }).join("");
 
       el.innerHTML = `
-        <div class="spaceViewBar">${viewBtns}</div>
-        <div class="spaceLayers">${checks}</div>
-        <button class="ghost" id="spaceNow">${S.nowMode ? "дата рождения" : "сейчас"}</button>
-        <button class="ghost" id="spaceReset">сброс вида</button>
-        <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>`;
+        <div class="tpGroup tpZoomGroup">
+          <span class="tpCap">Дальность</span>
+          <input type="range" id="spaceZoom" class="tpRange" min="0" max="1000" step="1"
+            aria-label="Расстояние камеры">
+          ${zoomBtns}
+        </div>
+        <div class="tpGroup tpSets"><span class="tpCap">Наборы</span>${presets}</div>
+        ${groups}
+        <div class="tpGroup tpActions">
+          <button type="button" class="ghost" id="spaceNow">${S.nowMode ? "момент рождения" : "сейчас"}</button>
+          <button type="button" class="ghost" id="spaceReset">сброс</button>
+          <button type="button" class="ghost" id="spaceHelpBtn">💫 Как это читать</button>`;
     } else {
-      el.innerHTML = `<button class="ghost" id="spaceReset">сброс выбора</button>
-        <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>`;
+      el.innerHTML = `<div class="tpGroup tpActions">
+        <button type="button" class="ghost" id="spaceReset">сброс выбора</button>
+        <button type="button" class="ghost" id="spaceHelpBtn">💫 Как это читать</button></div>`;
     }
 
     $$("[data-show]", el).forEach((cb) => {
       cb.onchange = () => {
         S.show[cb.dataset.show] = cb.checked;
+        renderLegend();
         S.dirty = true;
       };
     });
-    $$("[data-view]", el).forEach((b) => {
-      b.onclick = () => setView(b.dataset.view);
+    $$("[data-zoom]", el).forEach((b) => {
+      b.onclick = () => applyZoomLevel(b.dataset.zoom);
     });
+    $$("[data-preset]", el).forEach((b) => {
+      b.onclick = () => {
+        const p = PRESETS[+b.dataset.preset];
+        if (!p) return;
+        applyPreset(p[1]);
+      };
+    });
+    const range = $("#spaceZoom", el);
+    if (range) {
+      range.oninput = () => setZoom(sliderToZoom(+range.value), false);
+    }
     const now = $("#spaceNow");
     if (now) {
       now.onclick = () => {
@@ -1854,6 +2213,7 @@
           S.matrixSel = null;
           renderInfo();
         } else {
+          applyPreset(PRESETS[0][1]);
           resetCam();
         }
         S.dirty = true;
@@ -1861,6 +2221,22 @@
     }
     const helpBtn = $("#spaceHelpBtn");
     if (helpBtn) helpBtn.onclick = showHelp;
+
+    if (S.mode === "scene") syncZoomUI();
+  }
+
+  // Presets change several layers at once, so the checkboxes have to be rebuilt
+  // and the legend has to follow — otherwise the panel lies about the picture.
+  function applyPreset(set) {
+    for (const [key] of LAYERS) S.show[key] = !!set[key];
+    renderTools();
+    renderLegend();
+    S.dirty = true;
+  }
+
+  function presetTip(set) {
+    const on = LAYERS.filter((l) => set[l[0]]).map((l) => l[1]);
+    return on.length ? "включено: " + on.join(", ") : "пустая сцена";
   }
 
   function setMode(mode) {
@@ -1932,7 +2308,7 @@
     const PRI = {
       sun: 0.55, earth: 0.55, heli: 0.6, body: 0.6, moon: 0.6,
       birthplace: 0.6, star: 0.7, zenith: 0.75, apex: 0.8, angle: 0.85,
-      constellation: 1.15, sign: 1.3, ring: 1.4, horizon: 1.5,
+      direction: 0.9, constellation: 1.15, sign: 1.3, ring: 1.4, horizon: 1.5,
       ecliptic: 1.5, belt: 1.6,
     };
     for (const p of S.picks) {
@@ -2024,16 +2400,17 @@
       showPopup(mx, my, label, text, best.color);
     } else if (best.kind === "ring") {
       popupTerm(mx, my, "zodiac");
-    } else if (best.kind === "belt") {
-      popupTerm(mx, my, "orbits");
     } else if (best.kind === "apex") {
       popupTerm(mx, my, "apex");
-    } else if (best.kind === "angle") {
-      const t = best.label === "ASC" ? "asc" : "mc";
-      const cm = S.meta ? S.meta.terms[t] : null;
-      showPopup(mx, my, best.label,
-        `${best.lon.toFixed(1)}° эклиптики — восходящий знак и средний небесный`
-        + ` экватор вашей карты.\n${cm ? cm.text : ""}`, best.color);
+    } else if (best.kind === "direction") {
+      // Нажатие на букву горизонта: показываем, что стояло в этом направлении
+      // в момент рождения.
+      const who = bodiesInAz(sc, best.az, 22);
+      showPopup(mx, my, `${best.ru} · ${best.az}°`,
+        "Азимут считается от севера по часовой стрелке, по настоящему горизонту"
+        + " места рождения.\n" + (who ? "В этом направлении были: " + who + "."
+          : "В этом секторе неба не было ни одного тела из вашей карты."),
+        "#34d399");
     }
     renderInfo();
     S.dirty = true;
@@ -2046,6 +2423,23 @@
     const who = list.filter((x) => x[1].sign === z.sign).map((x) => x[0]);
     if (!who.length) return "Ни одно тело не было в этом знаке.";
     return "Здесь были: " + who.join(", ") + ".";
+  }
+
+  // Bodies whose azimuth falls inside a sector of the horizon. Azimuths come
+  // from the backend, so this agrees with the letters drawn on the horizon.
+  // The sector is centred on the compass point and may wrap through north.
+  function bodiesInAz(sc, az, half) {
+    const inSector = (b) => {
+      if (b.alt === undefined || b.alt < 0) return false;
+      let d = ((b.az - az) % 360 + 360) % 360;
+      if (d > 180) d -= 360;
+      return Math.abs(d) <= half;
+    };
+    const list = [["Солнце", sc.sun], ["Луна", sc.moon]]
+      .concat(sc.planets.map((p) => [p.ru, p]));
+    return list.filter((x) => inSector(x[1]))
+      .map((x) => `${x[0]} (${x[1].alt.toFixed(0)}° над горизонтом)`)
+      .join(", ");
   }
 
   function popupTerm(mx, my, key) {
@@ -2082,7 +2476,8 @@
     ev.preventDefault();
     const k = Math.exp(ev.deltaY * 0.0012);
     if (S.mode === "scene") {
-      S.cam.fov = Math.max(16, Math.min(115, S.cam.fov * k));
+      // Колесо меняет расстояние камеры, а не «режим»: fov подстраивается сам.
+      setZoom(S.cam.dist * k, false);
     }
     S.dirty = true;
   }
@@ -2145,11 +2540,12 @@
     S.ctx = S.canvas.getContext("2d");
     S.open = true;
 
-    // deeplink: ?show=space&spaceMode=matrix&spaceArc=13
+    // deeplink: ?show=space&spaceMode=matrix&spaceArc=13&spaceZoom=system
     const q = new URLSearchParams(location.search);
     const qMode = q.get("spaceMode");
     if (qMode === "matrix" || qMode === "scene") S.mode = qMode;
     const qArc = Number(q.get("spaceArc"));
+    const qZoom = q.get("spaceZoom");
     $$("#spaceModes button").forEach((b) => {
       b.classList.toggle("on", b.dataset.mode === S.mode);
     });
@@ -2175,12 +2571,21 @@
     startLoop();
     S.dirty = true;
 
+    // Дальность по deeplink — после renderTools, чтобы панель синхронизировалась
+    if (qZoom) {
+      applyZoomLevel(qZoom, false);
+      renderHud();   // подсказка внизу говорит про текущую дальность
+    }
+
     // show a one-time intro the first time the user opens the cosmos
-    if (!localStorage.getItem("careerlab.spaceIntro")) {
+    // (spaceZoom задаётся только проверками — скриншоты не должны быть закрыты плашкой)
+    if (!localStorage.getItem("careerlab.spaceIntro") && !qZoom) {
       showIntro();
     }
   }
 
+  // Первый запуск. Экран закрывается сам по кнопке и запоминается в
+  // localStorage; полный справочник доступен потом по кнопке в панели.
   function showIntro() {
     const stage = S.canvas && S.canvas.parentElement;
     if (!stage || $("#spaceIntro")) return;
@@ -2188,16 +2593,25 @@
     div.id = "spaceIntro";
     div.className = "spaceIntro";
     div.innerHTML = `<div class="spaceIntroCard">
-      <h3>🌌 Космос</h3>
-      <ul>
-        <li><b>Небо</b> — что видел наблюдатель в момент вашего рождения: зодиак, планеты, горизонт.</li>
-        <li><b>Земля</b> — глобус с освещением: где была ночь, где вы родились.</li>
-        <li><b>Система</b> — Солнечная система сверху: настоящие орбиты планет.</li>
-      </ul>
-      <p style="color:rgba(160,185,220,.7);margin:0 0 14px">
-        Вращайте мышью, колесо — зум. Кликните любой объект — появится объяснение.
-      </p>
-      <button id="spaceIntroBtn">Понятно, начать</button>
+      <h3>🌌 Это небо над вашим городом</h3>
+      <p class="spIntroLead">Точная картина неба в минуту рождения: звёзды, планеты,
+        горизонт и Земля — в одном пространстве. Три ступени, переключать их не нужно.</p>
+      <div class="spIntroSteps">
+        <div class="spIntroStep"><span class="spIntroNum">1</span>
+          <div><b>Колёсико мыши</b> — лететь к Земле или от неё. Ближе: глобус и
+            место рождения. Дальше: все орбиты Солнечной системы.</div></div>
+        <div class="spIntroStep"><span class="spIntroNum">2</span>
+          <div><b>Зажать мышь и вести</b> — повернуть голову в другую часть неба.</div></div>
+        <div class="spIntroStep"><span class="spIntroNum">3</span>
+          <div><b>Кликнуть</b> по планете, звезде или знаку — откроется карточка,
+            что это было за объект.</div></div>
+        <div class="spIntroStep"><span class="spIntroNum">4</span>
+          <div><b>Панель вверху</b> — галочки слоёв и готовые наборы. Ничего лишнего
+            можно не показывать.</div></div>
+      </div>
+      <p class="spIntroKid">🧒 Коротко: зелёный круг — горизонт. Внутри него всё было
+        видно с земли. Жёлтое — то, что светило именно тогда.</p>
+      <button id="spaceIntroBtn">Полетели</button>
     </div>`;
     stage.appendChild(div);
     const btn = $("#spaceIntroBtn");

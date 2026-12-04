@@ -1042,8 +1042,8 @@ label.check input[type="checkbox"] {
 }
 
 .spaceTools {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin-left: auto;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 11px 0 0;
 }
 
 .spaceTools .chk {
@@ -1054,39 +1054,58 @@ label.check input[type="checkbox"] {
 
 .spaceTools .chk input { width: auto; margin: 0; accent-color: var(--accent); }
 
-.spaceTools button { padding: 5px 10px; font-size: 12px; }
+/* Только кнопки действий: .tpZoom/.tpChip красятся своими классами, и общий
+   селектор перебивал бы их padding и размер шрифта. */
+.spaceTools .tpActions button { padding: 5px 10px; font-size: 12px; }
 
-/* ——— view switcher: segmented control ——— */
-.spaceViewBar {
-  display: inline-flex; gap: 2px; border-radius: 8px; overflow: hidden;
-  border: 1px solid var(--line); background: rgba(56, 189, 248, .04);
+/* ——— toolbar: one scene, distance + layer groups ——— */
+.tpGroup {
+  display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 4px 9px; border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(56, 189, 248, .035);
 }
-.svBtn {
-  font-size: 12px; padding: 4px 12px;
-  border: none; background: transparent; color: var(--muted);
-  cursor: pointer; transition: background .15s, color .15s;
+.tpCap {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--muted); white-space: nowrap;
 }
-.svBtn.on {
-  background: rgba(56, 189, 248, .12); color: #fff;
-}
-.svBtn:hover:not(.on) { background: rgba(56, 189, 248, .06); }
+.tpLayers { align-items: center; }
+.tpActions { border-color: transparent; background: transparent; padding-left: 0; }
 
-/* ——— layer checkboxes ——— */
-.spaceLayers {
-  display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap;
+/* zoom presets read as one segmented control: they are the same axis */
+.tpZoom {
+  font-size: 11.5px; padding: 3px 9px; border: 1px solid var(--line);
+  border-radius: 7px; background: transparent; color: var(--muted);
+  cursor: pointer; transition: background .15s, color .15s, border-color .15s;
 }
+.tpZoom.on {
+  background: rgba(56, 189, 248, .14); border-color: rgba(56, 189, 248, .45);
+  color: #fff;
+}
+.tpZoom:hover:not(.on) { background: rgba(56, 189, 248, .06); color: #dbe7fa; }
 
-.spaceViews {
-  display: inline-flex; gap: 6px; align-items: center;
-  padding: 2px 6px; border: 1px solid var(--line); border-radius: 8px;
-  background: rgba(56, 189, 248, .04);
+/* layer-set buttons: smaller than zoom, they change content, not position */
+.tpChip {
+  font-size: 11px; padding: 3px 8px; border: 1px solid rgba(148, 163, 184, .22);
+  border-radius: 999px; background: transparent; color: var(--muted);
+  cursor: pointer; white-space: nowrap;
 }
-.spaceViews button {
-  font-size: 11px; padding: 3px 8px;
-  border-color: rgba(56, 189, 248, .2);
+.tpChip:hover { border-color: rgba(251, 191, 36, .5); color: #fde68a; }
+
+/* the range is exponential inside (see sliderToZoom), linear here */
+.tpRange {
+  -webkit-appearance: none; appearance: none;
+  width: 128px; height: 4px; border-radius: 999px; margin: 0 2px;
+  background: linear-gradient(90deg, #60a5fa, #a78bfa, #fbbf24);
+  outline: none; cursor: ew-resize;
 }
-.spaceViews button:disabled {
-  opacity: 1; color: var(--text); border-color: var(--accent);
+.tpRange::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--accent); cursor: ew-resize;
+}
+.tpRange::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--accent); cursor: ew-resize;
 }
 
 .spaceStage {
@@ -1208,9 +1227,27 @@ label.check input[type="checkbox"] {
   background: rgba(8,14,26,.96); border: 1px solid rgba(56,189,248,.22);
   border-radius: 16px; color: #c7d6ef; font-size: 13px; line-height: 1.55;
 }
-.spaceIntroCard h3 { margin: 0 0 12px; font-size: 16px; color: #fff; }
+.spaceIntroCard h3 { margin: 0 0 10px; font-size: 16px; color: #fff; }
 .spaceIntroCard ul { margin: 0 0 16px; padding-left: 18px; }
 .spaceIntroCard li { margin-bottom: 6px; }
+.spIntroLead { margin: 0 0 14px; color: #93aacd; font-size: 12.5px; }
+.spIntroSteps { display: grid; gap: 9px; margin-bottom: 14px; }
+.spIntroStep {
+  display: flex; gap: 10px; align-items: flex-start;
+  font-size: 12.5px; line-height: 1.5; color: #c7d6ef;
+}
+.spIntroStep b { color: #fff; }
+.spIntroNum {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 700; color: #04121f;
+  background: linear-gradient(140deg, #7dd3fc, #a78bfa);
+}
+.spIntroKid {
+  margin: 0 0 16px; padding: 9px 11px; border-radius: 10px;
+  border: 1px solid rgba(52,211,153,.24); background: rgba(52,211,153,.06);
+  font-size: 12px; line-height: 1.5; color: #a7f3d0;
+}
 .spaceIntroCard button {
   display: block; margin: 0 auto; padding: 7px 22px;
   background: rgba(56,189,248,.14); border: 1px solid rgba(56,189,248,.32);
@@ -1415,8 +1452,13 @@ label.check input[type="checkbox"] {
   color: var(--muted); font-size: 13px; background: rgba(4, 7, 15, .55);
 }
 
+/* На узком экране панель остаётся читаемой: группы в столбик, бегунок во всю
+   ширину, чекбоксы в две колонки. */
 @media (max-width: 1000px) {
-  .spaceTools { margin-left: 0; }
+  .tpGroup { width: 100%; }
+  .tpRange { flex: 1 1 120px; width: auto; }
+  .tpLayers { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  .tpCap { grid-column: 1 / -1; }
 }
 
 /* ------------------------------------------------------- space popups */
@@ -1472,6 +1514,14 @@ label.check input[type="checkbox"] {
 .helpText {
   color: #a8c4e8; line-height: 1.5;
 }
+
+/* Детальный блок инструкции: шаги, а не словарь терминов. */
+.helpStep {
+  padding: 5px 0; border-bottom: 1px solid rgba(35, 50, 78, .35);
+  font-size: 12.5px; line-height: 1.55; color: #a8c4e8;
+}
+.helpStep:last-child { border-bottom: 0; }
+.helpStep b { color: #7dd3fc; }
 
 /* Список арканов внутри справки — компактная сетка карточек. */
 .helpArcana {
