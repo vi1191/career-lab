@@ -1071,19 +1071,7 @@ label.check input[type="checkbox"] {
 .tpLayers { align-items: center; }
 .tpActions { border-color: transparent; background: transparent; padding-left: 0; }
 
-/* zoom presets read as one segmented control: they are the same axis */
-.tpZoom {
-  font-size: 11.5px; padding: 3px 9px; border: 1px solid var(--line);
-  border-radius: 7px; background: transparent; color: var(--muted);
-  cursor: pointer; transition: background .15s, color .15s, border-color .15s;
-}
-.tpZoom.on {
-  background: rgba(56, 189, 248, .14); border-color: rgba(56, 189, 248, .45);
-  color: #fff;
-}
-.tpZoom:hover:not(.on) { background: rgba(56, 189, 248, .06); color: #dbe7fa; }
-
-/* layer-set buttons: smaller than zoom, they change content, not position */
+/* zoom presets and slider: one control, no buttons */
 .tpChip {
   font-size: 11px; padding: 3px 8px; border: 1px solid rgba(148, 163, 184, .22);
   border-radius: 999px; background: transparent; color: var(--muted);

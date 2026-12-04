@@ -550,12 +550,6 @@
       const v = String(zoomToSlider(S.cam.dist));
       if (range.value !== v) range.value = v;
     }
-    const near = nearestZoom(S.cam.dist)[0];
-    if (root) {
-      $$("[data-zoom]", root).forEach((b) => {
-        b.classList.toggle("on", b.dataset.zoom === near);
-      });
-    }
   }
 
   // -------------------------------------------------------------- legend
@@ -671,7 +665,7 @@
       ctx.fill();
     }
 
-    // stars, with glow for the bright ones
+    // stars: bright ones get diffraction spikes, faint ones are dots
     const st = S.sky.stars;
     const n = st.length / 4;
     const bright = [];
@@ -691,12 +685,7 @@
     ctx.globalAlpha = 1;
     for (const [x, y, mag, bv] of bright) {
       const col = STAR_COLORS[starColorIdx(bv)];
-      const sz = Math.min(52, Math.max(18, 14 + (3.4 - mag) * 7));
-      ctx.drawImage(getSprite(col, sz), x - sz / 2, y - sz / 2);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(1.1, (6.4 - mag) * 0.4), 0, TAU);
-      ctx.fill();
+      drawStarBloom(ctx, x, y, mag, col);
     }
 
     if (layer("constellations")) {
@@ -1298,6 +1287,36 @@
     return c;
   }
 
+  // Дифракционные лучи для ярких звёзд: крест из четырёх лучей, как на
+  // настоящих фотографиях через телескоп. Это не «красивость» — звёзды
+  // так выглядят из-за дифракции на вторичном зеркале и щелевидной диафрагме.
+  function drawStarBloom(ctx, x, y, mag, color) {
+    const L = Math.max(0, 3.2 - mag);   // brightness: 0 for mag 3.2, ~3 for mag 0
+    const len = 8 + L * 12;             // length of the spikes in px
+    const alpha = Math.min(0.85, 0.25 + L * 0.2);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.8;
+    ctx.globalAlpha = alpha;
+    // four spikes, slightly rotated so they are not perfectly axis-aligned
+    for (let k = 0; k < 4; k++) {
+      const ang = (k * Math.PI / 2) + 0.12;
+      const dx = Math.cos(ang) * len, dy = Math.sin(ang) * len;
+      ctx.beginPath();
+      ctx.moveTo(x - dx, y - dy);
+      ctx.lineTo(x + dx, y + dy);
+      ctx.stroke();
+    }
+    // central glow dot
+    ctx.globalAlpha = Math.min(1, alpha + 0.2);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, 1.2 + L * 0.3, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // ------------------------------------------------- planet vs star marks
   //
   // A star is a point source at infinity: on screen it can only ever be a soft
@@ -1331,18 +1350,23 @@
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(-0.35);
-      ctx.strokeStyle = hexA(color, 0.85);
-      ctx.lineWidth = Math.max(0.8, r * 0.22);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * 2.05, r * 0.62, 0, 0, TAU);
-      ctx.stroke();
+      // Ring: multiple strokes with decreasing alpha = a ring system, not a hoop.
+      const lw = Math.max(0.8, r * 0.22);
+      for (let k = 0; k < 3; k++) {
+        ctx.strokeStyle = hexA(color, 0.9 - k * 0.28);
+        ctx.lineWidth = lw * (1 - k * 0.3);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * (2.05 - k * 0.18), r * (0.62 - k * 0.06), 0, 0, TAU);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    ctx.strokeStyle = hexA(color, 0.7);
-    ctx.lineWidth = 1.1;
+    // Locator ring: a faint circle so the eye can lock onto the body.
+    ctx.strokeStyle = hexA(color, 0.5);
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.arc(x, y, r + 4, 0, TAU);
+    ctx.arc(x, y, r + 5, 0, TAU);
     ctx.stroke();
 
     // Where the light comes from: the real Sun on screen, otherwise the
@@ -1353,6 +1377,20 @@
       if (l > 0.001) { lx = light[0] / l; ly = light[1] / l; }
     }
     const k = illum === undefined ? 1 : clamp01(illum);
+
+    // Atmosphere glow: a soft halo just outside the disc. Jupiter, Venus and
+    // Earth have one; Mercury, Mars and the Moon do not.
+    const hasAtmo = sym === "♃" || sym === "♀" || sym === "♁" || sym === "🜨";
+    if (hasAtmo && r > 2) {
+      const ag = ctx.createRadialGradient(x + lx * r * 0.3, y + ly * r * 0.3,
+        r * 0.8, x, y, r * 1.6);
+      ag.addColorStop(0, hexA(color, 0.35));
+      ag.addColorStop(1, hexA(color, 0));
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.6, 0, TAU);
+      ctx.fill();
+    }
 
     if (k < 0.985 && r >= 3) {
       // A real phase: the boundary between day and night on the disc is a
@@ -1383,8 +1421,8 @@
       ctx.arc(x, y, r, 0, TAU);
       ctx.stroke();
     } else {
-      // The bright pole of the disc moves away from the Sun-lit limb as the
-      // phase shrinks: full disc when lit, a thin crescent at illum ≈ 0.1.
+      // Full disc: a gradient that brightens toward the Sun and darkens at the
+      // far limb, plus Jupiter's bands if this is Jupiter.
       const s = illum === undefined ? 0.35 : 0.25 + (1 - k) * 0.85;
       const g = ctx.createRadialGradient(x + lx * r * s, y + ly * r * s, r * 0.12,
         x, y, r * 1.05);
@@ -1395,6 +1433,40 @@
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
       ctx.fill();
+
+      // Jupiter's bands: three dark horizontal stripes across the disc.
+      if (sym === "♃" && r > 4) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.clip();
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = "#b8860b";
+        ctx.lineWidth = r * 0.18;
+        for (const off of [-0.4, 0, 0.4]) {
+          ctx.beginPath();
+          ctx.moveTo(x - r, y + off * r);
+          ctx.lineTo(x + r, y + off * r);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      // Mars: a faint equatorial darkening.
+      if (sym === "♂" && r > 3.5) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.clip();
+        ctx.globalAlpha = 0.22;
+        ctx.strokeStyle = "#5a2d0c";
+        ctx.lineWidth = r * 0.28;
+        ctx.beginPath();
+        ctx.moveTo(x - r, y);
+        ctx.lineTo(x + r, y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.strokeStyle = "rgba(255,255,255,0.8)";
       ctx.lineWidth = 0.7;
       ctx.stroke();
@@ -2142,10 +2214,8 @@
     const el = $("#spaceTools");
     if (!el) return;
     if (S.mode === "scene") {
-      const zoomBtns = ZOOM_LEVELS.map(([key, label, , tip]) =>
-        `<button type="button" class="tpZoom" data-zoom="${key}" title="${esc(tip)}">${label}</button>`
-      ).join("");
-
+      // Один слайдер вместо трёх кнопок: пользователь двигает ползунок и видит
+      // всю систему от Земли до орбит. Кнопки были лишними — зум один.
       const presets = PRESETS.map(([name, set], i) =>
         `<button type="button" class="tpChip" data-preset="${i}" title="${esc(presetTip(set))}">${name}</button>`
       ).join("");
@@ -2163,14 +2233,13 @@
           <span class="tpCap">Дальность</span>
           <input type="range" id="spaceZoom" class="tpRange" min="0" max="1000" step="1"
             aria-label="Расстояние камеры">
-          ${zoomBtns}
         </div>
         <div class="tpGroup tpSets"><span class="tpCap">Наборы</span>${presets}</div>
         ${groups}
         <div class="tpGroup tpActions">
           <button type="button" class="ghost" id="spaceNow">${S.nowMode ? "момент рождения" : "сейчас"}</button>
           <button type="button" class="ghost" id="spaceReset">сброс</button>
-          <button type="button" class="ghost" id="spaceHelpBtn">💫 Как это читать</button>`;
+          <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>`;
     } else {
       el.innerHTML = `<div class="tpGroup tpActions">
         <button type="button" class="ghost" id="spaceReset">сброс выбора</button>
@@ -2183,9 +2252,6 @@
         renderLegend();
         S.dirty = true;
       };
-    });
-    $$("[data-zoom]", el).forEach((b) => {
-      b.onclick = () => applyZoomLevel(b.dataset.zoom);
     });
     $$("[data-preset]", el).forEach((b) => {
       b.onclick = () => {
