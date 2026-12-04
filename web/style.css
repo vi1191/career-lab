@@ -1060,7 +1060,10 @@ label.check input[type="checkbox"] {
   display: flex; align-items: flex-start; gap: 7px; flex-wrap: wrap;
 }
 
-.spaceHudBottom { justify-content: space-between; align-items: flex-end; }
+.spaceHudBottom {
+  justify-content: space-between;
+  align-items: flex-end;
+}
 
 .spaceChip {
   display: inline-flex; align-items: center; gap: 5px;
@@ -1077,7 +1080,41 @@ label.check input[type="checkbox"] {
   background: rgba(8, 14, 26, .6);
   border-radius: 8px; padding: 3px 8px;
   color: rgba(160, 185, 220, .75);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 340px;
 }
+
+/* Выбранный сектор — подсвечен brighter */
+.spaceHint.on {
+  color: rgba(255, 255, 255, .9);
+  border: 1px solid rgba(56, 189, 248, .25);
+}
+
+/* Легенда матрицы в HUD — одна строка; block + nowrap,
+   иначе text-overflow не сработает на flex-контейнере. */
+.spaceHudBottom .spLegend {
+  display: block;
+  min-width: 0;
+  font-size: 11px;
+  color: rgba(160, 185, 220, .7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spaceHudBottom .spLegend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* gap не работает в block-контейнере — расстояние маргинами */
+.spaceHudBottom .spLegend span { margin-right: 13px; }
 
 .spaceInfoGrid {
   display: grid; gap: 12px;

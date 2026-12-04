@@ -434,7 +434,10 @@
       el.className = "spaceLegend";
       S.canvas.parentElement.appendChild(el);
     }
-    const items = LEGEND_ITEMS[S.view] || [];
+    // Легенда описывает слои сцены. В режиме матрицы своих слоёв нет,
+    // и показ «Созвездия / Млечный путь» над колесом был просто неправдой.
+    const items = S.mode === "matrix" ? [] : (LEGEND_ITEMS[S.view] || []);
+    el.style.display = items.length ? "" : "none";
     el.innerHTML = items.map((i) =>
       `<span class="spLeg"><span class="spLegDot" style="background:${i.color}"></span>${i.label}</span>`
     ).join("");
@@ -452,6 +455,7 @@
     c.width = Math.round(S.w * S.dpr);
     c.height = Math.round(S.h * S.dpr);
     S.ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+    S.mgeo = null;   // размер canvas изменился — геометрию матрицы пересчитать
     S.dirty = true;
   }
 
@@ -1282,6 +1286,55 @@
     return s.length > 10 ? s.slice(0, 9) + "…" : s;
   }
 
+  // Геометрия колеса: центр и радиус. Считается по фактической высоте
+  // строк HUD, потому что HUD лежит поверх canvas (position:absolute) —
+  // без этого легенда и чипы ложились на нижние сектора колеса.
+  //
+  // Значение кэшируется: размеры HUD читаются из DOM, и пересчитывать их
+  // каждый кадр означало бы форсировать layout 60 раз в секунду.
+  // Кэш сбрасывается в renderHud() и resize().
+  function matrixGeom(w, h) {
+    const cached = S.mgeo;
+    if (cached && cached.w === w && cached.h === h) return cached;
+
+    let topPad = 44;
+    let botPad = 76;
+    const hud = $("#spaceHud");
+    if (hud) {
+      const t = hud.querySelector(".spaceHudTop");
+      const b = hud.querySelector(".spaceHudBottom");
+      if (t && t.offsetHeight) topPad = t.offsetTop + t.offsetHeight + 10;
+      if (b && b.offsetHeight) botPad = (h - b.offsetTop) + 10;
+    }
+    const avail = Math.max(150, h - topPad - botPad);
+    // 0.40 от ширины — оставляет полосу по краям, чтобы подписи секторов
+    const R = Math.max(70, Math.min(w * 0.40, avail / 2));
+    S.mgeo = {
+      w: w, h: h,
+      cx: w / 2,
+      cy: topPad + (h - topPad - botPad) / 2,
+      R: R,
+    };
+    return S.mgeo;
+  }
+
+  // Цвет точки по её группе. Тот же набор стоит в легенде под колесом
+  // (renderHud) — менять нужно в обоих местах, иначе легенда соврёт.
+  const PCOLOR = {
+    day: "#fbbf24", month: "#fbbf24", year: "#fbbf24",
+    karma: "#fbbf24", center: "#fbbf24",
+    comfort: "#34d399", career: "#38bdf8", money: "#f472b6",
+    talent0: "#a78bfa", talent1: "#a78bfa",
+    father_male: "#f87171", father_female: "#f87171",
+    mother_male: "#fb923c", mother_female: "#fb923c",
+  };
+
+  // Порядок обхода при рисовании лучей. Нужен, потому что часть точек
+  // матрицы совпадает по числу («Деньги» и «Род по отцу (жен.)» всегда
+  // равны): в одну точку ведёт один луч, а не два разных цвета.
+  const PRAY_ORDER = ["comfort", "career", "money", "father_male",
+    "mother_male", "talent0", "talent1", "father_female", "mother_female"];
+
   function drawMatrix() {
     const ctx = S.ctx;
     const w = S.w;
@@ -1289,24 +1342,34 @@
     ctx.fillStyle = "#04070f";
     ctx.fillRect(0, 0, w, h);
 
+    const g = matrixGeom(w, h);
+    const cx = g.cx;
+    const cy = g.cy;
+    const R = g.R;
+
+    const RIN = R * 0.58;   // внутренняя граница кольца
+    const RN = R * 0.72;    // радиус, на котором стоит номер аркана
+    const RL = R * 0.87;    // радиус подписи точек
+
     const positions = matrixPositions();
     const used = new Set(positions.map((p) => p[2]));
-    const cx = w / 2;
-    const cy = h / 2 + 4;
-    const R = matrixRadius(w, h);
-
-    const RIN = R * 0.60;   // внутренняя граница кольца
-    const RN = R * 0.71;    // радиус, на котором стоит число сектора
-    const RL = R * 0.85;    // радиус подписей точек внутри кольца
 
     // Точки матрицы: «Центр» рисуем в середине, остальные — в секторах.
     const centre = positions.find((p) => p[0] === "center");
     const ringPts = positions.filter((p) => p[0] !== "center");
     const byNum = {};
-    for (const p of ringPts) (byNum[p[2]] = byNum[p[2]] || []).push(p[1]);
+    for (const p of ringPts) (byNum[p[2]] = byNum[p[2]] || []).push(p);
 
     const angOf = (n) => -Math.PI / 2 + (n - 0.5) * TAU / 22;
     const posOf = (n) => [cx + Math.cos(angOf(n)) * RN, cy + Math.sin(angOf(n)) * RN];
+
+    // Шрифты зависят от радиуса: на низком окне 22 сектора и подписи
+    // фиксированного размера превращались в кашу.
+    const FONT = "Inter, Segoe UI, system-ui, sans-serif";
+    const fNum = Math.max(9, Math.min(13, R * 0.060));
+    const fLab = Math.max(7, Math.min(9.5, R * 0.042));
+    // Ширина сектора на радиусе RL — больше этого текста в сектор не лезет.
+    const slot = 2 * RL * Math.sin(TAU / 44) * 0.92;
 
     // soft centre glow
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.06);
@@ -1339,27 +1402,28 @@
         ctx.stroke();
       }
 
-      // номер аркана
       const am = (a0 + a1) / 2;
+      const items = byNum[n];
+      const px = cx + Math.cos(am);
+      const py = cy + Math.sin(am);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = active
-        ? "bold 12.5px Inter, Segoe UI, system-ui, sans-serif"
-        : "10.5px Inter, Segoe UI, system-ui, sans-serif";
-      ctx.fillStyle = sel ? "#e0f2fe" : active ? "#bae6fd" : "rgba(148,163,184,0.42)";
-      ctx.fillText(String(n), cx + Math.cos(am) * RN, cy + Math.sin(am) * RN);
 
-      // названия точек — внутри кольца, столбиком под числом
-      const names = byNum[n];
-      if (names) {
-        ctx.font = "8.5px Inter, Segoe UI, system-ui, sans-serif";
-        ctx.fillStyle = sel ? "#e0f2fe" : "rgba(186,230,253,0.66)";
-        names.slice(0, 3).forEach((raw, k) => {
-          ctx.fillText(shortPoint(raw), cx + Math.cos(am) * RL, cy + Math.sin(am) * RL + k * 10 - (names.length > 1 ? 4 : 0));
-        });
-        if (names.length > 3) {
-          ctx.fillText("+" + (names.length - 3), cx + Math.cos(am) * RL, cy + Math.sin(am) * RL + 26);
-        }
+      // номер аркана: число внутри, подпись точки — радиусом наружу
+      ctx.font = `${active ? "bold " : ""}${fNum.toFixed(1)}px ${FONT}`;
+      ctx.fillStyle = sel ? "#e0f2fe" : active ? "#bae6fd" : "rgba(148,163,184,0.42)";
+      ctx.fillText(String(n), px * RN, py * RN);
+
+      // подпись точек: одна строка, и только если влезает в сектор.
+      // Всё, что не влезло, показывается выноской у выбранного сектора.
+      if (items) {
+        ctx.font = `${fLab.toFixed(1)}px ${FONT}`;
+        ctx.fillStyle = sel ? "#e0f2fe" : "rgba(186,230,253,0.62)";
+        const one = items.length === 1 ? shortPoint(items[0][1]) : "";
+        const text = one && ctx.measureText(one).width <= slot
+          ? one
+          : (items.length > 1 ? "·" + items.length : "");
+        if (text) ctx.fillText(text, px * RL, py * RL);
       }
     }
 
@@ -1380,7 +1444,7 @@
       return item ? posOf(item[2]) : null;
     }).filter(Boolean);
     if (pts.length) {
-      ctx.strokeStyle = "rgba(251,191,36,0.5)";
+      ctx.strokeStyle = hexA(PCOLOR.day, 0.5);
       ctx.lineWidth = 1.4;
       ctx.lineJoin = "round";
       ctx.beginPath();
@@ -1391,18 +1455,15 @@
       ctx.lineJoin = "miter";
     }
 
-    // лучи от центра к остальным точкам
-    const colors = {
-      comfort: "#34d399", career: "#38bdf8", money: "#fbbf24",
-      talent0: "#a78bfa", talent1: "#a78bfa",
-      father_male: "#f87171", mother_male: "#fb923c",
-      father_female: "#f87171", mother_female: "#fb923c",
-    };
+    // лучи от центра к остальным точкам — по одному на цифру
     if (centre) {
-      for (const p of ringPts) {
-        if (chain.includes(p[0])) continue;
+      const drawn = {};
+      for (const key of PRAY_ORDER) {
+        const p = ringPts.find((x) => x[0] === key);
+        if (!p || drawn[p[2]]) continue;
+        drawn[p[2]] = 1;
         const q = posOf(p[2]);
-        ctx.strokeStyle = hexA(colors[p[0]] || "#94a3b8", 0.3);
+        ctx.strokeStyle = hexA(PCOLOR[p[0]] || "#94a3b8", 0.32);
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
@@ -1412,8 +1473,9 @@
     }
 
     // диск в центре — точка «Центр»
+    const discR = R * 0.30;
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 0.30, 0, TAU);
+    ctx.arc(cx, cy, discR, 0, TAU);
     ctx.fillStyle = "rgba(8,16,30,0.94)";
     ctx.fill();
     ctx.strokeStyle = "rgba(56,189,248,0.5)";
@@ -1422,26 +1484,22 @@
     if (centre) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.font = `${fLab.toFixed(1)}px ${FONT}`;
       ctx.fillStyle = "rgba(148,163,184,0.85)";
-      ctx.fillText("ЦЕНТР", cx, cy - 26);
-      ctx.font = "bold 32px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillText("ЦЕНТР", cx, cy - discR * 0.62);
+      ctx.font = `bold ${(discR * 0.92).toFixed(1)}px ${FONT}`;
       ctx.fillStyle = "#e0f2fe";
-      ctx.fillText(String(centre[2]), cx, cy - 2);
+      ctx.fillText(String(centre[2]), cx, cy + discR * 0.02);
       const arc = (S.scene.arcana || [])[centre[2] - 1];
-      ctx.font = "11.5px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.font = `${fLab.toFixed(1)}px ${FONT}`;
       ctx.fillStyle = "rgba(186,230,253,0.9)";
-      ctx.fillText(arc ? arc.name : "", cx, cy + 20);
+      ctx.fillText(arc ? arc.name : "", cx, cy + discR * 0.66);
     }
 
-    // подпись выбранного аркана внизу
-    if (S.matrixSel) {
-      const arc = (S.scene.arcana || [])[S.matrixSel - 1];
-      ctx.font = "bold 12.5px Inter, Segoe UI, system-ui, sans-serif";
-      ctx.fillStyle = "#bae6fd";
-      ctx.textAlign = "center";
-      ctx.fillText(`${S.matrixSel} · ${arc ? arc.name : ""}`, cx, h - 18);
-    }
+    // Выбранного аркана на колесе нет: список его точек показываем в
+    // строке HUD (она одной высоты при любом выборе) и целиком — в
+    // карточке справа. Подпись на canvas неизбежно лезла либо в чипы
+    // профиля, либо в легенду, либо за край.
   }
 
   // ------------------------------------------------------------- hud
@@ -1449,6 +1507,7 @@
   function renderHud() {
     const el = $("#spaceHud");
     if (!el || !S.scene) return;
+    S.mgeo = null;   // размер строк HUD мог измениться — пересчитать колесо
     const sc = S.scene;
     const p = sc.profile;
     const dateStr = `${fmtDate(p.date)}, ${p.time}`;
@@ -1478,18 +1537,31 @@
     if (S.mode === "matrix") {
       // Колесо статичное — подсказки про вращение тут не нужны,
       // вместо них легенда линий: что соединено и каким цветом.
+      // Цвета берутся из PCOLOR — того же объекта, которым красятся лучи.
+      const leg = [
+        ["day", "цепочка: база → карма → центр"],
+        ["comfort", "комфорт"],
+        ["career", "занятость"],
+        ["money", "деньги"],
+        ["talent0", "таланты"],
+        ["father_male", "род по отцу"],
+        ["mother_male", "род по матери"],
+      ].map(([k, label]) =>
+        `<span><i style="background:${PCOLOR[k]}"></i>${label}</span>`
+      ).join("");
+      // Строка выбора держится одной линией (nowrap + ellipsis в CSS),
+      // чтобы высота HUD не менялась от клика и колесо не «прыгало».
+      const sel = S.matrixSel && (sc.arcana || [])[S.matrixSel - 1];
+      const selPts = sel
+        ? matrixPositions().filter((p) => p[2] === S.matrixSel).map((p) => p[1])
+        : [];
+      const selText = sel
+        ? `${sel.value} · ${sel.name}${selPts.length ? " — " + selPts.join(" · ") : ""}`
+        : "клик по сектору или строке — значение аркана";
       el.innerHTML = `<div class="spaceHudTop">${top}</div>
         <div class="spaceHudBottom">
-          <span class="spaceHint">клик по сектору или строке — значение аркана</span>
-          <span class="spLegend">
-            <span><i style="background:#fbbf24"></i>цепочка день → месяц → год → карма → центр</span>
-            <span><i style="background:#34d399"></i>комфорт</span>
-            <span><i style="background:#38bdf8"></i>занятость</span>
-            <span><i style="background:#fbbf24"></i>деньги</span>
-            <span><i style="background:#a78bfa"></i>таланты</span>
-            <span><i style="background:#f87171"></i>род по отцу</span>
-            <span><i style="background:#fb923c"></i>род по матери</span>
-          </span>
+          <span class="spaceHint spSelHint${sel ? " on" : ""}">${esc(selText)}</span>
+          <span class="spLegend">${leg}</span>
         </div>`;
       return;
     }
@@ -1792,6 +1864,7 @@
     resetCam();
     renderTools();
     renderHud();
+    renderLegend();
     renderInfo();
   }
 
@@ -2003,21 +2076,16 @@
     S.dirty = true;
   }
 
-  // Единый радиус матрицы: используется и при отрисовке, и при попадании клика.
-  function matrixRadius(w, h) {
-    return Math.min(w, h) * 0.42;
-  }
-
   function pickArcana(mx, my) {
-    const cx = S.w / 2;
-    const cy = S.h / 2 + 4;
-    const R = matrixRadius(S.w, S.h);
-    const dx = mx - cx;
-    const dy = my - cy;
+    // Те же координаты, что и при отрисовке, иначе клик «мажет» по сектору.
+    const g = matrixGeom(S.w, S.h);
+    const dx = mx - g.cx;
+    const dy = my - g.cy;
     const r = Math.hypot(dx, dy);
+    const R = g.R;
     if (r > R) {
       S.matrixSel = null;
-    } else if (r < R * 0.60) {
+    } else if (r < R * 0.58) {
       // Клик по середине — это точка «Центр» (самая важная).
       const centre = matrixPositions().find((p) => p[0] === "center");
       S.matrixSel = centre ? centre[2] : null;
