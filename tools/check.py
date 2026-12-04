@@ -309,6 +309,14 @@ def check_scene(headless: bool) -> int:
         st = h.state()
         print(f"  after enabling system layers: picks={st.get('picks')}")
         h.shot("scene_all_layers", "#spaceStage")
+
+        # Middle zoom: this is where a planet has to look like a world and not
+        # like a coloured pixel, so it gets its own screenshot.
+        h.js("() => { Space.state.cam.dist = 0.72; Space.state.dirty = true; }")
+        time.sleep(0.35)
+        st = h.state()
+        print(f"  close     dist={st.get('dist')} picks={st.get('picks')}")
+        h.shot("scene_close", "#spaceStage")
         return report(h, "scene")
 
 

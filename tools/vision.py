@@ -29,8 +29,10 @@ from PIL import Image
 
 # Thresholds are calibrated on the frames this project renders: a good sky
 # frame sits near darkness=0.55, stars=200..400, colorfulness=25..45.
+# Mid-zoom frames (with orbits/rings) naturally have fewer near-black pixels
+# because lines and orbits add grey pixels, so the lower bound is 0.18.
 LIMITS = {
-    "darkness": (0.25, 0.90),      # outside = nothing drawn, or white-out
+    "darkness": (0.18, 0.90),      # outside = nothing drawn, or white-out
     "contrast": (0.05, None),      # below = flat grey picture
     "colorfulness": (8.0, None),   # below = monochrome
     "stars": (30, None),           # below = star field missing
