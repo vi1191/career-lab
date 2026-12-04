@@ -47,6 +47,7 @@
       orbits: true, belt: true, apex: true, geoRing: true },
     selected: null,
     matrixSel: null,
+    mcOpen: {},   // раскрытые детали в панели матрицы (сохраняются между кликами)
     dirty: true,
     raf: 0,
     open: false,
@@ -1404,15 +1405,16 @@
 
       const am = (a0 + a1) / 2;
       const items = byNum[n];
-      const px = cx + Math.cos(am);
-      const py = cy + Math.sin(am);
+      // Единичный вектор сектора: умножаем НА радиус, а не прибавляем к центру.
+      const ux = Math.cos(am);
+      const uy = Math.sin(am);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
       // номер аркана: число внутри, подпись точки — радиусом наружу
       ctx.font = `${active ? "bold " : ""}${fNum.toFixed(1)}px ${FONT}`;
       ctx.fillStyle = sel ? "#e0f2fe" : active ? "#bae6fd" : "rgba(148,163,184,0.42)";
-      ctx.fillText(String(n), px * RN, py * RN);
+      ctx.fillText(String(n), cx + ux * RN, cy + uy * RN);
 
       // подпись точек: одна строка, и только если влезает в сектор.
       // Всё, что не влезло, показывается выноской у выбранного сектора.
@@ -1423,7 +1425,7 @@
         const text = one && ctx.measureText(one).width <= slot
           ? one
           : (items.length > 1 ? "·" + items.length : "");
-        if (text) ctx.fillText(text, px * RL, py * RL);
+        if (text) ctx.fillText(text, cx + ux * RL, cy + uy * RL);
       }
     }
 
@@ -1771,7 +1773,7 @@
           <li>Каждая следующая точка — <b>сумма уже готовых</b> предыдущих,
             тоже со свёрткой. Карма = день + месяц + год, Центр = всё вместе + карма, и т.д.</li>
         </ol>
-        <details class="mcDetails" open>
+        <details class="mcDetails" data-k="steps"${S.mcOpen.steps ? " open" : ""}>
           <summary>Пошагово на твоих числах</summary>
           <div class="mcList">${stepsHtml}</div>
         </details>
@@ -1781,13 +1783,22 @@
       </div>
 
       <div class="spaceInfoCard">
-        <details class="mcDetails">
+        <details class="mcDetails" data-k="arcs"${S.mcOpen.arcs ? " open" : ""}>
           <summary>Все 22 аркана · значения</summary>
           <div class="spSub" style="margin-top:6px">Полный список. Клик по карточке
             подсветит этот аркан на колесе и покажет его точки в матрице.</div>
           <div class="arcGrid">${allArcana}</div>
         </details>
       </div>`;
+
+    // Панель перерисовывается целиком при каждом клике по сектору, поэтому
+    // состояние спойлеров держим в S.mcOpen: без этого «Пошагово» раскрывалось
+    // бы само собой каждый раз, когда пользователь просто выбрал точку.
+    box.querySelectorAll("details.mcDetails").forEach((d) => {
+      d.addEventListener("toggle", () => {
+        S.mcOpen[d.dataset.k] = d.open;
+      });
+    });
   }
 
   // ----------------------------------------------------------- tools

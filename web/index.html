@@ -136,7 +136,16 @@
         </p>
         <div class="profFilters">
           <input type="search" id="profSearch" placeholder="Поиск по названию…">
-          <select id="profDirection"><option value="">Все направления</option></select>
+          <!-- Направления — не <select>: в native option нельзя положить
+               цветной % справа от названия, а это главная информация. -->
+          <div class="dirPick" id="profDirPick">
+            <button type="button" class="dirBtn" id="profDirBtn"
+                    aria-haspopup="listbox" aria-expanded="false">
+              <span class="dirBtnLab">Все направления</span>
+              <span class="dirCaret">▾</span>
+            </button>
+            <div class="dirMenu" id="profDirMenu" role="listbox" hidden></div>
+          </div>
         </div>
         <div id="profTop" class="profTop"></div>
       </div>

@@ -1275,6 +1275,12 @@ const PROF_COLORS = ["#38bdf8", "#84cc16", "#eab308", "#f97316", "#ef4444",
 let profMatchesAll = [];  // all matches for filtering
 let profShown = [];       // currently rendered subset (for modal lookup)
 
+// Фильтр по направлению: "" — все; profDirBest — лучший % в направлении.
+let profDir = "";
+let profDirBest = {};
+let profDirList = [];
+
+
 const AXIS_RU_SHORT = {
   structure: "Структура", analysis: "Анализ", creativity: "Творчество",
   communication: "Общение", leadership: "Лидерство", empathy: "Эмпатия",
@@ -1459,14 +1465,16 @@ async function initProfessions() {
     const d = await api.get(`/api/professions/match?profile=${state.profileId}&limit=700`);
     profMatchesAll = (d.matches || []);
 
-    // Populate direction filter
-    const sel = $("#profDirection");
-    sel.innerHTML = '<option value="">Все направления</option>' +
-      (d.directions || []).map(dd =>
-        `<option value="${dd.id}">${dd.name} (${dd.count})</option>`
-      ).join("");
+    // Процент направления считается от уже загруженных совпадений — нового
+    // запроса нет, а данные ровно те же, что показаны в списке ниже.
+    profDirBest = {};
+    profMatchesAll.forEach((m) => {
+      const b = profDirBest[m.direction];
+      if (b === undefined || m.score > b) profDirBest[m.direction] = m.score;
+    });
+    renderDirMenu(d.directions || []);
+    applyDirFilter();
 
-    renderProfMatches(profMatchesAll);
     st.textContent = profMatchesAll.length + " из " + (d.total || profMatchesAll.length);
     st.className = "tag ok";
   } catch (e) {
@@ -1478,15 +1486,94 @@ async function initProfessions() {
 
 function filterProfessions() {
   const query = ($("#profSearch").value || "").toLowerCase().trim();
-  const dir = $("#profDirection").value;
   let filtered = profMatchesAll;
-  if (dir) filtered = filtered.filter(m => m.direction === dir);
+  if (profDir) filtered = filtered.filter(m => m.direction === profDir);
   if (query) filtered = filtered.filter(m => m.name.toLowerCase().includes(query));
   renderProfMatches(filtered);
 }
 
 $("#profSearch").addEventListener("input", filterProfessions);
-$("#profDirection").addEventListener("change", filterProfessions);
+
+// ------------------------------------------------- фильтр по направлению
+//
+// % направления = лучшее совпадение среди его профессий: направление стоит
+// оценивать по его сильнейшей роли, а не по средней температуре.
+// Сами переменные состояния объявлены выше, рядом с profMatchesAll.
+
+// Цвет — по абсолютной шкале, а не «относительно худшего»: один и тот же
+// процент обязан выглядеть одинаково у разных людей. Реальный диапазон
+// лучших совпадений по направлениям — 65…86 %, поэтому шкала привязана к
+// нему, иначе все 20 плашек были бы одного цвета.
+function dirColor(pct) {
+  const t = Math.max(0, Math.min(1, (pct - 64) / 24));
+  return `hsl(${(4 + t * 140).toFixed(0)}, 78%, ${(54 + t * 6).toFixed(0)}%)`;
+}
+
+function renderDirMenu(directions) {
+  profDirList = directions
+    .map((d) => ({ id: d.id, name: d.name, count: d.count || 0,
+                   best: profDirBest[d.id] || 0 }))
+    .sort((a, b) => b.best - a.best);
+
+  const menu = $("#profDirMenu");
+  const rows = profDirList.map((d) => `
+    <div class="dirRow${d.id === profDir ? " on" : ""}" role="option"
+         tabindex="-1" data-dir="${esc(d.id)}"
+         title="Лучшее совпадение в направлении — ${d.best}% из ${d.count} профессий">
+      <span class="dirName">${esc(d.name)}</span>
+      <span class="dirCount">${d.count}</span>
+      <span class="dirPct" style="color:${dirColor(d.best)};border-color:${dirColor(d.best)}">${d.best}%</span>
+    </div>`).join("");
+  menu.innerHTML = `<div class="dirRow${profDir ? "" : " on"}" role="option"
+        tabindex="-1" data-dir="">
+      <span class="dirName">Все направления</span>
+      <span class="dirCount">${profMatchesAll.length}</span>
+      <span class="dirPct">список</span>
+    </div>` + rows;
+}
+
+function applyDirFilter() {
+  const btn = $("#profDirBtn");
+  const lab = btn.querySelector(".dirBtnLab");
+  const d = profDirList.find((x) => x.id === profDir);
+  if (d) {
+    lab.innerHTML = `${esc(d.name)} <b style="color:${dirColor(d.best)}">${d.best}%</b>`;
+  } else {
+    const top = profDirList[0];
+    lab.textContent = "Все направления" + (top ? ` · топ ${top.best}%` : "");
+  }
+  filterProfessions();
+}
+
+function closeDirMenu() {
+  $("#profDirMenu").hidden = true;
+  $("#profDirBtn").setAttribute("aria-expanded", "false");
+}
+
+$("#profDirBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const menu = $("#profDirMenu");
+  menu.hidden = !menu.hidden;
+  $("#profDirBtn").setAttribute("aria-expanded", menu.hidden ? "false" : "true");
+});
+
+$("#profDirMenu").addEventListener("click", (e) => {
+  const row = e.target.closest(".dirRow");
+  if (!row) return;
+  profDir = row.dataset.dir || "";
+  renderDirMenu(profDirList.map((d) => ({ id: d.id, name: d.name, count: d.count })));
+  closeDirMenu();
+  applyDirFilter();
+});
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#profDirPick")) closeDirMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeDirMenu();
+});
+
+
 
 initTooltips();
 boot();
