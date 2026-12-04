@@ -14,6 +14,8 @@ env/
 _smoke*.png
 _smoke*.py
 *.tmp
+# Кадры, которые генерирует tools/check.py: это вывод проверки, а не исходники.
+tools/shots/
 
 # IDE / OS
 .idea/

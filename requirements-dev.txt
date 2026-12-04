@@ -1,0 +1,18 @@
+# Инструменты проверки. Само приложение работает на чистой библиотеке Python
+# (см. README: «без зависимостей и без интернета») — эти пакеты нужны только
+# для проверки, приложению они не требуются.
+#
+# Установка:
+#   .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+#   .venv\Scripts\python.exe -m playwright install chromium
+#
+# Запуск:
+#   .venv\Scripts\python.exe tools\check.py tabs
+#   .venv\Scripts\python.exe tools\vision.py tools\shots\scene_sky.png
+
+# Браузер с реальными жестами: drag, колесо, клик, console/page ошибки.
+playwright>=1.65
+
+# Разбор и измерение кадров.
+pillow>=13.0
+numpy>=2.0

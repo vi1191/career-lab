@@ -2783,5 +2783,25 @@
       const b = S.cam.b || basisFor(0, 0);
       return projSphere(eqPoint(ra, dec), b, f, S.w, S.h);
     },
+    // A compact snapshot for tools/check.py: what the harness cannot read from
+    // the DOM because it all lives inside one canvas.
+    debug: () => ({
+      mode: S.mode,
+      dist: Math.round(S.cam.dist * 10000) / 10000,
+      fov: Math.round(S.cam.fov * 100) / 100,
+      basis: S.cam.b
+        ? [S.cam.b.fwd, S.cam.b.right, S.cam.b.up].map((v) =>
+          v.map((n) => Math.round(n * 1000) / 1000))
+        : null,
+      nowMode: S.nowMode,
+      layersOn: LAYERS.filter(([k]) => S.show[k]).map(([k]) => k),
+      picks: S.picks.length,
+      // clickable targets in screen space, so a test can aim the mouse
+      pickables: S.picks
+        .filter((p) => p.kind !== "horizon" && p.kind !== "ecliptic")
+        .slice(0, 40)
+        .map((p) => ({ x: p.x, y: p.y, r: p.r, kind: p.kind, key: p.key || "" })),
+      ready: !!S.scene,
+    }),
   };
 })();
