@@ -1,4 +1,4 @@
-// Career Lab — Space tab.
+﻿// Career Lab — Space tab.
 // Real star catalogue (d3-celestial / HYG, MIT), JPL Keplerian planets,
 // Meeus moon, birth chart and the matrix of destiny. Everything is drawn
 // on a 2D canvas with a small hand-written 3D projection: no libraries.
@@ -74,6 +74,8 @@
     infl: null,     // who shone at birth, recomputed when the scene reloads
     sprites: null, // cached glow canvases
     tex: {},       // cached planet surface canvases, keyed by body+size+phase
+    maps: null,    // downloaded surface maps, loaded once per page
+
     glow: null,    // cached Milky Way band layer, rebuilt when the camera turns
     grain: null,   // cached sensor-noise overlay, rebuilt on resize
   };
@@ -262,6 +264,7 @@
   // twenty constellation names on top of each other.
   const LGRID = 24;
   let lcells = new Set();
+let PERF = { sphere: 0, glow: 0, globe: 0, stars: 0 };
 
   function labelFits(x, y, w, h) {
     const x0 = Math.floor((x - w / 2) / LGRID), x1 = Math.floor((x + w / 2) / LGRID);
@@ -459,7 +462,9 @@
       S.meta = meta;
       S.scene = scene;
       S.sprites = {};
+      S.tex = {};
       S.selected = null;
+
       S.matrixSel = null;
       resetCam();
       renderInfo();
@@ -664,16 +669,21 @@
   const GP_RA = 192.8595, GP_DEC = 27.1284;
 
   function skyGlow(cam, f, w, h) {
-    const q = (v) => Math.round(v * 40) / 40;
+    const q = (v) => Math.round(v * 16) / 16;
     const key = w + "x" + h + "|" + f.toFixed(1) + "|" +
       q(cam.fwd[0]) + q(cam.fwd[1]) + q(cam.fwd[2]) + "|" +
       q(cam.up[0]) + q(cam.up[1]) + q(cam.up[2]);
     if (S.glow && S.glow.key === key) return S.glow.cv;
+    const t0g = performance.now();
 
-    // Half-resolution render: the band is very soft, so doubling the pixel
-    // size costs nothing visually and cuts the blur cost by 4.
-    const hw = Math.round(w / 2), hh = Math.round(h / 2);
-    const hf = f / 2;
+    // Third-resolution render: the band is very soft, so a coarser pixel grid
+    // costs nothing visually and the bilinear upscale itself does most of the
+    // softening. `filter: blur()` is a CPU filter and one rebuild of the band
+    // cost ~400 ms, which the user felt as a stutter at the start of a drag,
+    // so soft edges are made of nested strokes instead.
+    const hw = Math.round(w / 3), hh = Math.round(h / 3);
+    const hf = f / 3;
+
     const cv = (S.glow && S.glow.cv.width === hw && S.glow.cv.height === hh)
       ? S.glow.cv : document.createElement("canvas");
     cv.width = hw; cv.height = hh;
@@ -685,11 +695,11 @@
     // Galactic plane: great circle through the galactic centre.
     const gc = eqPoint(GC_RA, GC_DEC);
     const gp = eqPoint(GP_RA, GP_DEC);
-    const gv = norm(cross(gp, gc));
+
 
     // Build a polyline: rotate gc about the pole by angle t, then lift by
     // galactic latitude bDeg toward the pole.
-    const planePts = (bDeg, step) => {
+    const planePts = (bDeg) => {
       const b = bDeg * D2R;
       const pts = [];
       for (let i = 0; i <= 180; i++) {
@@ -707,69 +717,91 @@
       return pts;
     };
 
-    // Passes: wide halo → mid → core → warm bulge near the galactic centre.
+    // Passes: a broad, faint band that fades outwards, like the real Milky Way.
+    // The canvas `filter` is a CPU filter and rebuilding the band used to cost
+    // 400 ms — a visible stutter at the start of every drag — so soft edges come
+    // from many nested strokes instead. The strokes are deliberately DIM: an
+    // earlier version stacked six bright passes in "lighter" and the core added
+    // up to a white searchlight beam, which is the opposite of a galaxy.
     const passes = [
-      { b: 0, step: 4, lw: hf * 0.34, color: "rgba(64,86,140,0.38)", blur: 30 },
-      { b: 0, step: 2, lw: hf * 0.15, color: "rgba(118,140,198,0.40)", blur: 16 },
-      { b: 0, step: 1, lw: hf * 0.055, color: "rgba(194,204,234,0.30)", blur: 8 },
+      { b: 0, lw: hf * 0.60, color: "rgba(46,64,112,0.085)" },
+      { b: 0, lw: hf * 0.46, color: "rgba(56,76,128,0.075)" },
+      { b: 0, lw: hf * 0.34, color: "rgba(70,92,148,0.065)" },
+      { b: 0, lw: hf * 0.24, color: "rgba(90,112,168,0.055)" },
+      { b: 0, lw: hf * 0.15, color: "rgba(120,140,190,0.05)" },
+      { b: 0, lw: hf * 0.08, color: "rgba(150,166,214,0.045)" },
     ];
     for (const p of passes) {
-      const pts = planePts(p.b, p.step);
+      const pts = planePts(p.b);
       if (pts.length < 2) continue;
-      cx.save();
-      cx.filter = "blur(" + p.blur + "px)";
       cx.strokeStyle = p.color;
       cx.lineWidth = p.lw;
       cx.beginPath();
       cx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) cx.lineTo(pts[i][0], pts[i][1]);
       cx.stroke();
-      cx.restore();
     }
 
     // Warm bulge near the galactic centre (Sagittarius) — the region where the
     // stellar density is highest and the colour is golden.
     {
-      const pts = planePts(0, 1);
+      const pts = planePts(0);
       const gcProj = projSky(cam, gc, hf, hw, hh);
-      if (gcProj) {
-        cx.save();
-        cx.filter = "blur(12px)";
-        cx.strokeStyle = "rgba(255,188,108,0.22)";
-        cx.lineWidth = hf * 0.10;
-        cx.beginPath();
-        let started = false;
-        for (const pt of pts) {
+      if (gcProj && pts.length > 2) {
+        const near = (pt) => {
           const dx = pt[0] - gcProj[0], dy = pt[1] - gcProj[1];
-          if (dx * dx + dy * dy < (hf * 0.5) * (hf * 0.5)) {
-            if (!started) { cx.moveTo(pt[0], pt[1]); started = true; }
-            else cx.lineTo(pt[0], pt[1]);
-          } else { cx.stroke(); cx.beginPath(); started = false; }
+          return dx * dx + dy * dy < (hf * 0.5) * (hf * 0.5);
+        };
+        const bulge = [
+          { lw: hf * 0.24, color: "rgba(255,176,104,0.055)" },
+          { lw: hf * 0.14, color: "rgba(255,188,116,0.065)" },
+          { lw: hf * 0.07, color: "rgba(255,204,148,0.070)" },
+        ];
+        for (const p of bulge) {
+          cx.strokeStyle = p.color;
+          cx.lineWidth = p.lw;
+          cx.beginPath();
+          let started = false;
+          for (const pt of pts) {
+            if (near(pt)) {
+              if (!started) { cx.moveTo(pt[0], pt[1]); started = true; }
+              else cx.lineTo(pt[0], pt[1]);
+            } else {
+              if (started) { cx.stroke(); cx.beginPath(); }
+              started = false;
+            }
+          }
+          if (started) cx.stroke();
         }
-        if (started) cx.stroke();
-        cx.restore();
       }
     }
 
     // The Great Rift: a dark dust lane offset toward the south galactic
     // hemisphere, carved out of the band.
     {
-      const pts = planePts(-4, 1.5);
+      const pts = planePts(-4);
       if (pts.length > 2) {
         cx.save();
-        cx.filter = "blur(6px)";
         cx.globalCompositeOperation = "destination-out";
-        cx.strokeStyle = "rgba(0,0,0,0.65)";
-        cx.lineWidth = hf * 0.045;
-        cx.beginPath();
-        cx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i++) cx.lineTo(pts[i][0], pts[i][1]);
-        cx.stroke();
+        const rift = [
+          { lw: hf * 0.10, a: 0.08 },
+          { lw: hf * 0.062, a: 0.11 },
+          { lw: hf * 0.036, a: 0.13 },
+        ];
+        for (const p of rift) {
+          cx.strokeStyle = "rgba(0,0,0," + p.a + ")";
+          cx.lineWidth = p.lw;
+          cx.beginPath();
+          cx.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length; i++) cx.lineTo(pts[i][0], pts[i][1]);
+          cx.stroke();
+        }
         cx.restore();
       }
     }
 
     S.glow = { key, cv };
+    PERF.glow += performance.now() - t0g;
     return cv;
   }
 
@@ -824,13 +856,14 @@
       ctx.globalCompositeOperation = "lighter";
       ctx.drawImage(glow, 0, 0, w, h);
       ctx.restore();
-      // Core glow: the region around Sgr A* is brighter and warmer.
+      // Core glow: the region around Sgr A* is brighter and warmer, but only
+      // slightly — it is a faint smudge to the eye, not a light source.
       const gc = projSky(cam, eqPoint(GC_RA, GC_DEC), f, w, h);
       if (gc) {
-        const rg = ctx.createRadialGradient(gc[0], gc[1], 0, gc[0], gc[1], f * 0.18);
-        rg.addColorStop(0, "rgba(255,196,128,0.08)");
-        rg.addColorStop(0.6, "rgba(255,180,110,0.03)");
-        rg.addColorStop(1, "rgba(255,160,90,0)");
+        const rg = ctx.createRadialGradient(gc[0], gc[1], 0, gc[0], gc[1], f * 0.22);
+        rg.addColorStop(0, "rgba(255,200,140,0.05)");
+        rg.addColorStop(0.6, "rgba(255,184,118,0.02)");
+        rg.addColorStop(1, "rgba(255,168,96,0)");
         ctx.fillStyle = rg;
         ctx.beginPath();
         ctx.arc(gc[0], gc[1], f * 0.18, 0, TAU);
@@ -839,6 +872,7 @@
     }
 
     // stars: bright ones get diffraction spikes, faint ones are dots
+    const t0s = performance.now();
     const st = S.sky.stars;
     const n = st.length / 4;
     const bright = [];
@@ -849,7 +883,16 @@
       const q = projSky(cam, eqPoint(st[i * 4], st[i * 4 + 1]), f, w, h);
       if (!q || q[0] < -14 || q[0] > w + 14 || q[1] < -14 || q[1] > h + 14) continue;
       const r = Math.max(0.6, (6.6 - mag) * 0.62) * (70 / S.cam.fov) ** 0.35;
-      if (mag < 3.2) { bright.push([q[0], q[1], mag, st[i * 4 + 3]]); continue; }
+      // Only the handful of first-magnitude stars earn diffraction spikes. At
+      // the old mag<3.2 threshold every second star got a big white "+", which
+      // read as sensor noise scattered over the frame, not as a bright star.
+      if (mag < 1.5) { bright.push([q[0], q[1], mag, st[i * 4 + 3]]); continue; }
+      if (mag < 3.2) {
+        // medium stars: a round dot (the faint ones below fall through to a
+        // 1px square), so the bright half of the field still reads as points
+        ctx.moveTo(q[0] + r, q[1]); ctx.arc(q[0], q[1], r, 0, TAU);
+        continue;
+      }
       if (r > 1.7) { ctx.moveTo(q[0] + r, q[1]); ctx.arc(q[0], q[1], r, 0, TAU); }
       else ctx.rect(q[0] - r / 2, q[1] - r / 2, r, r);
     }
@@ -860,6 +903,7 @@
       const col = STAR_COLORS[starColorIdx(bv)];
       drawStarBloom(ctx, x, y, mag, col);
     }
+    PERF.stars += performance.now() - t0s;
 
     if (layer("constellations")) {
       ctx.strokeStyle = "rgba(116,156,216,0.26)";
@@ -1150,8 +1194,9 @@
         // Apparent size grows as the camera closes in. A fixed pixel radius
         // kept Jupiter a five-pixel dot at every zoom level, so no surface
         // detail was ever visible however far you leaned in.
-        const mag = 1 + 2.6 * clamp01((1.2 - S.cam.dist) / 0.8);
-        const r = Math.min(26, (2.2 + body.size * 1.15) * mag);
+        const mag = 1 + 1.8 * clamp01((1.2 - S.cam.dist) / 0.8);
+        const r = Math.min(30, (3.4 + body.size * 2.0) * mag);
+
         const hot = layer("influence") && infl.keys.has(body.key);
         if (hot) drawInfluenceRing(ctx, q[0], q[1], r);
         // A body inside Earth's orbit is a crescent, one outside is nearly
@@ -1166,13 +1211,9 @@
           ctx.arc(q[0], q[1], r + 7, 0, TAU);
           ctx.stroke();
         }
-        ctx.font = isSel
-          ? "bold 11.5px Inter, Segoe UI, system-ui, sans-serif"
-          : "10.5px Inter, Segoe UI, system-ui, sans-serif";
-        ctx.fillStyle = isSel ? "#fff" : "rgba(220,232,250,0.88)";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(body.ru, q[0] + r + 7, q[1]);
+        bodyName(ctx, body.ru, q[0] + r + 8, q[1],
+          isSel ? "#ffffff" : hexA(body.color, 0.95), "left", isSel);
+
         S.picks.push({ x: q[0], y: q[1], r: r + 9, kind: "heli", body });
       }
     }
@@ -1180,7 +1221,9 @@
     // ---- 6. Earth: globe, land, day/night, birthplace. When the camera pulls
     // far away the planet is a dot, so the layer switch hides the detail work.
     if (layer("globe")) {
+      const t0e = performance.now();
       drawGlobe(ctx, cam, f, w, h, ep, efr, sc, sunScr);
+      PERF.globe += performance.now() - t0e;
     }
 
     // ---- 7. birth chart: the ecliptic ring around Earth + who shone at birth
@@ -1197,17 +1240,19 @@
     const rScr = f * R_EARTH / Math.max(0.001, Math.hypot(dx, dy, dz));
     S.picks.push({ x: c0[0], y: c0[1], r: Math.max(8, rScr), kind: "earth" });
 
-    // Which way the Sun is from here, on screen. The atmosphere and the ocean
-    // both brighten toward it, so the planet reads as a lit sphere and not as
-    // a flat sticker.
+    // Direction to the Sun in screen space.
     let glx = -0.55, gly = -0.55;
     if (sunScr) {
       const lv = lightDir(sunScr, c0[0], c0[1]);
       const l = Math.hypot(lv[0], lv[1]);
       if (l > 0.001) { glx = lv[0] / l; gly = lv[1] / l; }
     }
+    const sunDir = eqPoint(sc.sun.ra, sc.sun.dec);
+    const cs = dot(view, sunDir);
+    const kEarth = clamp01((1 + cs) / 2);
+    const tilt = AXIAL["♁"] || 0;
 
-    // soft atmosphere
+    // soft atmosphere halo
     const ga = ctx.createRadialGradient(c0[0] + glx * rScr * 0.5,
       c0[1] + gly * rScr * 0.5, rScr * 0.7, c0[0], c0[1], rScr * 1.6);
     ga.addColorStop(0, "rgba(125,211,252,0.34)");
@@ -1223,187 +1268,144 @@
     ctx.arc(c0[0], c0[1], rScr, 0, TAU);
     ctx.clip();
 
-    // Ocean, brightening toward the Sun. Water is the one surface that keeps
-    // the sun's reflection visible, so the lit side is not uniformly blue.
-    const oc = ctx.createRadialGradient(c0[0] + glx * rScr * 0.55,
-      c0[1] + gly * rScr * 0.55, rScr * 0.04, c0[0], c0[1], rScr * 1.05);
-    oc.addColorStop(0, "#2f80c6");
-    oc.addColorStop(0.45, "#175a95");
-    oc.addColorStop(0.8, "#0a2f5c");
-    oc.addColorStop(1, "#04122b");
-    ctx.fillStyle = oc;
-    ctx.fillRect(c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
-
-    const sunDir = eqPoint(sc.sun.ra, sc.sun.dec);
-    const cs = dot(view, sunDir);
-
-    if (cs > 0.1) {
-      const sx = c0[0] + glx * rScr * 0.6, sy = c0[1] + gly * rScr * 0.6;
-      const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, rScr * 0.6);
-      sg.addColorStop(0, "rgba(214,238,255," + (0.1 + 0.24 * clamp01(cs)).toFixed(3) + ")");
-      sg.addColorStop(1, "rgba(214,238,255,0)");
-      ctx.fillStyle = sg;
+    // Real equirectangular day map projected onto the sphere.
+    const dayMap = sphereCanvas("♁", rScr, bodyRot(sc, "♁") * 0.98, tilt, false);
+    if (dayMap) {
+      ctx.drawImage(dayMap, c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
+    } else {
+      const oc = ctx.createRadialGradient(c0[0] + glx * rScr * 0.55,
+        c0[1] + gly * rScr * 0.55, rScr * 0.04, c0[0], c0[1], rScr * 1.05);
+      oc.addColorStop(0, "#2f80c6");
+      oc.addColorStop(0.45, "#175a95");
+      oc.addColorStop(0.8, "#0a2f5c");
+      oc.addColorStop(1, "#04122b");
+      ctx.fillStyle = oc;
       ctx.fillRect(c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
     }
 
-    // Real coastlines: filled where there is land, stroked where the coast is.
-    // Land colour runs from ice at the poles to desert in the tropics, which is
-    // the actual banding seen from orbit.
-    const day = new Path2D();
-    const night = new Path2D();
-    const land = new Path2D();
-    const cities = [];
-    for (const poly of S.land.polys) {
-      let prevQ = null, prevL = null, prevVis = false;
-      let run = [];
-      let n = 0;
-      const flush = () => {
-        if (run.length > 2) {
-          land.moveTo(run[0][0], run[0][1]);
-          for (let i = 1; i < run.length; i++) land.lineTo(run[i][0], run[i][1]);
-          land.closePath();
-        }
-        run = [];
-      };
-      for (const pt of poly) {
-        const lp = efr(llPoint(pt[0], pt[1]));
-        const vis = dot(lp, view) > 0.02;
-        const wp = [ep[0] + lp[0] * R_EARTH, ep[1] + lp[1] * R_EARTH,
-          ep[2] + lp[2] * R_EARTH];
-        const q = vis ? proj3(wp, cam, f, w, h) : null;
-        if (q) run.push(q); else if (prevVis) flush();
-        // Cities go on land, on the night side only — that is what the Earth
-        // actually looks like after dark from orbit.
-        if (q && (n++ & 3) === 0 && dot(lp, sunDir) < -0.05) cities.push(q);
-        if (q && prevQ && prevVis && prevL) {
-          const mid = [(lp[0] + prevL[0]) / 2, (lp[1] + prevL[1]) / 2,
-            (lp[2] + prevL[2]) / 2];
-          const p = dot(mid, sunDir) > 0 ? day : night;
-          p.moveTo(prevQ[0], prevQ[1]);
-          p.lineTo(q[0], q[1]);
-        }
-        prevQ = q; prevL = lp; prevVis = vis;
-      }
-      flush();
-    }
-    if (rScr > 2) {
-      const lg = ctx.createLinearGradient(c0[0], c0[1] - rScr, c0[0], c0[1] + rScr);
-      lg.addColorStop(0, "#dfe9ef");
-      lg.addColorStop(0.14, "#93a07a");
-      lg.addColorStop(0.33, "#b09a63");
-      lg.addColorStop(0.5, "#4e7040");
-      lg.addColorStop(0.67, "#b09a63");
-      lg.addColorStop(0.86, "#93a07a");
-      lg.addColorStop(1, "#dfe9ef");
-      ctx.fillStyle = lg;
-      ctx.fill(land);
-    }
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = "rgba(148,199,246,0.6)";
-    ctx.stroke(day);
-    ctx.strokeStyle = "rgba(59,130,246,0.16)";
-    ctx.stroke(night);
-
-    // Clouds: a second, slower layer above the surface, generated from noise.
+    // Clouds: a separate layer that drifts at a different rotation.
     if (rScr > 3) {
-      ctx.save();
-      ctx.globalAlpha = 0.82;
-      ctx.drawImage(cloudTexture(bodyRot(sc, "♁") * 0.9),
-        c0[0] - rScr * 1.004, c0[1] - rScr * 1.004, rScr * 2.008, rScr * 2.008);
-      ctx.restore();
+      const cl = sphereCanvas("clouds", rScr, bodyRot(sc, "♁") * 1.06 + 0.6,
+        tilt, true);
+      if (cl) {
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(cl, c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
+        ctx.globalAlpha = 1;
+      }
     }
 
-    // The night side of the planet, from the same real geometry: the boundary
-    // between day and night on the visible disc is a half-ellipse, exactly like
-    // the phase of the Moon. Without it Earth always looks fully lit.
-    const kEarth = clamp01((1 + cs) / 2);
+    // ---- day and night on the globe ----------------------------------------
     if (kEarth < 0.985 && rScr > 3) {
       const ax = dot(sunDir, cam.right);
       const ay = -dot(sunDir, cam.up);
       const ang = Math.hypot(ax, ay) > 1e-4 ? Math.atan2(ay, ax) : Math.atan2(gly, glx);
       const t = 1 - 2 * kEarth;
-      ctx.save();
-      ctx.translate(c0[0], c0[1]);
-      ctx.rotate(ang);
       ctx.beginPath();
-      ctx.arc(0, 0, rScr, 0, TAU);
-      ctx.arc(0, 0, rScr, -Math.PI / 2, Math.PI / 2, false);
-      ctx.ellipse(0, 0, Math.abs(t) * rScr, rScr, 0, Math.PI / 2, -Math.PI / 2, t > 0);
-      ctx.closePath();
-      ctx.restore();
-      ctx.fillStyle = "rgba(2,5,14,0.72)";
+      ctx.arc(c0[0], c0[1], rScr, 0, TAU);
+      litLune(ctx, c0[0], c0[1], rScr, ang, t);
+      ctx.fillStyle = "rgba(2,5,14,0.66)";
       ctx.fill("evenodd");
-      // Twilight band: the sky stays lit for a while after the Sun is gone.
-      ctx.save();
-      ctx.translate(c0[0], c0[1]);
-      ctx.rotate(ang);
+      // Twilight band: the atmosphere scatters the last light.
       ctx.beginPath();
-      ctx.arc(0, 0, rScr, -Math.PI / 2, Math.PI / 2, false);
-      ctx.ellipse(0, 0, Math.abs(t) * rScr, rScr, 0, Math.PI / 2, -Math.PI / 2, t > 0);
-      ctx.closePath();
-      ctx.beginPath();
-      const t2 = t + (t > 0 ? 0.12 : -0.12);
-      ctx.arc(0, 0, rScr, -Math.PI / 2, Math.PI / 2, false);
-      ctx.ellipse(0, 0, Math.abs(t2) * rScr, rScr, 0, Math.PI / 2, -Math.PI / 2, t2 > 0);
-      ctx.closePath();
-      ctx.fillStyle = "rgba(56,86,150,0.22)";
+      litLune(ctx, c0[0], c0[1], rScr, ang, t);
+      litLune(ctx, c0[0], c0[1], rScr, ang, t + (t > 0 ? 0.14 : -0.14));
+      ctx.fillStyle = "rgba(10,20,45,0.38)";
       ctx.fill("evenodd");
-      ctx.restore();
     }
 
-    // City lights, drawn over the shadow so the night side glows.
-    if (rScr > 4 && cities.length) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const s = 99991;
-      for (let i = 0; i < cities.length; i++) {
-        const q = cities[i];
-        // deterministic jitter so a cluster looks like a metro area, not a dot
-        const w1 = Math.sin(i * 12.9898 + s) * 43758.5453;
-        const w2 = Math.sin(i * 78.233 + s) * 12543.853;
-        const jx = (w1 - Math.floor(w1) - 0.5) * rScr * 0.05;
-        const jy = (w2 - Math.floor(w2) - 0.5) * rScr * 0.05;
-        const rr = Math.max(1.1, rScr * (0.012 + 0.02 * Math.abs(Math.sin(i * 3.7))));
-        const gg = ctx.createRadialGradient(q[0] + jx, q[1] + jy, 0, q[0] + jx, q[1] + jy, rr);
-        gg.addColorStop(0, "rgba(255,226,158,0.75)");
-        gg.addColorStop(0.4, "rgba(255,186,92,0.28)");
-        gg.addColorStop(1, "rgba(255,150,50,0)");
-        ctx.fillStyle = gg;
+    // ---- city lights: real nightmap ----------------------------------------
+    if (kEarth < 0.985 && rScr > 4) {
+      const night = sphereCanvas("night", rScr, bodyRot(sc, "♁") * 0.98, tilt, false);
+      if (night) {
+        const ax = dot(sunDir, cam.right);
+        const ay = -dot(sunDir, cam.up);
+        const ang = Math.hypot(ax, ay) > 1e-4 ? Math.atan2(ay, ax) : Math.atan2(gly, glx);
+        const t = 1 - 2 * kEarth;
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(q[0] + jx, q[1] + jy, rr, 0, TAU);
-        ctx.fill();
+        ctx.arc(c0[0], c0[1], rScr, 0, TAU);
+        litLune(ctx, c0[0], c0[1], rScr, ang, t);
+        ctx.clip("evenodd");
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(night, c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
+        ctx.globalAlpha = 1;
+        ctx.restore();
       }
-      ctx.restore();
     }
 
-    // Limb darkening: the edge of a sphere is seen through more air and water.
-    const limb = ctx.createRadialGradient(c0[0] + glx * rScr * 0.25,
-      c0[1] + gly * rScr * 0.25, rScr * 0.5, c0[0], c0[1], rScr);
+    // ---- sphere shading: limb + sunward rim --------------------------------
+    const limb = ctx.createRadialGradient(c0[0] + glx * rScr * 0.3,
+      c0[1] + gly * rScr * 0.3, rScr * 0.5, c0[0], c0[1], rScr);
     limb.addColorStop(0, "rgba(0,0,0,0)");
     limb.addColorStop(0.72, "rgba(0,0,0,0.05)");
     limb.addColorStop(1, "rgba(4,12,30,0.5)");
     ctx.fillStyle = limb;
     ctx.fillRect(c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
 
-    ctx.restore();
-
-    // Atmosphere rim: the thin blue line at the edge, brightest where the air
-    // is lit. This is what separates the planet from the black behind it.
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(c0[0], c0[1], rScr + 1.5, 0, TAU);
-    ctx.arc(c0[0], c0[1], Math.max(0, rScr - 2.5), 0, TAU);
-    ctx.clip("evenodd");
     const rim = ctx.createLinearGradient(c0[0] - glx * rScr, c0[1] - gly * rScr,
       c0[0] + glx * rScr, c0[1] + gly * rScr);
-    rim.addColorStop(0, "rgba(125,211,252,0.1)");
-    rim.addColorStop(0.55, "rgba(147,197,253,0.45)");
-    rim.addColorStop(1, "rgba(191,227,255,0.9)");
+    rim.addColorStop(0, "rgba(255,255,255,0)");
+    rim.addColorStop(0.84, "rgba(255,255,255,0)");
+    rim.addColorStop(1, "rgba(255,255,255,0.26)");
     ctx.fillStyle = rim;
+    ctx.fillRect(c0[0] - rScr, c0[1] - rScr, rScr * 2, rScr * 2);
+
+    ctx.restore();
+
+    // ---- atmosphere rim: the thin blue line at the edge --------------------
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c0[0], c0[1], rScr + 1.6, 0, TAU);
+    ctx.arc(c0[0], c0[1], Math.max(0, rScr - 1.6), 0, TAU);
+    ctx.clip("evenodd");
+    const ar = ctx.createLinearGradient(c0[0] - glx * rScr, c0[1] - gly * rScr,
+      c0[0] + glx * rScr, c0[1] + gly * rScr);
+    ar.addColorStop(0, "rgba(125,211,252,0.08)");
+    ar.addColorStop(0.6, "rgba(147,197,253,0.5)");
+    ar.addColorStop(1, "rgba(220,240,255,0.9)");
+    ctx.fillStyle = ar;
     ctx.fillRect(c0[0] - rScr - 3, c0[1] - rScr - 3, rScr * 2 + 6, rScr * 2 + 6);
     ctx.restore();
 
-    // birthplace glow
+    // ---- the Moon, at its real direction -----------------------------------
+    const md = eqPoint(sc.moon.ra, sc.moon.dec);
+    const MW = 0.062;   // compressed world distance (real ~60 R_E would be off-screen)
+    // Its orbit, in the ecliptic plane: a dashed circle so the Moon does not
+    // look like it happens to float next to the Earth.
+    {
+      const u = e2w(sc, [1, 0, 0]);
+      const v = e2w(sc, [0, 1, 0]);
+      ctx.save();
+      ctx.setLineDash([2, 5]);
+      ctx.strokeStyle = "rgba(203,213,225,0.16)";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      let prev = null;
+      for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * TAU;
+        const q = proj3([ep[0] + (u[0] * Math.cos(a) + v[0] * Math.sin(a)) * MW,
+          ep[1] + (u[1] * Math.cos(a) + v[1] * Math.sin(a)) * MW,
+          ep[2] + (u[2] * Math.cos(a) + v[2] * Math.sin(a)) * MW], cam, f, w, h);
+        if (q && prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(q[0], q[1]); }
+        prev = q;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    const mp = [ep[0] + md[0] * MW, ep[1] + md[1] * MW, ep[2] + md[2] * MW];
+    const mq = proj3(mp, cam, f, w, h);
+    if (mq) {
+      const mr = Math.max(2.4, rScr * 0.29);
+      drawPlanetBody(ctx, mq[0], mq[1], mr, "#e2e8f0", "☾",
+        lightDir(sunScr, mq[0], mq[1]), sc.moon.illum, bodyRot(sc, "🌑"));
+      bodyName(ctx, "Луна", mq[0] + mr + 7, mq[1], "rgba(226,232,240,0.95)", "left", false);
+      S.picks.push({ x: mq[0], y: mq[1], r: mr + 8, kind: "body",
+        body: sc.moon, key: "moon", ru: "Луна" });
+    }
+
+
+    // ---- birthplace glow on the surface ------------------------------------
     const bp = efr(llPoint(sc.profile.lon, sc.profile.lat));
     if (dot(bp, view) > 0.02) {
       const q = proj3([ep[0] + bp[0] * R_EARTH, ep[1] + bp[1] * R_EARTH,
@@ -1411,11 +1413,13 @@
       if (q) {
         const t = (performance.now() % 2400) / 2400;
         const pulse = 0.72 + 0.28 * Math.sin(t * TAU);
-        const rr = (11 + 5 * pulse) * Math.min(2.4, Math.max(0.5, rScr / 28));
+        const rr = (7 + 3 * pulse) * Math.min(2.0, Math.max(0.5, rScr / 34));
         const gg = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rr);
-        gg.addColorStop(0, "rgba(255,255,255,0.98)");
-        gg.addColorStop(0.18, "rgba(253,230,138,0.92)");
-        gg.addColorStop(0.55, "rgba(251,191,36,0.34)");
+        // A marker, not a second sun: the old core was rgba(255,255,255,0.98)
+        // and read as a searchlight parked on the planet.
+        gg.addColorStop(0, "rgba(255,247,224,0.82)");
+        gg.addColorStop(0.22, "rgba(253,224,138,0.55)");
+        gg.addColorStop(0.6, "rgba(251,191,36,0.18)");
         gg.addColorStop(1, "rgba(251,191,36,0)");
         ctx.fillStyle = gg;
         ctx.beginPath();
@@ -1423,11 +1427,10 @@
         ctx.fill();
         S.picks.push({ x: q[0], y: q[1], r: rr + 4, kind: "birthplace" });
         if (rScr > 12) {
-          ctx.font = "bold 11px Inter, Segoe UI, system-ui, sans-serif";
-          ctx.fillStyle = "#fef3c7";
-          ctx.textAlign = "left";
-          ctx.fillText("место рождения", q[0] + 11, q[1] + 4);
+          bodyName(ctx, "место рождения", q[0] + 12, q[1],
+            "#fef3c7", "left", true);
         }
+
       }
     }
   }
@@ -1449,10 +1452,15 @@
     ctx.stroke();
 
     const marks = [
-      { body: sc.sun, key: "sun", ru: "Солнце", sym: "☉", color: "#fde68a", r: 5.0 },
-      { body: sc.moon, key: "moon", ru: "Луна", sym: "☾", color: "#e2e8f0", r: 4.0 },
+      { body: sc.sun, key: "sun", ru: "Солнце", sym: "☉", color: "#fde68a", r: 6.0 },
     ];
-    for (const p of sc.planets) marks.push({ body: p, sym: p.symbol, color: p.color, r: 3.2 });
+    // The Moon belongs next to the Earth when the globe is drawn — showing it
+    // both there and on the ring gives the viewer two Moons.
+    if (!layer("globe")) {
+      marks.push({ body: sc.moon, key: "moon", ru: "Луна", sym: "☾", color: "#e2e8f0", r: 5.0 });
+    }
+    for (const p of sc.planets) marks.push({ body: p, sym: p.symbol, color: p.color, r: 4.0 });
+
 
     // Earth's screen position: body names are pushed radially away from it so
     // they never sit on top of the globe
@@ -1480,11 +1488,10 @@
         let ox = q[0] - ec[0], oy = q[1] - ec[1];
         const l = Math.hypot(ox, oy) || 1;
         ox /= l; oy /= l;
-        ctx.font = "10px Inter, Segoe UI, system-ui, sans-serif";
-        ctx.fillStyle = hexA(m.color, 0.92);
-        ctx.textAlign = ox >= 0 ? "left" : "right";
-        ctx.textBaseline = "middle";
-        ctx.fillText(m.ru || m.body.ru, q[0] + ox * (m.r + 7), q[1] + oy * (m.r + 7));
+        bodyName(ctx, m.ru || m.body.ru, q[0] + ox * (m.r + 9),
+          q[1] + oy * (m.r + 9), hexA(m.color, 0.95),
+          ox >= 0 ? "left" : "right", false);
+
       }
       S.picks.push({
         x: q[0], y: q[1], r: m.r + 8, kind: "body",
@@ -1587,13 +1594,13 @@
   // настоящих фотографиях через телескоп. Это не «красивость» — звёзды
   // так выглядят из-за дифракции на вторичном зеркале и щелевидной диафрагме.
   function drawStarBloom(ctx, x, y, mag, color) {
-    const L = Math.max(0, 3.2 - mag);   // brightness: 0 for mag 3.2, ~3 for mag 0
-    const len = 8 + L * 12;             // length of the spikes in px
-    const alpha = Math.min(0.85, 0.25 + L * 0.2);
+    const L = Math.max(0, 1.5 - mag);   // brightness: 0 at mag 1.5, ~2.9 at Sirius
+    const len = 5 + L * 9;              // length of the spikes in px
+    const alpha = Math.min(0.55, 0.16 + L * 0.15);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.strokeStyle = color;
-    ctx.lineWidth = 0.8;
+    ctx.lineWidth = 0.7;
     ctx.globalAlpha = alpha;
     // four spikes, slightly rotated so they are not perfectly axis-aligned
     for (let k = 0; k < 4; k++) {
@@ -1638,41 +1645,14 @@
     return clamp01((1 + cos) / 2);
   }
 
-  // ------------------------------------------------- procedural textures
-  //
-  // Real planet photographs would mean shipping image files or going online,
-  // and this app is built to run from one folder with no network. So the
-  // surfaces are generated instead: banded gas giants, cratered rock, rust and
-  // ice. Everything is hash-based, never Math.random, so a body looks the same
-  // on every frame and on every reload.
-  //
-  // The map is projected per pixel rather than pasted flat: for every point of
-  // the disc we recover its longitude and latitude on a sphere. That is what
-  // makes the features squeeze together near the rim, which is the single
-  // strongest cue that this is a ball and not a sticker.
+  // Small integer hash. Everything random-looking in this scene is built from
+  // it rather than Math.random, so a frame looks identical on every reload and
+  // the automated checks can compare screenshots.
   function hash2(x, y, seed) {
     let h = (x * 374761393 + y * 668265263 + seed * 1274126177) >>> 0;
     h = (h ^ (h >>> 13)) >>> 0;
     h = (h * 1103515245 + 12345) >>> 0;
     return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-  }
-
-  function vnoise(u, v, seed) {
-    const x0 = Math.floor(u), y0 = Math.floor(v);
-    const fx = u - x0, fy = v - y0;
-    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const a = hash2(x0, y0, seed), b = hash2(x0 + 1, y0, seed);
-    const c = hash2(x0, y0 + 1, seed), d = hash2(x0 + 1, y0 + 1, seed);
-    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
-  }
-
-  function fbm(u, v, seed, oct) {
-    let s = 0, amp = 0.5, fr = 1;
-    for (let i = 0; i < (oct || 4); i++) {
-      s += amp * vnoise(u * fr, v * fr, seed + i * 131);
-      amp *= 0.5; fr *= 2.03;
-    }
-    return s;
   }
 
   // Sidereal rotation in days; negative means the body spins the other way.
@@ -1697,200 +1677,118 @@
     return f * TAU;
   }
 
-  function mixc(a, b, t) {
-    t = clamp01(t);
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t,
-      a[2] + (b[2] - a[2]) * t];
-  }
+  // ------------------------------------------------- planets and the Moon
+  //
+  // Surface maps are real NASA-derived equirectangular images bundled with the
+  // app (see data/textures/CREDITS.txt), so the page still works offline. A
+  // map alone is not enough: it has to be projected onto a sphere, otherwise
+  // the planet is a sticker. sphereCanvas() does that projection and caches the
+  // result, because a rotating planet would otherwise reproject every frame.
 
-  // Palettes per body: [base, dark, light] in 0..255.
-  const SURFACE = {
-    "☿": [[128, 124, 118], [78, 76, 72], [172, 168, 160]],
-    "♀": [[232, 214, 168], [196, 172, 120], [250, 242, 214]],
-    "♁": [[26, 74, 132], [22, 96, 66], [232, 236, 240]],
-    "🜨": [[26, 74, 132], [22, 96, 66], [232, 236, 240]],
-    "♂": [[176, 92, 54], [112, 56, 34], [214, 142, 96]],
-    "♃": [[206, 176, 138], [150, 108, 74], [236, 216, 186]],
-    "♄": [[222, 198, 148], [176, 148, 104], [244, 230, 196]],
-    "♅": [[148, 206, 214], [110, 172, 184], [196, 232, 236]],
-    "♆": [[74, 118, 208], [52, 86, 168], [126, 166, 232]],
-    "🌑": [[176, 176, 178], [96, 98, 104], [214, 214, 216]],
-    "♇": [[172, 152, 140], [108, 94, 88], [214, 202, 192]],
+  const MAP_FILES = {
+    "☉": "2k_sun.jpg", "☿": "2k_mercury.jpg", "♀": "2k_venus_surface.jpg",
+    "♁": "2k_earth_daymap.jpg", "♂": "2k_mars.jpg", "♃": "2k_jupiter.jpg",
+    "♄": "2k_saturn.jpg", "♅": "2k_uranus.jpg", "♆": "2k_neptune.jpg",
+    "🌑": "2k_moon.jpg", "♇": "2k_moon.jpg",
+  };
+  const MAP_EXTRA = {
+    clouds: "2k_earth_clouds.jpg",
+    night: "2k_earth_nightmap.jpg",
+    ring: "2k_saturn_ring_alpha.png",
+  };
+  // Axial tilt toward the viewer, radians. Real values: Earth 23.4°, Mars
+  // 25.2°, Saturn 26.7°, Uranus 97.8° — that is why Uranus lies on its side.
+  const AXIAL = {
+    "☿": 0.001, "♀": 3.09, "♁": 0.41, "♂": 0.44, "♃": 0.055,
+    "♄": 0.47, "♅": 1.71, "♆": 0.49, "🌑": 0.12, "♇": 0.0, "☉": 0.13,
   };
 
-  // Crater fields are placed from a hash so they stay put between frames.
-  function craterDark(lon, lat, seed, n) {
-    let d = 0;
-    for (let i = 0; i < n; i++) {
-      const cl = hash2(i * 7 + 1, seed, 11) * TAU - Math.PI;
-      const ca = Math.asin(hash2(i * 13 + 3, seed, 29) * 2 - 1);
-      const rr = 0.09 + hash2(i * 5 + 9, seed, 41) * 0.2;
-      const dl = Math.abs(((lon - cl + Math.PI) % TAU) - Math.PI);
-      const ang = Math.hypot(dl * Math.cos(lat), lat - ca);
-      if (ang < rr) d = Math.max(d, 0.55 - (ang / rr) * 0.5);
-      else if (ang < rr * 1.25) d = Math.max(d, 0.28 - (ang / rr - 1) * 0.8);
-    }
-    return d;
+  function loadMaps() {
+    if (S.maps) return;
+    S.maps = {};
+    const put = (key, file) => {
+      const im = new Image();
+      const rec = { img: im, ready: false, data: null, w: 0, h: 0 };
+      S.maps[key] = rec;
+      im.onload = () => {
+        rec.w = im.naturalWidth;
+        rec.h = im.naturalHeight;
+        const c = document.createElement("canvas");
+        c.width = rec.w;
+        c.height = rec.h;
+        const cx = c.getContext("2d", { willReadFrequently: true });
+        cx.drawImage(im, 0, 0);
+        rec.data = cx.getImageData(0, 0, rec.w, rec.h).data;
+        rec.ready = true;
+        S.tex = {};
+        S.dirty = true;
+      };
+      im.onerror = () => { rec.failed = true; };
+      im.src = "data/textures/" + file;
+    };
+    for (const s in MAP_FILES) put(s, MAP_FILES[s]);
+    for (const k in MAP_EXTRA) put(k, MAP_EXTRA[k]);
   }
 
-  // Colour of the surface at one point of the sphere.
-  function surfaceColor(sym, lon, lat) {
-    sym = texSym(sym);
-    const pal = SURFACE[sym] || SURFACE["☿"];
-    const sy = Math.abs(lat);                       // 0 at equator, 1 at pole
-    switch (sym) {
-      case "♃":
-      case "♄": {
-        // Zonal bands: strong for Jupiter, softer for Saturn. The turbulence
-        // term is what makes them look like weather instead of a barcode.
-        const turb = (fbm(lon * 1.4, lat * 6, 7, 4) - 0.5) * 0.55;
-        const freq = sym === "♃" ? 11.5 : 8.0;
-        const band = Math.sin(lat * freq + turb * 2.4);
-        let c = mixc(pal[1], pal[2], 0.5 + band * 0.5);
-        if (sym === "♃") {
-          // The Great Red Spot: a storm that has run for centuries, drawn at
-          // its real latitude of about 22° south.
-          const dl = Math.abs(((lon - 0.9 + Math.PI) % TAU) - Math.PI);
-          const g = Math.exp(-(dl * dl) / 0.16) * Math.exp(-((lat + 0.38) * (lat + 0.38)) / 0.012);
-          c = mixc(c, [196, 92, 62], g * 0.85);
-          c = mixc(c, pal[0], Math.max(0, turb) * 0.35);
-        }
-        // poles go grey-brown on both giants
-        return mixc(c, pal[0], sy * 0.45);
-      }
-      case "♀": {
-        // Thick sulphuric cloud deck: almost no surface detail, but the clouds
-        // do streak along the direction of rotation.
-        const v = fbm(lon * 2.2, lat * 5, 23, 4);
-        const band = Math.sin(lat * 5.5 + (v - 0.5) * 1.6);
-        return mixc(pal[1], pal[2], 0.55 + band * 0.35);
-      }
-      case "♂": {
-        // Rust with darker ancient regions and permanent ice caps at the poles.
-        const v = fbm(lon * 2.6, lat * 3.4, 37, 5);
-        let c = mixc(pal[1], pal[2], 0.35 + v * 0.7);
-        c = mixc(c, [150, 74, 44], Math.max(0, v - 0.55) * 1.6);
-        const cap = smoothstep(0.78, 0.95, sy);
-        return mixc(c, [238, 240, 244], cap);
-      }
-      case "♁":
-      case "🜨": {
-        // Ocean by default, continents from low-frequency noise, ice at the
-        // poles, and a cloud layer on top that nearly hides the surface.
-        const land = fbm(lon * 1.5, lat * 2.2, 53, 5);
-        let c = mixc([18, 58, 110], [30, 108, 74], smoothstep(0.52, 0.62, land));
-        c = mixc(c, [150, 132, 92], smoothstep(0.66, 0.8, land) * 0.7);
-        c = mixc(c, [236, 240, 246], smoothstep(0.8, 0.95, sy));
-        const cloud = fbm(lon * 2.4 + 1.3, lat * 3.1, 71, 5);
-        return mixc(c, [246, 248, 252], smoothstep(0.5, 0.72, cloud) * 0.85);
-      }
-      case "🌑": {
-        // Maria are the dark low-albedo plains; the highlands are bright and
-        // heavily cratered. Both are visible to the naked eye from Earth.
-        const mare = fbm(lon * 1.2, lat * 1.6, 89, 4);
-        let c = mixc(pal[2], pal[1], smoothstep(0.42, 0.56, mare) * 0.95);
-        c = mixc(c, [70, 72, 80], craterDark(lon, lat, 3, 14) * 0.9);
-        return c;
-      }
-      default: {
-        // Mercury and the ice giants: cratered grey, or smooth cold blue.
-        if (sym === "♅" || sym === "♆") {
-          const band = Math.sin(lat * 6 + (fbm(lon, lat * 4, 97, 3) - 0.5) * 1.2);
-          return mixc(pal[1], pal[2], 0.5 + band * 0.3);
-        }
-        let c = mixc(pal[1], pal[2], 0.35 + fbm(lon * 2.2, lat * 2.8, 101, 5) * 0.6);
-        return mixc(c, pal[0], craterDark(lon, lat, 5, 12) * 0.8);
-      }
-    }
-  }
-
-  // Render the visible hemisphere of a body into a cached canvas.
-  // rot is quantised so a spinning planet does not rebuild every frame.
-  function discTexture(sym, r, rot) {
-    const s = texSym(sym);
-    if (!SURFACE[s]) return null;
-    // Sizes are bucketed, not exact: during a zoom the radius changes every
-    // frame and an exact size would rebuild the texture on every one of them.
-    const d = r < 6 ? 16 : r < 14 ? 40 : r < 32 ? 80 : r < 70 ? 140 : 200;
-    let f = ((rot || 0) / TAU) % 1;
+  // Project the visible hemisphere of an equirectangular map. spin is the
+  // body's rotation, tilt its axial tilt toward the viewer. Sizes are bucketed
+  // so a continuous zoom does not rebuild a texture on every pixel change.
+  function sphereCanvas(key, r, spin, tilt, lumAsAlpha) {
+    const rec = S.maps && S.maps[key];
+    if (!rec || !rec.ready || !rec.data) return null;
+    const d = r < 10 ? 32 : r < 26 ? 64 : r < 64 ? 128 : 256;
+    let f = ((spin || 0) / TAU) % 1;
     if (f < 0) f += 1;
-    const step = Math.round(f * 48) % 48;      // 7.5° of rotation is plenty
-    const key = s + "_" + d + "_" + step;
-    if (S.tex[key]) return S.tex[key];
+    const step = Math.round(f * 64) % 64;
+    const ck = key + "_" + d + "_" + step + (lumAsAlpha ? "_a" : "");
+    if (S.tex[ck]) return S.tex[ck];
+    const t0 = performance.now();
+
     const cv = document.createElement("canvas");
     cv.width = cv.height = d;
     const cx = cv.getContext("2d");
-    const img = cx.createImageData(d, d);
-    const px = img.data;
+    const out = cx.createImageData(d, d);
+    const px = out.data;
     const R = d / 2;
-    const rotReal = (step / 48) * TAU;
+    const ct = Math.cos(tilt || 0), st = Math.sin(tilt || 0);
+    const sa = (step / 64) * TAU;
+    const cs = Math.cos(sa), ss = Math.sin(sa);
+    const src = rec.data, sw = rec.w, sh = rec.h;
     for (let y = 0; y < d; y++) {
+      const ny = (R - (y + 0.5)) / R;
       for (let x = 0; x < d; x++) {
-        const nx = (x + 0.5 - R) / R, ny = (y + 0.5 - R) / R;
+        const nx = (x + 0.5 - R) / R;
         const q = nx * nx + ny * ny;
         const o = (y * d + x) * 4;
         if (q > 1) { px[o + 3] = 0; continue; }
         const nz = Math.sqrt(1 - q);
-        const lon = Math.atan2(nx, nz) + rotReal;
-        const lat = Math.asin(clamp(ny, -1, 1));
-        const c = surfaceColor(sym, lon, lat);
-        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+        // undo the axial tilt (about the screen z axis), then the spin
+        const bx = nx * ct + ny * st;
+        const by = -nx * st + ny * ct;
+        const tx = bx * cs - nz * ss;
+        const tz = bx * ss + nz * cs;
+        const lat = Math.asin(clamp(by, -1, 1));
+        const lon = Math.atan2(tx, tz);
+        let u = 0.5 + lon / TAU;
+        u -= Math.floor(u);
+        const v = 0.5 - lat / Math.PI;
+        const sx = Math.min(sw - 1, (u * sw) | 0);
+        const sy = Math.min(sh - 1, (v * sh) | 0);
+        const so = (sy * sw + sx) * 4;
+        px[o] = src[so];
+        px[o + 1] = src[so + 1];
+        px[o + 2] = src[so + 2];
+        px[o + 3] = lumAsAlpha
+          ? Math.max(src[so], src[so + 1], src[so + 2])
+          : 255;
       }
     }
-    cx.putImageData(img, 0, 0);
-    if (Object.keys(S.tex).length > 220) S.tex = {};
-    S.tex[key] = cv;
+    cx.putImageData(out, 0, 0);
+    if (Object.keys(S.tex).length > 160) S.tex = {};
+    S.tex[ck] = cv;
+    PERF.sphere += performance.now() - t0;
     return cv;
   }
-
-  // Cloud cover, drawn from noise rather than from a photograph: bands of
-  // convection near the equator, swirls in the mid latitudes, thin air at the
-  // poles. Fixed resolution — it is a soft layer, so scaling costs nothing.
-  function cloudTexture(rot) {
-    let f = ((rot || 0) / TAU) % 1;
-    if (f < 0) f += 1;
-    const step = Math.round(f * 32) % 32;
-    const key = "clouds_" + step;
-    if (S.tex[key]) return S.tex[key];
-    const d = 132;
-    const cv = document.createElement("canvas");
-    cv.width = cv.height = d;
-    const cx = cv.getContext("2d");
-    const img = cx.createImageData(d, d);
-    const px = img.data;
-    const R = d / 2;
-    const rotReal = (step / 32) * TAU;
-    for (let y = 0; y < d; y++) {
-      for (let x = 0; x < d; x++) {
-        const nx = (x + 0.5 - R) / R, ny = (y + 0.5 - R) / R;
-        const q = nx * nx + ny * ny;
-        const o = (y * d + x) * 4;
-        if (q > 1) { px[o + 3] = 0; continue; }
-        const nz = Math.sqrt(1 - q);
-        const lon = Math.atan2(nx, nz) + rotReal;
-        const lat = Math.asin(clamp(ny, -1, 1));
-        // Three overlapping fields: broad weather systems, fronts, and the
-        // intertropical belt. Their sum is what the eye reads as cloud.
-        const wide = fbm(lon * 1.5, lat * 2.1, 211, 4);
-        const fine = fbm(lon * 4.2 + 1.7, lat * 5.6, 307, 3);
-        const belt = Math.exp(-(lat * lat) / 0.12) * 0.5 +
-          Math.exp(-((lat - 0.95) * (lat - 0.95)) / 0.1) * 0.3 +
-          Math.exp(-((lat + 0.95) * (lat + 0.95)) / 0.1) * 0.3;
-        let a = smoothstep(0.5, 0.82, wide * 0.62 + fine * 0.28 + belt * 0.34);
-        a *= 1 - smoothstep(0.55, 1, Math.abs(lat) * 1.05) * 0.55;
-        a *= 0.35 + 0.65 * smoothstep(0.15, 0.9, fine);
-        // The limb is seen through a thicker slice of cloud, so it thickens.
-        a *= 0.55 + 0.45 * smoothstep(0.2, 1, nz);
-        px[o] = 250; px[o + 1] = 252; px[o + 2] = 255;
-        px[o + 3] = Math.round(clamp01(a) * 235);
-      }
-    }
-    cx.putImageData(img, 0, 0);
-    S.tex[key] = cv;
-    return cv;
-  }
-
-  // ------------------------------------------------- planets and the Moon
 
   function bodyLabel(ctx, sym, x, y, r, color) {
     if (!sym) return;
@@ -1901,51 +1799,101 @@
     ctx.fillText(sym, x, y - r - 7);
   }
 
-  // One body, drawn the way it actually looks: surface texture, a day/night
-  // terminator, limb darkening, and city lights where there are cities.
-  function drawPlanetBody(ctx, x, y, r, color, sym, light, illum, rot) {
-    // Saturn is the one body whose outline is its ring, not its disc.
-    if (sym === "♄" && r > 2.2) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(-0.35);
-      // Ring: multiple strokes with decreasing alpha = a ring system, not a hoop.
-      const lw = Math.max(0.8, r * 0.22);
-      for (let k = 0; k < 3; k++) {
-        ctx.strokeStyle = hexA(color, 0.9 - k * 0.28);
-        ctx.lineWidth = lw * (1 - k * 0.3);
-        ctx.beginPath();
-        ctx.ellipse(0, 0, r * (2.05 - k * 0.18), r * (0.62 - k * 0.06), 0, 0, TAU);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+  // A name that stays readable over a star field: a soft dark plate behind the
+  // text instead of a bare glyph on a noisy background.
+  function bodyName(ctx, text, x, y, color, align, bold) {
+    if (!text) return;
+    ctx.font = (bold ? "700 " : "600 ") + "11.5px Inter, Segoe UI, system-ui, sans-serif";
+    const tw = ctx.measureText(text).width;
+    const pad = 4.5;
+    const bx = align === "right" ? x - tw - pad : x - pad;
+    ctx.fillStyle = "rgba(3,8,18,0.6)";
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, y - 8.5, tw + pad * 2, 17, 6);
+    else ctx.rect(bx, y - 8.5, tw + pad * 2, 17);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.textAlign = align || "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y + 0.5);
+  }
 
-    // The Sun is the light source of the scene; shading it with a terminator
-    // would be wrong, so it gets a corona and a white-hot core instead. The
-    // corona is sized to the disc: a fixed sprite at every zoom level turned
-    // the inner system into one yellow blob.
-    if (sym === "☉") {
-      const cs = Math.max(32, Math.min(192, Math.ceil(r * 7 / 16) * 16));
-      ctx.drawImage(getSprite("#fde68a", cs), x - cs / 2, y - cs / 2);
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, "#fffdf2");
-      g.addColorStop(0.6, "#ffe9ac");
-      g.addColorStop(1, "#ffb857");
-      ctx.fillStyle = g;
+
+  // Path of the lit part of a sphere: the limb on the Sun side, closed by the
+  // half-ellipse that the terminator projects into. Appended to the current
+  // path and never starting one — a beginPath() here would erase the arc that
+  // came before it, which is what used to cut a bright stripe across the disc.
+  function litLune(ctx, x, y, r, ang, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
+    ctx.ellipse(0, 0, Math.abs(t) * r, r, 0, Math.PI / 2, -Math.PI / 2, t > 0);
+    ctx.closePath();
+    ctx.restore();
+  }
+
+  // Saturn's rings, one half at a time: the far half is drawn before the
+  // planet so the globe hides it, the near half after, so the ring passes in
+  // front. Colours come from the real ring map, where the Cassini division is
+  // a genuine gap in the alpha channel.
+  function drawRingHalf(ctx, x, y, r, front) {
+    const rec = S.maps && S.maps.ring;
+    if (!rec || !rec.ready) return false;
+    const FLAT = 0.36, ROT = -0.32;
+    const r0 = r * 1.28, r1 = r * 2.35;
+    const W = r * 2.6;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ROT);
+    ctx.beginPath();
+    if (front) ctx.rect(-W, 0, W * 2, W);
+    else ctx.rect(-W, -W, W * 2, W);
+    ctx.clip();
+    const N = 64;
+    const mid = (rec.h >> 1) * rec.w * 4;
+    for (let i = 0; i < N; i++) {
+      const u = (i + 0.5) / N;
+      const rr = r0 + (r1 - r0) * u;
+      const sx = Math.min(rec.w - 1, (u * rec.w) | 0);
+      const so = mid + sx * 4;
+      const a = rec.data[so + 3] / 255;
+      if (a < 0.03) continue;
+      const lum = rec.data[so] / 255;
+      const cc = 150 + Math.round(lum * 105);
+      ctx.strokeStyle = "rgba(" + cc + "," + (cc - 12) + "," + (cc - 40) + "," +
+        (a * 0.8).toFixed(3) + ")";
+      ctx.lineWidth = (r1 - r0) / N + 0.7;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rr, rr * FLAT, 0, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return true;
+  }
+
+  // One body, drawn the way it actually looks: real surface map projected onto
+  // a sphere, a day/night terminator, limb darkening, and city lights where
+  // there are cities.
+  function drawPlanetBody(ctx, x, y, r, color, sym, light, illum, rot) {
+    if (!(r > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const key = texSym(sym);
+
+    // Locator ring: below this size no surface detail survives resampling, so
+    // the dot alone carries the position.
+    if (r < 2.6) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
+      ctx.fillStyle = color;
       ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.4, 0, TAU);
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
       bodyLabel(ctx, sym, x, y, r, color);
       return;
     }
-
-    // Locator ring: a faint circle so the eye can lock onto the body.
-    ctx.strokeStyle = hexA(color, 0.5);
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 5, 0, TAU);
-    ctx.stroke();
 
     // Where the light comes from: the real Sun on screen, otherwise the
     // upper-left, which is what a drawing without any light source should use.
@@ -1955,33 +1903,73 @@
       if (l > 0.001) { lx = light[0] / l; ly = light[1] / l; }
     }
     const k = illum === undefined ? 1 : clamp01(illum);
+    const ang = Math.atan2(ly, lx);
+    const tilt = AXIAL[key] || 0;
 
-    // Atmosphere glow: a soft halo just outside the disc. Jupiter, Venus and
-    // Earth have one; Mercury, Mars and the Moon do not.
-    const hasAtmo = sym === "♃" || sym === "♀" || texSym(sym) === "♁";
+    // ---- the Sun: a star, so it is not shaded, it shines ------------------
+    if (key === "☉") {
+      const cs = Math.max(48, Math.min(320, Math.ceil(r * 8 / 16) * 16));
+      ctx.drawImage(getSprite("#ffd27a", cs), x - cs / 2, y - cs / 2);
+      const map = sphereCanvas("☉", r, rot || 0, tilt, false);
+      if (map) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.clip();
+        ctx.drawImage(map, x - r, y - r, r * 2, r * 2);
+        // Limb darkening is real on the Sun: the edge looks cooler because we
+        // see a higher, thinner layer of the photosphere.
+        const ld = ctx.createRadialGradient(x, y, r * 0.35, x, y, r);
+        ld.addColorStop(0, "rgba(255,240,200,0.12)");
+        ld.addColorStop(0.75, "rgba(255,180,80,0)");
+        ld.addColorStop(1, "rgba(240,120,20,0.55)");
+        ctx.fillStyle = ld;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        ctx.restore();
+      } else {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, "#fffdf2");
+        g.addColorStop(0.6, "#ffe9ac");
+        g.addColorStop(1, "#ffb040");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+      }
+      bodyLabel(ctx, sym, x, y, r, color);
+      return;
+    }
+
+    // ---- Saturn: the far half of the ring goes behind the globe ------------
+    const ringed = key === "♄" && r > 2.2;
+    if (ringed) drawRingHalf(ctx, x, y, r, false);
+
+    // Atmosphere glow: Jupiter, Venus and Earth have one; Mercury, Mars and
+    // the Moon do not.
+    const hasAtmo = key === "♃" || key === "♀" || key === "♁";
     if (hasAtmo && r > 2) {
       const ag = ctx.createRadialGradient(x + lx * r * 0.3, y + ly * r * 0.3,
-        r * 0.8, x, y, r * 1.6);
-      ag.addColorStop(0, hexA(color, 0.35));
+        r * 0.85, x, y, r * 1.5);
+      ag.addColorStop(0, hexA(color, 0.3));
       ag.addColorStop(1, hexA(color, 0));
       ctx.fillStyle = ag;
       ctx.beginPath();
-      ctx.arc(x, y, r * 1.6, 0, TAU);
+      ctx.arc(x, y, r * 1.5, 0, TAU);
       ctx.fill();
     }
 
-    // The disc itself. Surface detail comes from a procedural texture that
-    // rotates with the body; the phase only decides how much of it is lit.
+    // ---- the disc ----------------------------------------------------------
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
     ctx.clip();
 
-    const tex = discTexture(sym, r, rot);
-    if (tex) {
-      ctx.drawImage(tex, x - r, y - r, r * 2, r * 2);
+    const map = sphereCanvas(key, r, rot || 0, tilt, false);
+    if (map) {
+      ctx.drawImage(map, x - r, y - r, r * 2, r * 2);
     } else {
-      const g = ctx.createRadialGradient(x + lx * r * 0.4, y + ly * r * 0.4, r * 0.1, x, y, r);
+      const g = ctx.createRadialGradient(x + lx * r * 0.4, y + ly * r * 0.4,
+        r * 0.1, x, y, r);
       g.addColorStop(0, "#ffffff");
       g.addColorStop(0.34, color);
       g.addColorStop(1, hexA(color, 0.5));
@@ -1989,86 +1977,92 @@
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
 
-    // Limb darkening: a sphere is dimmer at its edge, which is what stops a
-    // textured disc from looking like a flat sticker.
-    const limb = ctx.createRadialGradient(x + lx * r * 0.25, y + ly * r * 0.25, r * 0.45, x, y, r);
+    // Clouds ride above the surface and drift a little faster than it turns,
+    // which is exactly what a time-lapse from orbit shows.
+    if (key === "♁" && r > 3) {
+      const cl = sphereCanvas("clouds", r, (rot || 0) * 1.06 + 0.6, tilt, true);
+      if (cl) {
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(cl, x - r, y - r, r * 2, r * 2);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // ---- day and night -----------------------------------------------------
+    if (k < 0.985) {
+      const t = 1 - 2 * k;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      litLune(ctx, x, y, r, ang, t);
+      ctx.fillStyle = "rgba(2,5,13,0.93)";
+      ctx.fill("evenodd");
+      // The boundary is a band, not a line: the atmosphere scatters the last
+      // of the daylight over a few degrees.
+      ctx.beginPath();
+      litLune(ctx, x, y, r, ang, t);
+      litLune(ctx, x, y, r, ang, t + (t > 0 ? 0.14 : -0.14));
+      ctx.fillStyle = "rgba(10,18,40,0.45)";
+      ctx.fill("evenodd");
+    }
+
+    // ---- city lights -------------------------------------------------------
+    // Real lights of the Earth at night, held back to the dark half so the
+    // night side is never a flat black disc.
+    if (key === "♁" && r > 4 && k < 0.985) {
+      const night = sphereCanvas("night", r, rot || 0, tilt, false);
+      if (night) {
+        const t = 1 - 2 * k;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        litLune(ctx, x, y, r, ang, t);
+        ctx.clip("evenodd");
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(night, x - r, y - r, r * 2, r * 2);
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+    }
+
+    // ---- shading that makes it read as a ball ------------------------------
+    const limb = ctx.createRadialGradient(x + lx * r * 0.3, y + ly * r * 0.3,
+      r * 0.5, x, y, r);
     limb.addColorStop(0, "rgba(0,0,0,0)");
-    limb.addColorStop(0.7, "rgba(0,0,0,0.04)");
-    limb.addColorStop(1, "rgba(2,5,14,0.45)");
+    limb.addColorStop(0.72, "rgba(0,0,0,0.05)");
+    limb.addColorStop(1, "rgba(2,5,14,0.5)");
     ctx.fillStyle = limb;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
 
-    // Day / night boundary. The lit part of the disc is a lune bounded by the
-    // limb on the Sun side and by a half-ellipse of width (1-2·illum)·r.
-    if (k < 0.985) {
-      const t = 1 - 2 * k;
-      const lune = (tt) => {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(Math.atan2(ly, lx));      // +x now points at the Sun
-        ctx.beginPath();
-        ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
-        ctx.ellipse(0, 0, Math.abs(tt) * r, r, 0, Math.PI / 2, -Math.PI / 2, tt > 0);
-        ctx.closePath();
-        ctx.restore();
-      };
-      // Everything outside the lune is in shadow.
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, TAU);
-      lune(t);
-      ctx.fillStyle = "rgba(4,8,18,0.94)";
-      ctx.fill("evenodd");
-      // A soft band just inside the terminator instead of a knife edge.
-      ctx.beginPath();
-      lune(t);
-      lune(t + (t > 0 ? 0.1 : -0.1));
-      ctx.fillStyle = "rgba(4,8,18,0.32)";
-      ctx.fill("evenodd");
-    }
-
-    // City lights: they only appear on the half turned away from the Sun, so
-    // the night side of the Earth is never a flat black disc.
-    if (texSym(sym) === "♁" && r > 5) {
-      const Lz = -0.4;
-      const ll = Math.hypot(lx, ly, Lz) || 1;
-      const Lx = lx / ll, Ly = ly / ll, Lzz = Lz / ll;
-      let s = 20261204;
-      const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      for (let i = 0; i < 110; i++) {
-        const dx = rnd() * 2 - 1;
-        const dy = rnd() * 2 - 1;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > 0.92) continue;
-        const facing = dx * Lx + dy * Ly + Math.sqrt(1 - d2) * Lzz;
-        if (facing > -0.04 || rnd() > 0.62) continue;
-        const a = clamp(-0.04 - facing, 0, 1);
-        const px = x + dx * r, py = y + dy * r;
-        const rr = Math.max(1, r * (0.035 + rnd() * 0.06));
-        const g = ctx.createRadialGradient(px, py, 0, px, py, rr);
-        g.addColorStop(0, "rgba(255,226,150," + (0.3 + 0.55 * a).toFixed(3) + ")");
-        g.addColorStop(0.45, "rgba(255,188,92," + (0.12 + 0.3 * a).toFixed(3) + ")");
-        g.addColorStop(1, "rgba(255,160,60,0)");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(px, py, rr, 0, TAU);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Sunward rim light — the thin bright edge that makes a sphere read as one.
     const rim = ctx.createLinearGradient(x - lx * r, y - ly * r, x + lx * r, y + ly * r);
     rim.addColorStop(0, "rgba(255,255,255,0)");
-    rim.addColorStop(0.82, "rgba(255,255,255,0)");
-    rim.addColorStop(1, "rgba(255,255,255,0.22)");
+    rim.addColorStop(0.84, "rgba(255,255,255,0)");
+    rim.addColorStop(1, "rgba(255,255,255,0.26)");
     ctx.fillStyle = rim;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
 
     ctx.restore();
 
-    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    // ---- the near half of Saturn's ring passes in front of the globe -------
+    if (ringed) drawRingHalf(ctx, x, y, r, true);
+
+    // The blue edge of an atmosphere, brightest where the air is lit.
+    if (hasAtmo && r > 3) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.6, 0, TAU);
+      ctx.arc(x, y, Math.max(0, r - 1.6), 0, TAU);
+      ctx.clip("evenodd");
+      const ar = ctx.createLinearGradient(x - lx * r, y - ly * r, x + lx * r, y + ly * r);
+      ar.addColorStop(0, hexA(color, 0.06));
+      ar.addColorStop(0.6, hexA(color, 0.4));
+      ar.addColorStop(1, "rgba(220,240,255,0.85)");
+      ctx.fillStyle = ar;
+      ctx.fillRect(x - r - 3, y - r - 3, r * 2 + 6, r * 2 + 6);
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, TAU);
@@ -3201,6 +3195,10 @@
     if (!S.canvas) return;
     S.ctx = S.canvas.getContext("2d");
     S.open = true;
+    // Surface maps are local files; the request goes out once per page and the
+    // scene keeps drawing procedural fallbacks until each image is decoded.
+    loadMaps();
+
 
     // deeplink: ?show=space&spaceMode=matrix&spaceArc=13&spaceZoom=system
     const q = new URLSearchParams(location.search);
@@ -3374,6 +3372,8 @@
     open, close, onProfile,
     // exposed for the automated checks and for debugging
     state: S,
+    draw: () => { if (S.scene && S.ctx) drawScene(); },
+
     project: (ra, dec) => {
       const f = (S.h / 2) / Math.tan(S.cam.fov * D2R / 2);
       const b = S.cam.b || basisFor(0, 0);
@@ -3390,6 +3390,14 @@
           v.map((n) => Math.round(n * 1000) / 1000))
         : null,
       nowMode: S.nowMode,
+      // The harness asserts every surface map decoded: a silent 404 would
+      // otherwise leave the scene on its procedural fallback and still look
+      // plausible in a screenshot.
+      maps: S.maps
+        ? { ready: Object.values(S.maps).filter((m) => m.ready).length,
+            total: Object.keys(S.maps).length }
+        : { ready: 0, total: 0 },
+
       layersOn: LAYERS.filter(([k]) => S.show[k]).map(([k]) => k),
       picks: S.picks.length,
       // clickable targets in screen space, so a test can aim the mouse
@@ -3398,6 +3406,7 @@
         .slice(0, 40)
         .map((p) => ({ x: p.x, y: p.y, r: p.r, kind: p.kind, key: p.key || "" })),
       ready: !!S.scene,
+      perf: { ...PERF },
     }),
   };
 })();

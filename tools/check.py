@@ -298,6 +298,11 @@ def check_scene(headless: bool) -> int:
         d_out = h.state().get("dist")
         print(f"  wheel: {d0} -> in {d_in} -> out {d_out}")
 
+        # Surface maps must have loaded (13 bodies + extras).
+        maps = h.state().get("maps", {})
+        ready, total = maps.get("ready", 0), maps.get("total", 0)
+        print(f"  maps: {ready}/{total} loaded")
+
         # Drag has to rotate the camera, not scroll the page.
         b0 = h.state().get("basis")
         h.drag(cx, cy, 160, -60)
@@ -317,6 +322,53 @@ def check_scene(headless: bool) -> int:
         st = h.state()
         print(f"  close     dist={st.get('dist')} picks={st.get('picks')}")
         h.shot("scene_close", "#spaceStage")
+
+        # Frame pacing, measured the way the user feels it: inside the browser's
+        # own animation loop while the camera is dragged. Calling Space.draw()
+        # from a tight loop instead measures how fast the GPU command queue can
+        # be stuffed before Chromium blocks on it — one 400 ms frame showed up
+        # that way with 0 ms attributed to every stage of the scene, so it says
+        # nothing about what is on screen.
+        ms = h.js("""async () => {
+          const s = Space.state;
+          s.cam.dist = 0.72;
+          const run = (drag) => new Promise((res) => {
+            const dts = [];
+            let prev = 0, i = 0;
+            const tick = (t) => {
+              if (prev) dts.push(t - prev);
+              prev = t;
+              if (drag) s.cam.b.fwd[0] += 0.006;
+              s.dirty = true;
+              if (++i < 70) requestAnimationFrame(tick);
+              else {
+                dts.shift();               // the first delta has no baseline
+                dts.sort((a, b) => a - b);
+                res({p50: dts[Math.floor(dts.length / 2)],
+                     p95: dts[Math.floor(dts.length * 0.95)],
+                     worst: dts[dts.length - 1]});
+              }
+            };
+            requestAnimationFrame(tick);
+          });
+          await run(false);
+          const before = Space.debug().perf;
+          const turn = await run(true);
+          const after = Space.debug().perf;
+          return {turn, spent: {
+            sphere: after.sphere - before.sphere,
+            glow: after.glow - before.glow,
+            globe: after.globe - before.globe,
+            stars: after.stars - before.stars}};
+        }""")
+        if ms:
+            g = ms["turn"]
+            print(f"  frame turn: p50={g['p50']:.1f}ms p95={g['p95']:.1f}ms"
+                  f" worst={g['worst']:.1f}ms")
+            d = ms["spent"]
+            print(f"  spent in it: sphere={d['sphere']:.0f}ms"
+                  f" glow={d['glow']:.0f}ms globe={d['globe']:.0f}ms"
+                  f" stars={d['stars']:.0f}ms")
         return report(h, "scene")
 
 
