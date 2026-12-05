@@ -1037,10 +1037,6 @@ label.check input[type="checkbox"] {
 
 /* ------------------------------------------------------------- space */
 
-.spaceBar {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-}
-
 .spaceTools {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin: 11px 0 0;
@@ -1447,31 +1443,6 @@ label.check input[type="checkbox"] {
   .tpRange { flex: 1 1 120px; width: auto; }
   .tpLayers { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
   .tpCap { grid-column: 1 / -1; }
-}
-
-/* ------------------------------------------------------- space popups */
-
-.spacePop {
-  position: absolute; pointer-events: none;
-  background: rgba(8, 14, 26, .92);
-  border: 1px solid rgba(56, 189, 248, .35);
-  border-left: 3px solid #38bdf8;
-  border-radius: 10px; padding: 10px 14px;
-  max-width: 260px; min-width: 140px;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, .5);
-  z-index: 20; font-size: 12px; color: #c7d6ef;
-}
-
-.spacePop.hidden { display: none; }
-
-.spacePopTitle {
-  font-weight: 700; font-size: 13px; color: #fff;
-  margin-bottom: 4px;
-}
-
-.spacePopText {
-  line-height: 1.5; color: #a8c4e8;
 }
 
 /* ------------------------------------------------------- help modal */

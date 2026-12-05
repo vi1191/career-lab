@@ -15,7 +15,7 @@ notices, chosen so that a regression shows up as a number:
   vignette      brightness profile by radius — whether the edges are empty
 
 Usage:
-    python tools/vision.py tools/shots/scene_sky.png
+    python tools/vision.py tools/shots/matrix_full.png
     python tools/vision.py tools/shots/*.png --fail       # exit 1 on red flags
     python tools/vision.py a.png --ref b.png              # pixel difference
 """
@@ -27,15 +27,15 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# Thresholds are calibrated on the frames this project renders: a good sky
-# frame sits near darkness=0.55, stars=200..400, colorfulness=25..45.
-# Mid-zoom frames (with orbits/rings) naturally have fewer near-black pixels
-# because lines and orbits add grey pixels, so the lower bound is 0.18.
+# Thresholds are calibrated on the frames this project renders. The wheel frame
+# sits near darkness=0.73, stars=90, colorfulness=14, contrast=0.07. The lower
+# bound on darkness is low because a line diagram on a night background is
+# mostly background by design.
 LIMITS = {
     "darkness": (0.18, 0.90),      # outside = nothing drawn, or white-out
     "contrast": (0.05, None),      # below = flat grey picture
     "colorfulness": (8.0, None),   # below = monochrome
-    "stars": (30, None),           # below = star field missing
+    "stars": (30, None),           # below = nothing drawn at all
     "blown": (None, 0.12),         # above = highlights clipped
 }
 
@@ -93,10 +93,14 @@ def bright_blobs(lum: np.ndarray, thresh: float = 0.80, min_px: int = 2) -> tupl
 
 
 def dead_block(rgb: np.ndarray, step: int = 16, block: int = 48) -> int:
-    """Largest uniform block, reported in blocks.
+    """Largest uniform block run that is surrounded by something.
 
     A rendering hole (layer off, projection wrong, NaN coordinate) shows up as
     a large area where every pixel is identical to the background gradient.
+
+    Runs that reach the left or right edge are ignored: a centred wheel in a
+    wide frame leaves plain margins by design, and reporting those as a hole
+    would only train everyone to ignore this number.
     """
     h, w, _ = rgb.shape
     flat = np.zeros((h // step, w // step), dtype=bool)
@@ -106,13 +110,20 @@ def dead_block(rgb: np.ndarray, step: int = 16, block: int = 48) -> int:
             flat[i // step, j // step] = patch.std(axis=(0, 1)).max() < 1.0
     if not flat.any():
         return 0
-    # count the biggest run of flat cells in any row
+    # walk each row in maximal runs; a run that reaches either edge of the frame
+    # is a margin, not a hole
     best = 0
+    cols = flat.shape[1]
     for row in flat:
-        run = 0
-        for v in row:
-            run = run + 1 if v else 0
-            best = max(best, run)
+        start = None
+        for x in range(cols + 1):
+            on = x < cols and row[x]
+            if on and start is None:
+                start = x
+            elif not on and start is not None:
+                if start > 0 and x - 1 < cols - 1:
+                    best = max(best, x - start)
+                start = None
     return best
 
 
@@ -159,7 +170,12 @@ def verdict(m: dict) -> list[str]:
             bad.append(f"{key}={v:.3g} below {lo}")
         if hi is not None and v > hi:
             bad.append(f"{key}={v:.3g} above {hi}")
-    if m["dead"] >= 6:
+    # A starfield fills the frame, so a single flat 48px block there is a hole.
+    # The matrix wheel is the opposite genre: sectors without a point are drawn
+    # at 4% alpha and read as background, and the ring's centre is empty by
+    # design, so a correct frame measures ~25 flat cells wide. Only a run that
+    # spans nearly the whole frame can be a real hole at this point.
+    if m["dead"] >= 30:
         bad.append(f"dead={m['dead']} uniform blocks (hole in the render?)")
     if m["biggest"] > 4000:
         bad.append(f"biggest={m['biggest']}px — one huge bright blob, likely a bug")

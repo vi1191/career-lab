@@ -168,8 +168,15 @@ def matrix_steps(d: date) -> list[dict]:
         step("father_female", "Род по отцу (жен.)",
              "совпадает с точкой «Деньги»", anc["father_female"], anc["father_female"]),
         step("mother_male", "Род по матери (муж.)",
-             f"род по матери (жен.) + центр = {anc['mother_female']} + {center} = {anc['mother_female'] + center}",
-             anc["mother_female"] + center, anc["mother_male"]),
+             # Считается из «рода по отцу (жен.)», а не из «рода по матери
+             # (жен.)»: в matrix_of_destiny mother_male = fold(father_female +
+             # центр). У профиля Алексея эти две точки случайно совпали
+             # (обе 6), и ошибка в подписи была не видна; на детских датах
+             # они расходятся, и шаг начинал показывать чужое сложение
+             # рядом с правильным числом.
+             f"род по отцу (жен.) + центр = {anc['father_female']} + {center}"
+             f" = {anc['father_female'] + center}",
+             anc["father_female"] + center, anc["mother_male"]),
     ]
 
 

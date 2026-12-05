@@ -17,7 +17,8 @@
     <button class="tab" data-view="portrait">Портрет</button>
     <button class="tab" data-view="professions">Профессии</button>
     <button class="tab" data-view="people">Люди</button>
-    <button class="tab" data-view="space">Космос</button>
+    <button class="tab" data-view="matrix">Матрица</button>
+
   </nav>
 
   <div class="who">
@@ -171,27 +172,21 @@
       </div>
     </div>
 
-  <!-- ----------------------------------------------------- space -->
-    <div id="view-space" class="view hidden">
+  <!-- ----------------------------------------------------- matrix -->
+    <div id="view-matrix" class="view hidden">
       <div class="card">
-        <h3>Космос <span class="tag" id="spaceStatus"></span></h3>
-        <div class="spaceBar">
-          <div class="seg" id="spaceModes">
-            <button data-mode="scene" class="on">Сцена</button>
-            <button data-mode="matrix">Матрица</button>
-          </div>
-          <p class="note" id="spaceNote" style="margin:0"></p>
-        </div>
-        <!-- Панель сцены: дальность, наборы, слои. -->
+        <h3>Матрица судьбы <span class="tag" id="spaceStatus"></span></h3>
+        <p class="note" id="spaceNote" style="margin:0 0 8px"></p>
+        <!-- Панель над колесом: сброс выбора и справка. -->
         <div class="spaceTools" id="spaceTools">
-          <button type="button" class="ghost" id="spaceHelpBtn">💫 Справка</button>
+          <button type="button" class="ghost" id="spaceHelpBtn">💫 Как это читать</button>
         </div>
       </div>
+
 
       <div class="spaceStage" id="spaceStage">
         <canvas id="spaceCanvas"></canvas>
         <div class="spaceHud" id="spaceHud"></div>
-        <div id="spacePop" class="spacePop hidden"></div>
       </div>
 
       <div class="spaceInfoGrid" id="spaceInfo"></div>
@@ -221,6 +216,7 @@
 
 <script src="app.js"></script>
 <script src="tests.js"></script>
-<script src="space.js"></script>
+<script src="matrix.js"></script>
+
 </body>
 </html>

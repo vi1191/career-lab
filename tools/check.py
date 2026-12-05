@@ -12,9 +12,9 @@ Requires the dev extras only (see requirements-dev.txt):
 
 Usage:
     python tools/check.py tabs                 every tab, errors only
-    python tools/check.py scene                the three zoom levels
-    python tools/check.py interact             click/wheel/checkbox behaviour
-    python tools/check.py shot --zoom system   one screenshot, then exit
+    python tools/check.py matrix               the wheel: sectors, selection, cost
+    python tools/check.py interact             toolbar, sector click, idle redraw
+    python tools/check.py children             10 kids: formula, server, wheel, bars
     python tools/check.py tabs --headed        watch it in a real window
 """
 from __future__ import annotations
@@ -22,11 +22,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
+import urllib.request as request
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -42,11 +45,10 @@ BASE = f"http://127.0.0.1:{PORT}"
 # default profile and with the first-visit overlay covering the canvas.
 SEED = {
     "careerlab.profile": "aleksey-1989-11-18",
-    "careerlab.spaceIntro": "1",
     "careerlab.portraitTests": "0",
 }
-
-VIEWS = ["portrait", "matrix", "space", "professions", "forecast", "profile"]
+BASE = f"http://127.0.0.1:{PORT}"
+VIEWS = ["profile", "tests", "portrait", "professions", "people", "matrix"]
 
 
 # ------------------------------------------------------------------ server
@@ -139,6 +141,19 @@ class Harness:
 
     # -- navigation
 
+    def use_profile(self, pid: str) -> "Harness":
+        """Open the app as another profile.
+
+        The seed init script runs on every navigation, so setting localStorage
+        from the page would be undone on the next goto. A second init script is
+        added after it and therefore wins.
+        """
+        assert self._ctx
+        self._ctx.add_init_script(
+            "localStorage.setItem('careerlab.profile', %s);" % json.dumps(pid)
+        )
+        return self
+
     def open(self, path: str = "/", *, wait_for: str | None = None) -> "Harness":
         assert self.page
         self.page.goto(BASE + path, wait_until="load", timeout=30_000)
@@ -187,17 +202,6 @@ class Harness:
         self.settle()
         return self
 
-    def set_checkbox(self, key: str, on: bool) -> "Harness":
-        assert self.page
-        box = self.page.locator(f'#spaceTools input[data-show="{key}"]')
-        if box.count() == 0:
-            self.errors.append(f"set_checkbox: no checkbox data-show={key}")
-            return self
-        if box.first.is_checked() != on:
-            box.first.click()
-        self.settle()
-        return self
-
     # -- inspection
 
     def js(self, expr: str) -> Any:
@@ -205,9 +209,9 @@ class Harness:
         return self.page.evaluate(expr)
 
     def state(self) -> dict[str, Any]:
-        """Read the live scene through Space.debug(), not through the DOM."""
+        """Read the live wheel through Matrix.debug(), not through the DOM."""
         return self.js(
-            "() => window.Space && window.Space.debug ? window.Space.debug() : null"
+            "() => window.Matrix && window.Matrix.debug ? window.Matrix.debug() : null"
         ) or {}
 
     def shot(self, name: str, selector: str | None = None) -> Path | None:
@@ -263,83 +267,86 @@ def check_tabs(headless: bool) -> int:
             nodes = h.js(
                 "() => document.querySelectorAll('.view:not(.hidden) *').length"
             )
-            status = "FAIL" if len(h.errors) > before else "ok"
+            # Console errors alone are not enough: clicking a tab that no longer
+            # exists throws nothing and shows the previous view, so the row used
+            # to print "ok" while the tab was gone. The visible view has to be
+            # the one that was asked for.
+            bad = len(h.errors) > before or title != f"view-{view}"
+            status = "FAIL" if bad else "ok"
             print(f"  {status:4}  {view:12} -> {title} ({nodes} nodes)")
-            if status == "FAIL":
+            if bad:
+                if title != f"view-{view}":
+                    h.errors.append(f"?show={view} showed {title}")
                 code = 1
         code |= report(h, "tabs")
     return code
 
 
-def check_scene(headless: bool) -> int:
-    """Screenshots at each zoom level plus what the scene reports about itself."""
+def check_matrix(headless: bool) -> int:
+    """The wheel: what it draws, what it reports about itself, what it costs."""
     with Harness(headless=headless) as h:
-        h.open("/?show=space", wait_for="#spaceTools")
+        h.open("/?show=matrix", wait_for="#spaceTools")
         box = h.canvas_box() or {}
-        cx, cy = int(box.get("x", 0) + box.get("w", 0) / 2), int(
-            box.get("y", 0) + box.get("h", 0) / 2
-        )
         print(f"canvas {box.get('w'):g}x{box.get('h'):g} at"
               f" ({box.get('x'):g},{box.get('y'):g})")
 
-        for zoom in ("earth", "sky", "system"):
-            h.open(f"/?show=space&spaceZoom={zoom}", wait_for="#spaceTools")
+        # A screenshot of an empty canvas proves nothing, so wait for sectors.
+        st: dict[str, Any] = {}
+        for _ in range(40):
             st = h.state()
-            out = h.shot(f"scene_{zoom}", "#spaceStage")
-            print(f"  {zoom:7} dist={st.get('dist')} picks={st.get('picks')}"
-                  f" on={st.get('layersOn')} -> {out.name if out else 'NO SHOT'}")
+            if st.get("ready"):
+                break
+            time.sleep(0.25)
+        print(f"  ready={st.get('ready')} arcana={st.get('arcana')}"
+              f" points={st.get('points')}"
+              f" sectors={len(st.get('sectors') or [])}"
+              f" steps={st.get('steps')}")
+        out = h.shot("matrix_full", "#spaceStage")
+        print(f"  shot -> {out.name if out else 'NO SHOT'}")
 
-        # The wheel has to change distance; if it does not, navigation is dead.
-        h.open("/?show=space", wait_for="#spaceTools")
-        d0 = h.state().get("dist")
-        h.wheel(cx, cy, -400, notches=4)
-        d_in = h.state().get("dist")
-        h.wheel(cx, cy, 400, notches=4)
-        d_out = h.state().get("dist")
-        print(f"  wheel: {d0} -> in {d_in} -> out {d_out}")
+        # The header has to describe the wheel the way the code computes it.
+        hud = h.js("() => document.querySelector('#spaceHud').textContent") or ""
+        print(f"  hud: {hud!r}")
 
-        # Surface maps must have loaded (13 bodies + extras).
-        maps = h.state().get("maps", {})
-        ready, total = maps.get("ready", 0), maps.get("total", 0)
-        print(f"  maps: {ready}/{total} loaded")
+        # Clicking a sector is the only way to read a card, so the hit test has
+        # to agree with what was drawn. debug() reports the drawn positions.
+        sectors = st.get("sectors") or []
+        if sectors:
+            s0 = sectors[0]
+            h.click_at(box.get("x", 0) + s0["x"], box.get("y", 0) + s0["y"])
+            st2 = h.state()
+            info = h.js(
+                "() => { const e = document.querySelector('#spaceInfo');"
+                " return e && !e.classList.contains('hidden')"
+                " ? e.textContent.slice(0, 70) : null; }"
+            )
+            print(f"  click sector {s0['arc']}: selected={st2.get('selected')}"
+                  f" info={info!r}")
+            if st2.get("selected") != s0["arc"]:
+                h.errors.append(
+                    f"click on the drawn position of arcana {s0['arc']} "
+                    f"selected {st2.get('selected')}"
+                )
+        else:
+            h.errors.append("debug() reported no sectors to click")
 
-        # Drag has to rotate the camera, not scroll the page.
-        b0 = h.state().get("basis")
-        h.drag(cx, cy, 160, -60)
-        b1 = h.state().get("basis")
-        print(f"  drag rotated camera: {b0 != b1}")
+        h.click("#spaceReset")
+        h.settle()
+        print(f"  after reset: selected={h.state().get('selected')}")
 
-        # A layer switch has to reach the canvas.
-        h.set_checkbox("planets", True).set_checkbox("orbits", True)
-        st = h.state()
-        print(f"  after enabling system layers: picks={st.get('picks')}")
-        h.shot("scene_all_layers", "#spaceStage")
-
-        # Middle zoom: this is where a planet has to look like a world and not
-        # like a coloured pixel, so it gets its own screenshot.
-        h.js("() => { Space.state.cam.dist = 0.72; Space.state.dirty = true; }")
-        time.sleep(0.35)
-        st = h.state()
-        print(f"  close     dist={st.get('dist')} picks={st.get('picks')}")
-        h.shot("scene_close", "#spaceStage")
-
-        # Frame pacing, measured the way the user feels it: inside the browser's
-        # own animation loop while the camera is dragged. Calling Space.draw()
-        # from a tight loop instead measures how fast the GPU command queue can
-        # be stuffed before Chromium blocks on it — one 400 ms frame showed up
-        # that way with 0 ms attributed to every stage of the scene, so it says
-        # nothing about what is on screen.
+        # Frame cost, measured the way the user feels it: inside the browser's
+        # own animation loop. Calling draw() from a tight loop instead measures
+        # how fast the GPU command queue can be stuffed before Chromium blocks
+        # on it — that is how one frame once read 400 ms while every stage of
+        # the scene reported 0 ms.
         ms = h.js("""async () => {
-          const s = Space.state;
-          s.cam.dist = 0.72;
-          const run = (drag) => new Promise((res) => {
+          const run = () => new Promise((res) => {
             const dts = [];
             let prev = 0, i = 0;
             const tick = (t) => {
               if (prev) dts.push(t - prev);
               prev = t;
-              if (drag) s.cam.b.fwd[0] += 0.006;
-              s.dirty = true;
+              Matrix.state.dirty = true;
               if (++i < 70) requestAnimationFrame(tick);
               else {
                 dts.shift();               // the first delta has no baseline
@@ -351,75 +358,63 @@ def check_scene(headless: bool) -> int:
             };
             requestAnimationFrame(tick);
           });
-          await run(false);
-          const before = Space.debug().perf;
-          const turn = await run(true);
-          const after = Space.debug().perf;
-          return {turn, spent: {
-            sphere: after.sphere - before.sphere,
-            glow: after.glow - before.glow,
-            globe: after.globe - before.globe,
-            stars: after.stars - before.stars}};
+          return run();
         }""")
         if ms:
-            g = ms["turn"]
-            print(f"  frame turn: p50={g['p50']:.1f}ms p95={g['p95']:.1f}ms"
-                  f" worst={g['worst']:.1f}ms")
-            d = ms["spent"]
-            print(f"  spent in it: sphere={d['sphere']:.0f}ms"
-                  f" glow={d['glow']:.0f}ms globe={d['globe']:.0f}ms"
-                  f" stars={d['stars']:.0f}ms")
-        return report(h, "scene")
+            print(f"  redraw every frame: p50={ms['p50']:.1f}ms p95={ms['p95']:.1f}ms"
+                  f" worst={ms['worst']:.1f}ms")
+        return report(h, "matrix")
 
 
 def check_interact(headless: bool) -> int:
-    """Every control in the toolbar, clicked for real."""
+    """Every control the wheel offers, clicked for real."""
     with Harness(headless=headless) as h:
-        h.open("/?show=space", wait_for="#spaceTools")
+        h.open("/?show=matrix", wait_for="#spaceTools")
+        st = h.state()
+        for _ in range(40):
+            if st.get("ready"):
+                break
+            time.sleep(0.25)
+            st = h.state()
 
         names = h.js(
-            "() => [...document.querySelectorAll('#spaceTools [data-preset]')]"
-            ".map(b => b.textContent)"
+            "() => [...document.querySelectorAll('#spaceTools button')]"
+            ".map(b => b.textContent.trim())"
         )
-        print(f"  presets: {names}")
-        for i, name in enumerate(names or []):
-            before = len(h.errors)
-            h.click(f'#spaceTools [data-preset="{i}"]')
-            on = h.state().get("layersOn") or []
-            flag = "FAIL" if len(h.errors) > before else "ok"
-            print(f"    {flag:4} {name:20} layers on: {len(on)}")
+        print(f"  toolbar: {names}")
 
-        boxes = h.js(
-            "() => [...document.querySelectorAll('#spaceTools input[data-show]')]"
-            ".map(c => c.dataset.show)"
-        )
-        print(f"  layer checkboxes: {len(boxes or [])}")
-        for key in boxes or []:
+        # A click has to land on the sector it was aimed at, and every sector
+        # the wheel drew is clickable whether or not a point sits in it.
+        box = h.canvas_box() or {"x": 0, "y": 0}
+        for s0 in (st.get("sectors") or [])[::5]:
             before = len(h.errors)
-            h.set_checkbox(key, False)
-            off = key not in (h.state().get("layersOn") or [])
-            h.set_checkbox(key, True)
-            on = key in (h.state().get("layersOn") or [])
-            flag = "FAIL" if (len(h.errors) > before or not (off and on)) else "ok"
-            print(f"    {flag:4} {key}")
-
-        # Clicking a body must open the popup: aim at whatever is clickable.
-        hit = h.js(
-            "() => { const d = window.Space && window.Space.debug"
-            " ? window.Space.debug() : null; const p = d && d.pickables;"
-            " return p && p.length ? p[0] : null; }"
-        )
-        if hit:
-            # picks are stored in canvas space; the mouse wants page space
-            box = h.canvas_box() or {"x": 0, "y": 0}
-            h.click_at(box["x"] + hit["x"], box["y"] + hit["y"])
-            pop = h.js(
-                "() => { const e = document.querySelector('#spacePop');"
-                " return e && !e.classList.contains('hidden') ? e.textContent.slice(0,60) : null; }"
+            h.click_at(box["x"] + s0["x"], box["y"] + s0["y"])
+            got = h.state().get("selected")
+            info = h.js(
+                "() => { const e = document.querySelector('#spaceInfo');"
+                " return e && !e.classList.contains('hidden')"
+                " ? e.textContent.slice(0, 48) : null; }"
             )
-            print(f"  popup after click: {pop!r}")
+            flag = "FAIL" if (len(h.errors) > before or got != s0["arc"]) else "ok"
+            print(f"    {flag:4} arcana {s0['arc']:2} -> selected={got} {info!r}")
+
+        h.click("#spaceReset")
+        h.settle()
+        sel = h.state().get("selected")
+        print(f"  reset clears selection: {sel is None} (got {sel})")
+        if sel is not None:
+            h.errors.append(f"reset left selection={sel}")
+
+        # The wheel is a still picture: left alone, it must not redraw itself.
+        d0 = h.state().get("draws")
+        time.sleep(1.0)
+        d1 = h.state().get("draws")
+        if d0 is None or d1 is None:
+            h.errors.append(f"debug() stopped reporting 'draws' ({d0} -> {d1})")
         else:
-            print("  popup: nothing clickable found")
+            print(f"  redraws while idle: {d1 - d0} (draws {d0} -> {d1})")
+            if d1 != d0:
+                h.errors.append(f"idle wheel redrew {d1 - d0} times in one second")
 
         # Help modal: open, check content, close.
         h.click("#spaceHelpBtn")
@@ -429,6 +424,8 @@ def check_interact(headless: bool) -> int:
             " ? document.querySelector('#spaceHelpBody').textContent.length : 0; }"
         )
         print(f"  help modal chars: {body}")
+        if not body:
+            h.errors.append("help modal opened empty")
         # Whole page: the modal is position:fixed above a backdrop, and asking
         # Playwright for the element itself makes it wait for "stability" of an
         # element it considers invisible.
@@ -442,29 +439,291 @@ def check_interact(headless: bool) -> int:
         return report(h, "interact")
 
 
-def check_shot(headless: bool, zoom: str, full: bool) -> int:
-    with Harness(headless=headless) as h:
-        h.open(f"/?show=space&spaceZoom={zoom}", wait_for="#spaceTools")
-        out = h.shot(f"single_{zoom}", None if full else "#spaceStage")
-        print(f"  {out}")
-        return report(h, f"shot {zoom}")
+# ------------------------------------------------------------------ children
+#
+# Ten children — the ages the app is actually used for. Chosen so the fold rule
+# is exercised from every side: a day above 22 (26, 23, 29, 30, 31), a leap
+# day, months that fold (11, 12), births at 00:05 and 23:15, and cities from
+# Kaliningrad to Vladivostok. Coordinates and UTC offsets are passed in, so the
+# check never reaches the network and never asks Nominatim about a city.
+CHILDREN = [
+    # name,      date,        time,   place,             lat,      lon, utc, gender
+    ("Артём",   "2015-03-04", "07:40", "Москва",          55.7558, 37.6173, 3, "male"),
+    ("София",   "2013-11-26", "23:15", "Санкт-Петербург", 59.9369, 30.3133, 3, "female"),
+    ("Марк",    "2020-02-29", "00:05", "Казань",          55.7964, 49.1085, 3, "male"),
+    ("Вера",    "2011-09-30", "12:00", "Новосибирск",     55.0084, 82.9357, 7, "female"),
+    ("Тимофей", "2009-12-31", "03:30", "Екатеринбург",    56.8389, 60.6057, 5, "male"),
+    ("Полина",  "2018-07-08", "18:20", "Калининград",     54.7104, 20.4687, 2, "female"),
+    ("Иван",    "2008-01-23", "09:10", "Нижний Новгород", 56.2965, 43.9361, 4, "male"),
+    ("Алиса",   "2016-05-22", "14:45", "Самара",          53.1959, 50.1000, 4, "female"),
+    ("Глеб",    "2012-10-11", "21:50", "Ростов-на-Дону",  47.2357, 39.7015, 3, "male"),
+    ("Ульяна",  "2019-06-17", "06:25", "Владивосток",     43.1155, 131.8855, 10, "female"),
+]
+
+
+def fold(n: int) -> int:
+    """The rule as the README states it, written out here on purpose.
+
+    Re-implementing it instead of importing core.birth is the point: if the
+    server, the wheel and this function ever disagree, one of the three is
+    wrong and the check says so. A mistake in the rule itself would of course
+    agree with itself everywhere — that part is settled by the README and the
+    worked example, not by this file.
+    """
+    n = abs(int(n))
+    while n > 22:
+        n = sum(int(c) for c in str(n))
+    return n or 22
+
+
+def expect_matrix(y: int, m: int, d: int) -> dict[str, Any]:
+    """Every matrix number for a birth date, from the ten formulas."""
+    day, month, year = fold(d), fold(m), fold(y)
+    karma = fold(day + month + year)
+    center = fold(day + month + year + karma)
+    comfort = fold(day + month + year + karma + center)
+    career = fold(day + year)
+    money = fold(fold(month + year) + center)
+    father_male = fold(day + month)
+    return {
+        "day": day, "month": month, "year": year, "karma": karma,
+        "center": center, "comfort": comfort, "career": career, "money": money,
+        "talents": [day, fold(day + comfort)],
+        "ancestral": {
+            "father_male": father_male,
+            "mother_male": fold(money + center),
+            "father_female": money,
+            "mother_female": fold(father_male + center),
+        },
+    }
+
+
+def api(method: str, path: str, body: dict | None = None) -> Any:
+    """One call to the local server, no third-party HTTP client."""
+    data = None
+    req = request.Request(BASE + path, method=method)
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        req.add_header("Content-Type", "application/json")
+    with request.urlopen(req, data, timeout=60) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def check_step(step: dict, raw: dict) -> str | None:
+    """Verify one 'how it is computed' line against its own arithmetic.
+
+    A step reads "день + месяц + год = 18 + 11 + 9 = 38" with the fold chain
+    "38 → 3+8 = 11" and the value 11. Four things have to hold: the sum printed
+    in the expression really adds up, every arrow really sums the digits of the
+    number before it, the chain ends at the value shown, and that value is the
+    number the wheel was drawn from.
+    """
+    key, value = step.get("key"), step.get("value")
+    expr, chain = str(step.get("expression") or ""), str(step.get("fold") or "")
+
+    # "совпадает с точкой «Деньги»" — no arithmetic of its own, but the value
+    # still has to be the value of the point it says it repeats.
+    nums = re.findall(r"\d+", expr)
+    if not nums:
+        other = re.search(r"«(.+?)»", expr)
+        want = {"Деньги": raw.get("money"), "Центр": raw.get("center")}.get(
+            other.group(1) if other else "")
+        if want is None or value != want:
+            return f"{key}: «{expr}» but value={value}, point says {want}"
+        return None
+
+    # Every "a + b = N" written in the expression has to be true as written.
+    sums = re.findall(r"(\d+(?:\s*\+\s*\d+)+)\s*=\s*(\d+)", expr)
+    for add, result in sums:
+        addends = [int(x) for x in re.findall(r"\d+", add)]
+        if sum(addends) != int(result):
+            return f"{key}: «{expr}» — {addends} is not {result}"
+    if sums:
+        source = int(sums[-1][1])
+    else:
+        source = int(nums[-1])
+
+    # Each "→" segment is "<digits> = <sum>"; the first one is the bare number.
+    prev = None
+    for part in chain.split("→"):
+        found = [int(x) for x in re.findall(r"\d+", part)]
+        if not found:
+            return f"{key}: empty fold segment in «{chain}»"
+        head, tail = found[:-1], found[-1]
+        if head and head != [int(c) for c in str(prev)]:
+            return f"{key}: «{part.strip()}» does not add the digits of {prev}"
+        if head and sum(head) != tail:
+            return f"{key}: {'+'.join(map(str, head))} is not {tail}"
+        if prev is not None and prev <= 22:
+            return f"{key}: folds {prev}, which is already a card"
+        prev = tail
+    if prev != value:
+        return f"{key}: chain «{chain}» ends at {prev}, value says {value}"
+    if value != fold(source):
+        return f"{key}: fold({source}) = {fold(source)}, value says {value}"
+
+    # and the value has to be the number the wheel is drawn from
+    flat = dict(raw)
+    flat.update(raw.get("ancestral") or {})
+    if isinstance(raw.get("talents"), list):
+        flat["talent0"] = raw["talents"][0]
+        flat["talent1"] = raw["talents"][1]
+    base = key.split("_")[0] if key.startswith("talent") else key
+    if base in flat and flat[base] != value:
+        return f"{key}: step says {value}, matrix.raw says {flat[base]}"
+    return None
+
+
+def check_children(headless: bool = True) -> int:
+    """Ten children through the whole chain: formula, server, wheel, bars.
+
+    Nothing here imports the calculation modules. The expected numbers are
+    recomputed from the rule the README states and compared against what the
+    API returns, what the step-by-step panel claims, and which sectors the
+    canvas lights up.
+    """
+    errors: list[str] = []
+    created: list[str] = []
+    made: list[tuple[str, str, str]] = []
+    # The API part runs before any browser exists, so the server has to be
+    # raised here rather than by Harness.__enter__.
+    server = ensure_server()
+    print(f"{'ребёнок':9} {'дата':11} {'возраст':7} матрица  шаги  "
+          f"профессии (min..max)")
+    try:
+        for name, iso, hhmm, place, lat, lon, utc, gender in CHILDREN:
+            y, m, d = (int(x) for x in iso.split("-"))
+            want = expect_matrix(y, m, d)
+
+            prof = api("POST", "/api/profiles", {
+                "name": name, "date": iso, "time": hhmm, "place": place,
+                "lat": lat, "lon": lon, "utc": utc, "gender": gender,
+            })
+            pid = prof.get("id") or ""
+            created.append(pid)
+            made.append((name, iso, pid))
+
+            sc = api("GET", f"/api/profiles/{pid}/space")
+            raw = (sc.get("matrix") or {}).get("raw") or {}
+
+            bad = [f"{k}: server {raw.get(k)!r}, expected {v!r}"
+                   for k, v in want.items() if raw.get(k) != v]
+            # the wheel and the panel must be built from the same numbers
+            if (sc.get("profile") or {}).get("date") != iso:
+                bad.append(f"space.profile.date = {sc.get('profile', {}).get('date')}")
+
+            step_bad = [msg for msg in (check_step(s, raw)
+                                        for s in sc.get("matrix_steps") or [])
+                        if msg]
+
+            match = api("GET", f"/api/professions/match?profile={pid}&limit=700")
+            scores = [x["score"] for x in match.get("matches") or []]
+            total = match.get("total")
+            prof_bad: list[str] = []
+            if len(scores) < 100:
+                prof_bad.append(f"only {len(scores)} of {total} professions came back")
+            if scores != sorted(scores, reverse=True):
+                prof_bad.append("scores not sorted")
+            if scores and scores[0] <= scores[-1]:
+                prof_bad.append(f"flat scores {scores[0]}")
+
+            age = (date(2026, 12, 5) - date(y, m, d)).days // 365
+            flag = "" if not (bad or step_bad or prof_bad) else "  FAIL"
+            print(f"{name:9} {iso} {age:>4} г   "
+                  f"{'ok' if not bad else 'ОШИБКА':7} {len(step_bad):>4}  "
+                  f"{len(scores):>3} проф  {min(scores):>3}..{max(scores):>3}"
+                  f"{flag}")
+            for line in bad + step_bad + prof_bad:
+                errors.append(f"{name}: {line}")
+
+        # The wheel has to light up exactly the arcana the arithmetic produced,
+        # and the professions tab has to draw bars that match their numbers.
+        with Harness(headless=headless) as h:
+            for name, iso, pid in made:
+                h.use_profile(pid)
+                h.open("/?show=matrix", wait_for="#spaceTools")
+                st = h.state()
+                for _ in range(30):
+                    if st.get("ready"):
+                        break
+                    time.sleep(0.25)
+                    st = h.state()
+                expected = expect_matrix(*map(int, iso.split("-")))
+                want = set()
+                for v in expected.values():
+                    if isinstance(v, list):
+                        want.update(x for x in v if isinstance(x, int))
+                    elif isinstance(v, dict):
+                        want.update(x for x in v.values() if isinstance(x, int))
+                    else:
+                        want.add(v)
+                active = set(st.get("active") or [])
+                if active != want:
+                    errors.append(f"{name}: wheel lights {sorted(active)}, "
+                                  f"the numbers say {sorted(want)}")
+                else:
+                    print(f"  wheel {name:9} lights {len(active)} of 22 sectors"
+                          f"  {sorted(active)}")
+
+            # Bar widths: the strip has to be as long as the percent it labels.
+            name, iso, pid = made[0]
+            h.use_profile(pid)
+            h.open("/?show=professions", wait_for="#profTop .profMatch")
+            bars = h.js("""
+            () => {
+              const cards = [...document.querySelectorAll('.profMatch')];
+              const bad = [];
+              let lowest = null;
+              for (const c of cards) {
+                const score = parseInt(c.querySelector('.profScore').textContent);
+                const bar = parseFloat(c.querySelector('.profBar i').style.width);
+                if (Math.abs(score - bar) > 0.5) bad.push({score, bar});
+                if (lowest === null || score < lowest) lowest = score;
+              }
+              return {total: cards.length, bad, lowest};
+            }""")
+            print(f"  profession bars: {bars['total']} cards, "
+                  f"weakest {bars['lowest']}%, "
+                  f"{len(bars.get('bad') or [])} not matching their number")
+            for bb in (bars.get("bad") or [])[:5]:
+                errors.append(f"profession bar says {bb['bar']}%, label says "
+                              f"{bb['score']}%")
+
+        return report_errors(errors, "children")
+    finally:
+        for pid in created:
+            try:
+                api("DELETE", f"/api/profiles/{pid}")
+            except Exception as e:  # noqa: BLE001 - cleanup must not mask results
+                print(f"  cleanup {pid}: {e}")
+        if server:
+            server.terminate()
+
+
+def report_errors(errors: list[str], title: str) -> int:
+    print(f"\n=== {title} ===")
+    for e in errors:
+        print(f"  ! {e}")
+    if errors:
+        print(f"{len(errors)} problems")
+        return 1
+    print("clean")
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Career Lab headless checks")
-    ap.add_argument("cmd", choices=["tabs", "scene", "interact", "shot"])
+    ap.add_argument("cmd", choices=["tabs", "matrix", "interact", "children"])
     ap.add_argument("--headed", action="store_true", help="show the browser")
-    ap.add_argument("--zoom", default="sky", choices=["earth", "sky", "system"])
-    ap.add_argument("--full", action="store_true", help="whole page, not the stage")
     a = ap.parse_args()
     try:
         if a.cmd == "tabs":
             return check_tabs(not a.headed)
-        if a.cmd == "scene":
-            return check_scene(not a.headed)
-        if a.cmd == "interact":
-            return check_interact(not a.headed)
-        return check_shot(not a.headed, a.zoom, a.full)
+        if a.cmd == "matrix":
+            return check_matrix(not a.headed)
+        if a.cmd == "children":
+            return check_children(not a.headed)
+        return check_interact(not a.headed)
     except Exception as e:  # noqa: BLE001 - a harness must report, not traceback
         print(f"HARNESS FAILED: {type(e).__name__}: {e}")
         return 2

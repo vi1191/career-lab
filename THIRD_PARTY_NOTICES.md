@@ -3,41 +3,6 @@
 В приложении используются только свободные материалы. Ниже — что именно
 и под какими условиями.
 
-## Астрономические данные звёздного неба
-
-Файлы `web/data/sky.json`, `stars.6.json`, `land.json`, `land.geojson`,
-`mw.json`, `constellations.json`, `constellations.lines.json`
-в формате проекта **[d3-celestial](https://github.com/ofrohn/d3-celestial)**.
-
-> Copyright (c) 2015, Olaf Frohn
-> All rights reserved.
->
-> Redistribution and use in source and binary forms, with or without
-> modification, are permitted provided that the following conditions are
-> met: Redistributions of source code must retain the above copyright
-> notice, this list of conditions and the following disclaimer.
-> Redistributions in binary form must reproduce the above copyright notice,
-> this list of conditions and the following disclaimer in the documentation
-> and/or other materials provided with the distribution.
-> Neither the name of the copyright holder nor the names of its contributors
-> may be used to endorse or promote products derived from this software
-> without specific prior written permission.
->
-> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-> AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-> IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-> ARE DISCLAIMED.
-
-Файл `web/data/sky_meta.json` — собственные тексты автора приложения.
-
-### Первоисточники этих данных
-
-| Данные | Первоисточник | Условие |
-|---|---|---|
-| Каталог звёзд (`stars.6.json`, `mw.json`) | Yale Bright Star Catalogue | общественное достояние |
-| Очертания суши (`land.json`, `land.geojson`) | Natural Earth | общественное достояние |
-| Границы и линии созвездий | IAU / d3-celestial | свободное использование |
-
 ## Геокодинг
 
 - **Геокодинг города рождения** — сервис [Nominatim](https://nominatim.openstreetmap.org),

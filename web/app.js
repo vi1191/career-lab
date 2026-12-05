@@ -1123,7 +1123,7 @@ async function submitForm(ev) {
     renderProfile(prof);
     const note = prof.birth.utc_note ? " · " + prof.birth.utc_note : "";
     $("#saved").textContent = "сохранено" + note;
-    if (window.Space) window.Space.onProfile();
+    if (window.Matrix) window.Matrix.onProfile();
     switchView("profile");
   } catch (e) {
     alert("Не вышло: " + e.message);
@@ -1145,10 +1145,11 @@ function switchView(name) {
   if (name === "tests" && window.Tests) window.Tests.render();
   if (name === "professions") initProfessions();
   if (name === "people") loadPeople();
-  if (window.Space) {
-    if (name === "space") window.Space.open();
-    else window.Space.close();
+  if (window.Matrix) {
+    if (name === "matrix") window.Matrix.open();
+    else window.Matrix.close();
   }
+
 }
 
 async function selectProfile(id) {
@@ -1161,7 +1162,7 @@ async function selectProfile(id) {
   renderProfile(prof);
   $("#who").value = id;
   $("#saved").textContent = "профиль " + (prof.saved_at || "").replace("T", " ");
-  if (window.Space) window.Space.onProfile();
+  if (window.Matrix) window.Matrix.onProfile();
 }
 
 async function boot() {
@@ -1297,7 +1298,10 @@ function renderProfMatches(matches) {
   }
   box.innerHTML = matches.map((m, i) => {
     const color = PROF_COLORS[i % PROF_COLORS.length];
-    const bar = Math.max(0, Math.min(100, ((m.score - 50) / 50) * 100));
+    // Полоса рисует честный процент. Раньше шкала начиналась с 50
+    // ((score-50)/50), из-за чего все профессии до 50% выглядели нулевыми:
+    // значение было в подписи, но не в полосе.
+    const bar = Math.max(0, Math.min(100, m.score));
     const axes = Object.entries(m.axes_breakdown || {})
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
