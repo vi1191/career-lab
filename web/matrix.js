@@ -579,13 +579,12 @@
           рождённых 23-го, 24-го и дальше не было бы своей карты.</div>
       </div>
 
-      <div class="spaceInfoCard">
-        <details class="mcDetails" data-k="arcs"${S.mcOpen.arcs ? " open" : ""}>
-          <summary>Все 22 аркана · значения</summary>
-          <div class="spSub" style="margin-top:6px">Полный список. Клик по карточке
-            подсветит этот аркан на колесе и покажет его точки в матрице.</div>
-          <div class="arcGrid">${allArcana}</div>
-        </details>
+      <div class="spaceInfoCard spArcanaCol">
+        <h4><span class="dotc" style="background:#a78bfa"></span>Все 22 аркана</h4>
+        <div class="spSub">Справочник стоит отдельной колонкой справа — рядом с
+          картой, чтобы значение аркана было под глазами, пока вы водите глазами
+          по колесу. Клик по карточке подсветит этот аркан и покажет его точки.</div>
+        <div class="arcGrid">${allArcana}</div>
       </div>`;
 
     // Панель перерисовывается целиком при каждом клике по сектору, поэтому

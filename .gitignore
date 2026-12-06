@@ -7,7 +7,12 @@ venv/
 env/
 
 # Personal profiles and saved data (root only — web/data/ must be tracked)
-/data/
+# `data/*` instead of `data/`: a bare `data/` also ignores the folder itself,
+# and then no `!` exception inside it can ever take effect — the generated
+# sky catalogue has to be tracked or the Космос tab has no stars.
+/data/*
+!data/sky_stars.json
+!data/sky_lines.json
 *.log
 
 # Test / scratch artifacts

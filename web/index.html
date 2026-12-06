@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Career Lab</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="cosmos.css">
+
 </head>
 <body>
 
@@ -18,6 +20,7 @@
     <button class="tab" data-view="professions">Профессии</button>
     <button class="tab" data-view="people">Люди</button>
     <button class="tab" data-view="matrix">Матрица</button>
+    <button class="tab" data-view="cosmos">Космос</button>
 
   </nav>
 
@@ -192,6 +195,87 @@
       <div class="spaceInfoGrid" id="spaceInfo"></div>
     </div>
 
+    <!-- ------------------------------------------------------ cosmos -->
+    <div id="view-cosmos" class="view hidden">
+      <div class="cosmosShell" id="cosmosShell">
+
+        <!-- 3D stage -->
+        <div class="cosmosStage" id="cosmosStage">
+          <canvas id="cosmosCanvas"></canvas>
+
+          <div class="cosmosLoading" id="cosmosLoading">
+            <div class="orbitSpin"></div>
+            <p>Собираю небо…</p>
+            <small>звёзды, планеты и ваша точка рождения</small>
+          </div>
+
+          <div class="cosmosTitle">
+            <h2 id="cosmosTitle">Солнечная система</h2>
+            <span id="cosmosWhen"></span>
+          </div>
+
+          <div class="cosmosHint" id="cosmosHint">
+            Клик по светилу — приблизиться и открыть карточку
+          </div>
+
+          <div class="cosmosToolbar">
+            <button type="button" class="czBtn" id="czReset" title="Вернуть камеру в исходное положение и закрыть карточку">
+              ⟲ Сброс
+            </button>
+            <button type="button" class="czBtn" id="czOrbits" title="Показать/скрыть орбиты">
+              ◌ Орбиты
+            </button>
+            <button type="button" class="czBtn" id="czLabels" title="Показать или скрыть все надписи: планеты, звёзды, созвездия">
+              Aa Все подписи
+            </button>
+            <button type="button" class="czBtn" id="czStars" title="Показать/скрыть линии созвездий">
+              ✦ Созвездия
+            </button>
+            <button type="button" class="czBtn" id="czStarNames" title="Показать/скрыть имена звёзд">
+              ✧ Имена звёзд
+            </button>
+            <button type="button" class="czBtn" id="czFlow" title="Движение Солнца: к созвездию Геркулеса со скоростью 19,7 км/с">
+              ☉ Движение
+            </button>
+            <button type="button" class="czBtn" id="czHelp" title="Как это читать">
+              ? Помощь
+            </button>
+          </div>
+
+          <div class="cosmosCard" id="cosmosCard" hidden>
+            <button type="button" class="cosmosCardClose" id="cosmosCardClose" aria-label="Закрыть">×</button>
+            <div id="cosmosCardBody"></div>
+          </div>
+        </div>
+
+        <!-- control console -->
+        <aside class="cosmosConsole" id="cosmosConsole">
+          <div class="czHead">
+            <h3>Консоль управления</h3>
+            <p class="czSub" id="cosmosPerson"></p>
+          </div>
+
+          <div class="czTabs" id="czTabs">
+            <button type="button" class="czTab on" data-panel="bodies">Светила</button>
+            <button type="button" class="czTab" data-panel="zodiac">Зодиак</button>
+            <button type="button" class="czTab" data-panel="birth">Рождение</button>
+            <button type="button" class="czTab" data-panel="calc">Расчёт</button>
+          </div>
+
+          <div class="czBody">
+            <div class="czPanel on" id="czPanel-bodies"></div>
+            <div class="czPanel" id="czPanel-zodiac"></div>
+            <div class="czPanel" id="czPanel-birth"></div>
+            <div class="czPanel" id="czPanel-calc"></div>
+          </div>
+
+          <div class="czLegend" id="cosmosLegend"></div>
+        </aside>
+
+      </div>
+    </div>
+
+
   </section>
 </main>
 
@@ -214,9 +298,22 @@
   </div>
 </div>
 
+<div id="cosmosHelp" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modalCard cosmosHelpCard">
+    <button type="button" class="modalClose" id="cosmosHelpClose" aria-label="Закрыть">×</button>
+    <div class="modalScroll"><div id="cosmosHelpBody"></div></div>
+    <div class="modalFoot">
+      <button type="button" class="primary" id="cosmosHelpDone">Понятно, закрыть</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
 <script src="app.js"></script>
 <script src="tests.js"></script>
 <script src="matrix.js"></script>
+<script src="cosmos.js"></script>
+
 
 </body>
 </html>

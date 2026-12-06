@@ -1141,6 +1141,9 @@ function switchView(name) {
   if (!$$(".tab").some((t) => t.dataset.view === name)) return;
   $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
+  // Космос — полноэкранный экран: панель данных рождения там только мешает.
+  const layout = $(".layout");
+  if (layout) layout.classList.toggle("cosmos-mode", name === "cosmos");
   if (name === "portrait") loadPortrait();
   if (name === "tests" && window.Tests) window.Tests.render();
   if (name === "professions") initProfessions();
@@ -1148,6 +1151,10 @@ function switchView(name) {
   if (window.Matrix) {
     if (name === "matrix") window.Matrix.open();
     else window.Matrix.close();
+  }
+  if (window.Cosmos) {
+    if (name === "cosmos") window.Cosmos.open();
+    else window.Cosmos.close();
   }
 
 }

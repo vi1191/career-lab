@@ -22,7 +22,8 @@ sys.path.insert(0, HERE)
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
-from core import space, forecast                                # noqa: E402
+from core import space, forecast, cosmos                          # noqa: E402
+
 
 WEB = os.path.join(HERE, "web")
 PORT = 8010
@@ -34,7 +35,12 @@ MIME = {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
 }
+
 
 RE_PROFILE = re.compile(r"^/api/profiles/([^/]+)$")
 RE_PORTRAIT = re.compile(r"^/api/profiles/([^/]+)/portrait$")
@@ -103,6 +109,33 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/default":
             return self._json(_default_profile())
+
+        # Static star catalogue for the Космос tab — no profile needed,
+        # no computation, so the browser may cache it aggressively.
+        if path == "/api/sky":
+            return self._json({"stars": cosmos.stars(),
+                               "constellations": cosmos.sky_lines()})
+
+        # ---------------------------------------------------------- cosmos
+        if path == "/api/cosmos":
+            pid = query.get("profile", [None])[0]
+            if not pid:
+                return self._error("нужен profile")
+            prof = storage.load_profile(pid)
+            if not prof:
+                return self._error("профиль не найден", 404)
+            try:
+                utc_raw = query.get("utc", [None])[0]
+                payload = cosmos.cosmos(
+                    prof,
+                    date_iso=query.get("date", [None])[0],
+                    time_str=query.get("time", [None])[0],
+                    utc_override=float(utc_raw) if utc_raw not in (None, "") else None,
+                    include_sky=False)
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}")
+            return self._json(payload)
+
 
         # -------------------------------------------------------- professions
         if path == "/api/professions":

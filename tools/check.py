@@ -48,7 +48,7 @@ SEED = {
     "careerlab.portraitTests": "0",
 }
 BASE = f"http://127.0.0.1:{PORT}"
-VIEWS = ["profile", "tests", "portrait", "professions", "people", "matrix"]
+VIEWS = ["profile", "tests", "portrait", "professions", "people", "matrix", "cosmos"]
 
 
 # ------------------------------------------------------------------ server
