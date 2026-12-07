@@ -627,7 +627,7 @@ def check_children(headless: bool = True) -> int:
             if scores and scores[0] <= scores[-1]:
                 prof_bad.append(f"flat scores {scores[0]}")
 
-            age = (date(2026, 12, 5) - date(y, m, d)).days // 365
+            age = (date.today() - date(y, m, d)).days // 365
             flag = "" if not (bad or step_bad or prof_bad) else "  FAIL"
             print(f"{name:9} {iso} {age:>4} г   "
                   f"{'ok' if not bad else 'ОШИБКА':7} {len(step_bad):>4}  "

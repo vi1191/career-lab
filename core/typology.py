@@ -26,6 +26,7 @@
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 
@@ -326,14 +327,29 @@ def _closeness(sig: dict, persona: dict, base: float) -> tuple[int, list[str]]:
 
 # ---------------------------------------------------------------- public
 
-def _is_kid(prof: dict) -> bool:
-    # Школьная версия включается для 10-18 лет. 2026 — текущий год; держим
-    # константой, потому что профиль пересобирается редко, а расхождение
-    # в пару лет на признак «школьник» не влияет.
+def _age_years(prof: dict) -> int | None:
+    """Полный возраст на сегодня, а не разница годов.
+
+    Раньше здесь стояла константа 2026: 1 января 2027 года возраст
+    перестал бы расти, и девятилетние попали бы во взрослый контур.
+    Теперь считаем от текущей даты и учитываем день рождения.
+    """
     raw = str((prof.get("birth") or {}).get("date") or "")
-    if not raw[:4].isdigit():
-        return False
-    return 10 <= (2026 - int(raw[:4])) <= 18
+    try:
+        born = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    today = date.today()
+    age = today.year - born.year
+    if (today.month, today.day) < (born.month, born.day):
+        age -= 1
+    return age
+
+
+def _is_kid(prof: dict) -> bool:
+    # Школьная версия включается для 10-18 лет включительно.
+    age = _age_years(prof)
+    return age is not None and 10 <= age <= 18
 
 
 def _word(code: str, val: int) -> str:
@@ -413,8 +429,7 @@ def _grade(age: int) -> str:
 
 def _kid_notes(prof: dict, top: dict) -> dict:
     """Для школьников — подробнее: класс, что делать сейчас, предметы."""
-    raw = str((prof.get("birth") or {}).get("date") or "")
-    age = 2026 - int(raw[:4]) if raw[:4].isdigit() else 0
+    age = _age_years(prof) or 0
     notes = {
         "grade": _grade(age) if age else "",
         "now": (f"Сейчас тебе примерно {age} лет ({_grade(age)}). "

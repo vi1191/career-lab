@@ -7,10 +7,12 @@ Standard library only: nothing to install.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
 import sys
+import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,6 +43,25 @@ MIME = {
     ".webp": "image/webp",
 }
 
+# ------------------------------------------------------------------ caching
+# Текстуры и картинки (≈7 МБ) не меняются — браузер берёт их один раз.
+# HTML/JS/CSS переписываются при каждом релизе и хэша в имени нет, поэтому
+# они отдаются с «проверь на сервере»: пустой ответ 304 вместо 654 КБ.
+CACHE_IMMUTABLE = "public, max-age=31536000, immutable"
+CACHE_REVALIDATE = "no-cache"
+CACHE_NEVER = "no-store"
+
+# Текстовые ответы жмём: JSON глоссария и матрицы сжимается в ~5 раз.
+GZIP_MIN = 1024
+GZIP_TYPES = {"application/json", "text/html", "text/css",
+              "application/javascript", "text/javascript", "image/svg+xml"}
+
+
+def _cache_for(ext: str) -> str:
+    if ext in (".html", "", ".js", ".css"):
+        return CACHE_REVALIDATE
+    return CACHE_IMMUTABLE
+
 
 RE_PROFILE = re.compile(r"^/api/profiles/([^/]+)$")
 RE_PORTRAIT = re.compile(r"^/api/profiles/([^/]+)/portrait$")
@@ -52,22 +73,52 @@ RE_TYPOLOGY = re.compile(r"^/api/profiles/([^/]+)/typology$")
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "CareerLab/1.0"
+    # HTTP/1.1 включает keep-alive: один TCP-канал на пачку запросов вместо
+    # нового рукопожатия на каждый файл. Content-Length отдаём везде, поэтому
+    # соединение не зависает в ожидании конца тела.
+    protocol_version = "HTTP/1.1"
+    # Медленный клиент не должен держать поток вечно (slowloris).
+    timeout = 30
+    disable_nagle_algorithm = True
 
     def log_message(self, fmt, *args):
         pass
 
     # ---------------------------------------------------------- plumbing
-    def _send(self, code: int, body: bytes, ctype: str = "text/plain; charset=utf-8"):
+    def _send(self, code: int, body: bytes, ctype: str = "text/plain; charset=utf-8",
+              cache: str = CACHE_NEVER, etag: str | None = None):
+        # gzip только для текста и только если клиент умеет его читать.
+        encoding = None
+        base_type = ctype.split(";")[0]
+        if (len(body) >= GZIP_MIN and base_type in GZIP_TYPES
+                and "gzip" in (self.headers.get("Accept-Encoding") or "")):
+            body = gzip.compress(body, compresslevel=6)
+            encoding = "gzip"
+
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
+        if etag:
+            self.send_header("ETag", etag)
+        if base_type in GZIP_TYPES:
+            self.send_header("Vary", "Accept-Encoding")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
-    def _json(self, obj, code: int = 200):
+    def _not_modified(self, etag: str, cache: str):
+        # 304 не имеет тела: браузер берёт файл из своего кэша.
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+
+    def _json(self, obj, code: int = 200, cache: str = CACHE_NEVER):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                   "application/json; charset=utf-8")
+                   "application/json; charset=utf-8", cache)
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -88,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(f"{type(exc).__name__}: {exc}", 500)
             except Exception:
                 pass
+            # Ответ мог оборваться на середине: соединение закрываем,
+            # чтобы хвост не прочитался как начало следующего запроса.
+            self.close_connection = True
 
     def _get(self):
         parsed = urlparse(self.path)
@@ -114,7 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         # no computation, so the browser may cache it aggressively.
         if path == "/api/sky":
             return self._json({"stars": cosmos.stars(),
-                               "constellations": cosmos.sky_lines()})
+                               "constellations": cosmos.sky_lines()},
+                              cache="public, max-age=86400")
 
         # ---------------------------------------------------------- cosmos
         if path == "/api/cosmos":
@@ -271,8 +326,19 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.abspath(full).startswith(os.path.abspath(WEB)) or not os.path.isfile(full):
             return self._send(404, b"not found")
         ext = os.path.splitext(full)[1].lower()
+        cache = _cache_for(ext)
+        try:
+            st = os.stat(full)
+        except OSError:
+            return self._send(404, b"not found")
+        # ETag по времени и размеру: неизменённый файл — пустой ответ 304.
+        etag = f'"{int(st.st_mtime):x}-{st.st_size:x}"'
+        if self.headers.get("If-None-Match") == etag:
+            return self._not_modified(etag, cache)
         with open(full, "rb") as f:
-            self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
+            data = f.read()
+        self._send(200, data, MIME.get(ext, "application/octet-stream"),
+                   cache, etag)
 
     # ------------------------------------------------------------- POST
     def do_POST(self):
@@ -285,6 +351,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(f"{type(exc).__name__}: {exc}", 500)
             except Exception:
                 pass
+            # Ответ мог оборваться на середине: соединение закрываем,
+            # чтобы хвост не прочитался как начало следующего запроса.
+            self.close_connection = True
 
     def _post(self):
         path = unquote(urlparse(self.path).path)
@@ -375,6 +444,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(f"{type(exc).__name__}: {exc}", 500)
             except Exception:
                 pass
+            # Ответ мог оборваться на середине: соединение закрываем,
+            # чтобы хвост не прочитался как начало следующего запроса.
+            self.close_connection = True
 
     def _delete(self):
         path = unquote(urlparse(self.path).path)
@@ -393,9 +465,45 @@ class NoReuseHTTPServer(ThreadingHTTPServer):
     port, so two instances silently split incoming connections and the app
     starts behaving randomly. Failing fast here makes a double launch an
     explicit error instead of a hidden corruption.
+
+    request_queue_size = 512 — очередь на вход (по умолчанию 5). Без этого
+    при 50+ одновременных клиентах Windows рвёт соединения с WinError 10054.
+
+    max_workers = 64 — ограничение потоков. Без него каждый клиент = новый
+    поток, и под нагрузкой процесс тонет в переключении контекста. Если все
+    64 заняты, ответ 503 (Too Many Users) вместо зависания.
     """
     allow_reuse_address = False
     daemon_threads = True
+    request_queue_size = 512
+    max_workers = 64
+
+    def __init__(self, *args, **kwargs):
+        self._slots = threading.BoundedSemaphore(self.max_workers)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            # Все потоки заняты — вежливо отказать вместо зависания.
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Length: 0\r\nConnection: close\r\n\r\n")
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 def main():
