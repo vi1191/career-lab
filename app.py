@@ -25,10 +25,30 @@ from core import storage, portrait, tests as testbank, glossary, professions   #
 from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
+from core import analytics, adminauth, billing                     # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
-PORT = 8010
+# KL_PORT позволяет поднять второй экземпляр (например, демонстрационный)
+# рядом с рабочим, не трогая код.
+PORT = int(os.environ.get("KL_PORT") or 8010)
+
+# Демонстрационный режим: приложение показывает один профиль и не даёт
+# ничего менять. Включается переменной KL_DEMO=1 — так безопасно дать
+# ссылку постороннему человеку, не открывая чужие данные.
+DEMO = os.environ.get("KL_DEMO") == "1"
+
+# Витринный профиль для демонстрации: вымышленный человек. Настоящие данные
+# владельца показывать постороннему незачем.
+DEMO_PROFILE = {
+    "name": "Анна",
+    "date": "2007-03-14",
+    "time": "07:40",
+    "place": "Казань",
+    "lat": 55.796,
+    "lon": 49.106,
+    "utc": 3,
+}
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -52,7 +72,9 @@ CACHE_REVALIDATE = "no-cache"
 CACHE_NEVER = "no-store"
 
 # Текстовые ответы жмём: JSON глоссария и матрицы сжимается в ~5 раз.
+# KL_NOGZIP=1 выключает сжатие — удобно при диагностике странных клиентов.
 GZIP_MIN = 1024
+GZIP_OFF = os.environ.get("KL_NOGZIP") == "1"
 GZIP_TYPES = {"application/json", "text/html", "text/css",
               "application/javascript", "text/javascript", "image/svg+xml"}
 
@@ -61,6 +83,52 @@ def _cache_for(ext: str) -> str:
     if ext in (".html", "", ".js", ".css"):
         return CACHE_REVALIDATE
     return CACHE_IMMUTABLE
+
+
+# ----------------------------------------------------------------- analytics
+# Источник визита определяется по переходу: с какой страницы человек пришёл.
+# Свой адрес отбрасываем — это ход по сайту изнутри, а не новая волна.
+SOURCE_HOSTS = (
+    ("vk.com", "vk"), ("vk.ru", "vk"), ("t.me", "tg"), ("telegram", "tg"),
+    ("yandex.", "yandex"), ("google.", "google"), ("dzen.ru", "other"),
+    ("zen.yandex", "yandex"), ("youtube.com", "other"), ("ok.ru", "other"),
+)
+
+
+def _source_of(referer: str, host: str, utm: str) -> str:
+    if utm:
+        for needle, name in SOURCE_HOSTS:
+            if needle.split(".")[0] in utm:
+                return name
+        return "other" if utm != "direct" else "direct"
+    if not referer:
+        return "direct"
+    ref = referer.lower()
+    if host and host.lower() in ref:
+        return "direct"
+    for needle, name in SOURCE_HOSTS:
+        if needle in ref:
+            return name
+    return "other"
+
+
+def _device_of(user_agent: str) -> str:
+    ua = (user_agent or "").lower()
+    if "ipad" in ua or "tablet" in ua:
+        return "tablet"
+    if "mobile" in ua or "android" in ua or "iphone" in ua:
+        return "phone"
+    return "desktop"
+
+
+def _cookie(headers, name: str) -> str:
+    raw = headers.get("Cookie") or ""
+    for part in raw.split(";"):
+        key, _, value = part.strip().partition("=")
+        if key == name:
+            return value
+    return ""
+
 
 
 RE_PROFILE = re.compile(r"^/api/profiles/([^/]+)$")
@@ -82,15 +150,25 @@ class Handler(BaseHTTPRequestHandler):
     disable_nagle_algorithm = True
 
     def log_message(self, fmt, *args):
-        pass
+        # Отладочный журнал включается переменной KL_LOG=1: без неё сервер
+        # молчит, чтобы не засорять консоль.
+        if os.environ.get("KL_LOG") == "1":
+            try:
+                with open(os.path.join(HERE, "careerlab-requests.log"), "a",
+                          encoding="utf-8") as f:
+                    f.write(f"{time.strftime('%H:%M:%S')} [{threading.get_ident()}] "
+                            f"{self.command} {self.path} -> {args[1] if len(args) > 1 else ''}\n")
+            except OSError:
+                pass
 
     # ---------------------------------------------------------- plumbing
     def _send(self, code: int, body: bytes, ctype: str = "text/plain; charset=utf-8",
-              cache: str = CACHE_NEVER, etag: str | None = None):
+              cache: str = CACHE_NEVER, etag: str | None = None,
+              extra: list[tuple[str, str]] | None = None):
         # gzip только для текста и только если клиент умеет его читать.
         encoding = None
         base_type = ctype.split(";")[0]
-        if (len(body) >= GZIP_MIN and base_type in GZIP_TYPES
+        if (not GZIP_OFF and len(body) >= GZIP_MIN and base_type in GZIP_TYPES
                 and "gzip" in (self.headers.get("Accept-Encoding") or "")):
             body = gzip.compress(body, compresslevel=6)
             encoding = "gzip"
@@ -105,20 +183,26 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Accept-Encoding")
         if encoding:
             self.send_header("Content-Encoding", encoding)
+        for key, value in (extra or []):
+            self.send_header(key, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _not_modified(self, etag: str, cache: str):
+    def _not_modified(self, etag: str, cache: str,
+                      extra: list[tuple[str, str]] | None = None):
         # 304 не имеет тела: браузер берёт файл из своего кэша.
         self.send_response(304)
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", cache)
+        for key, value in (extra or []):
+            self.send_header(key, value)
         self.end_headers()
 
-    def _json(self, obj, code: int = 200, cache: str = CACHE_NEVER):
+    def _json(self, obj, code: int = 200, cache: str = CACHE_NEVER,
+              extra: list[tuple[str, str]] | None = None):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                   "application/json; charset=utf-8", cache)
+                   "application/json; charset=utf-8", cache, extra=extra)
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -128,6 +212,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def _error(self, msg: str, code: int = 400):
         self._json({"error": msg}, code)
+
+    def _visitor(self, query: dict) -> tuple[str, str | None]:
+        """cid посетителя + кука, если его ещё нет. Пишет визит один раз.
+
+        Визит фиксируется на сервере, а не скриптом в браузере: так он
+        считается, даже если у человека отключён JavaScript или стоит
+        блокировщик. События вкладок и тестов приходят отдельно, POST-ом.
+        """
+        if getattr(self, "_cid", None):
+            return self._cid, None
+        cid = _cookie(self.headers, "kl_cid")
+        referer = self.headers.get("Referer") or ""
+        utm = (query.get("utm_source") or [""])[0]
+        src = _source_of(referer, self.server.server_name, utm)
+        dev = _device_of(self.headers.get("User-Agent") or "")
+        cookie = None
+        if not cid or not analytics.valid_cid(cid):
+            cid = analytics.new_cid()
+            cookie = f"kl_cid={cid}; Path=/; Max-Age=31536000; SameSite=Lax"
+        analytics.record("visit", cid, src=src, dev=dev)
+        self._cid = cid
+        return cid, cookie
 
     def do_GET(self):
         try:
@@ -149,7 +255,10 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         if path == "/api/profiles":
-            return self._json(storage.list_profiles())
+            # В демонстрации показываем один витринный профиль: список
+            # остальных не должен уходить наружу.
+            items = storage.list_profiles()
+            return self._json(items[:1] if DEMO else items)
 
         if path == "/api/tests":
             return self._json(testbank.bank())
@@ -170,6 +279,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"stars": cosmos.stars(),
                                "constellations": cosmos.sky_lines()},
                               cache="public, max-age=86400")
+
+        # --------------------------------------------------- analytics track
+        if path == "/api/track":
+            cid, cookie = self._visitor(query)
+            if cookie:
+                return self._json({"ok": True, "cid": cid},
+                                  extra=[("Set-Cookie", cookie)])
+            return self._json({"ok": True, "cid": cid})
+
+        # --------------------------------------------------- admin console
+        if path == "/admin" or path.startswith("/api/admin/"):
+            # В демонстрации консоли нет вообще: чужому человеку там нечего
+            # делать, а пароль от рабочей консоли не должен даже проверяться.
+            if DEMO:
+                return self._send(404, b"not found")
+            if path == "/admin":
+                # Страница входа. Данные за ней отдаёт только /api/admin/*,
+                # и только при наличии подписанной куки kl_admin.
+                html = os.path.join(WEB, "admin.html")
+                if not os.path.isfile(html):
+                    return self._send(404, b"console not installed")
+                with open(html, "rb") as f:
+                    body = f.read()
+                return self._send(200, body, MIME[".html"], CACHE_REVALIDATE)
+            return self._admin_get(path, query)
+
+
 
         # ---------------------------------------------------------- cosmos
         if path == "/api/cosmos":
@@ -321,6 +457,15 @@ class Handler(BaseHTTPRequestHandler):
         # Static files
         if path == "/":
             path = "/index.html"
+
+        # Визит считаем на сервере, при выдаче главной страницы: так заход
+        # виден даже у человека с отключённым JavaScript или блокировщиком.
+        extra = []
+        if path == "/index.html":
+            _, cookie = self._visitor(query)
+            if cookie:
+                extra = [("Set-Cookie", cookie)]
+
         rel = os.path.normpath(path.lstrip("/")).replace("\\", "/")
         full = os.path.join(WEB, rel)
         if not os.path.abspath(full).startswith(os.path.abspath(WEB)) or not os.path.isfile(full):
@@ -334,11 +479,66 @@ class Handler(BaseHTTPRequestHandler):
         # ETag по времени и размеру: неизменённый файл — пустой ответ 304.
         etag = f'"{int(st.st_mtime):x}-{st.st_size:x}"'
         if self.headers.get("If-None-Match") == etag:
-            return self._not_modified(etag, cache)
+            return self._not_modified(etag, cache, extra)
         with open(full, "rb") as f:
             data = f.read()
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
-                   cache, etag)
+                   cache, etag, extra=extra)
+
+    # ------------------------------------------------------- admin helpers
+    def _admin_ok(self) -> bool:
+        return adminauth.from_cookie(self.headers.get("Cookie"))
+
+    def _admin_get(self, path: str, query: dict):
+        if path == "/api/admin/session":
+            # Не 403: страница входа проверяет сессию при загрузке, и красная
+            # ошибка в консоли браузера сбивала бы с толку.
+            return self._json({"ok": self._admin_ok()})
+        if not self._admin_ok():
+            return self._error("нужен вход", 403)
+        if path == "/api/admin/stats":
+            days = max(1, min(365, int(query.get("days", ["30"])[0])))
+            return self._json(analytics.summary(days))
+        if path == "/api/admin/orders":
+            days = max(1, min(365, int(query.get("days", ["30"])[0])))
+            return self._json(billing.revenue(days))
+        return self._error("неизвестный запрос", 404)
+
+    def _admin_post(self, path: str, data: dict):
+        if DEMO:
+            return self._error("в демонстрации консоли нет", 404)
+        if path == "/api/admin/login":
+            key = self.client_address[0]
+            wait = adminauth.locked_out(key)
+            if wait:
+                return self._json({"ok": False,
+                                   "error": f"слишком много попыток, подождите {wait // 60 + 1} мин"},
+                                  code=429)
+            pw = str(data.get("password") or "")
+            if not adminauth.check_password(pw):
+                adminauth.note_attempt(key, failed=True)
+                return self._json({"ok": False, "error": "неверный пароль"}, 403)
+            adminauth.note_attempt(key, failed=False)
+            token = adminauth.issue_token()
+            cookie = (f"{adminauth.COOKIE}={token}; Path=/; HttpOnly; "
+                      f"Max-Age={adminauth.SESSION_DAYS * 86400}; SameSite=Lax")
+            return self._json({"ok": True}, extra=[("Set-Cookie", cookie)])
+
+        if not self._admin_ok():
+            return self._error("нужен вход", 403)
+
+        if path == "/api/admin/logout":
+            cookie = f"{adminauth.COOKIE}=; Path=/; HttpOnly; Max-Age=0"
+            return self._json({"ok": True}, extra=[("Set-Cookie", cookie)])
+
+        if path == "/api/admin/password":
+            try:
+                adminauth.set_password(str(data.get("password") or ""))
+            except ValueError as exc:
+                return self._error(str(exc))
+            return self._json({"ok": True})
+
+        return self._error("неизвестный запрос", 404)
 
     # ------------------------------------------------------------- POST
     def do_POST(self):
@@ -362,6 +562,39 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body()
         except Exception as exc:
             return self._error(f"плохой JSON: {exc}")
+
+        if path.startswith("/api/admin/"):
+            return self._admin_post(path, data)
+
+        if path == "/api/track":
+            # События с фронта: открыл вкладку, прошёл тест, нажал «купить».
+            cid = _cookie(self.headers, "kl_cid")
+            if cid and analytics.valid_cid(cid):
+                analytics.record(str(data.get("ev") or ""), cid,
+                                 src=data.get("src"), tab=data.get("tab"),
+                                 id=data.get("id"))
+            return self._json({"ok": True})
+
+        if DEMO:
+            # В демонстрации ничего не сохраняем и не удаляем.
+            return self._error("демонстрационный режим: изменения выключены", 403)
+
+        if path == "/api/orders":
+            # Создание заказа. Пока платёжная система не подключена,
+            # заказ остаётся в статусе created и доступа не даёт:
+            # так нельзя «купить» себе полный доступ через F12.
+            plan = str(data.get("plan") or "")
+            if plan not in billing.PLANS:
+                return self._error(f"неизвестный тариф: {plan}")
+            cid = _cookie(self.headers, "kl_cid")
+            row = billing.create(plan, cid=cid if analytics.valid_cid(cid) else "",
+                                 email=str(data.get("email") or ""))
+            return self._json({
+                "order": row["order"], "plan": row["plan"],
+                "amount": row["price"], "status": row["status"],
+                "payment_url": None,
+                "note": "платёжная система ещё не подключена",
+            })
 
         if path == "/api/profiles":
             # Валидация на границе: раньше пустое имя/кривое время молча
@@ -449,6 +682,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def _delete(self):
+        if DEMO:
+            return self._error("демонстрационный режим: изменения выключены", 403)
         path = unquote(urlparse(self.path).path)
         m = RE_PROFILE.match(path)
         if not m:
@@ -516,7 +751,8 @@ def main():
     storage.migrate_legacy()
 
     if not storage.list_profiles():
-        storage.save_profile(build(_default_profile()))
+        seed = DEMO_PROFILE if DEMO else _default_profile()
+        storage.save_profile(build(seed))
 
     url = f"http://127.0.0.1:{PORT}/"
 
@@ -529,9 +765,14 @@ def main():
 
     items = storage.list_profiles()
     print("=" * 64)
-    print("  CAREER LAB")
+    print("  CAREER LAB" + ("   [ДЕМОНСТРАЦИЯ]" if DEMO else ""))
     print("=" * 64)
     print(f"  {url}")
+    if not DEMO:
+        print(f"  консоль:   http://127.0.0.1:{PORT}/admin")
+        fresh = adminauth.ensure_password()
+        if fresh:
+            print(f"  пароль от консоли (первый запуск, смените её внутри): {fresh}")
     print(f"  профилей в хранилище: {len(items)}")
     for e in items:
         mark = " + тесты" if e.get("has_tests") else ""

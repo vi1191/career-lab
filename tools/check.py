@@ -157,7 +157,15 @@ class Harness:
     def open(self, path: str = "/", *, wait_for: str | None = None) -> "Harness":
         assert self.page
         self.page.goto(BASE + path, wait_until="load", timeout=30_000)
-        self.page.wait_for_load_state("networkidle", timeout=20_000)
+        # Страница «Космос» крутит 3D на всех ядрах: в headless Chrome поток
+        # отрисовки не успевает разослать DevTools-события о завершении
+        # запросов, и networkidle не наступает НИКОГДА — даже для запросов,
+        # которые сервер закрыл миллисекундой раньше. Для этой вкладки ждём
+        # DOM, а готовность сцены проверяем ожиданием элемента.
+        if "show=cosmos" in path:
+            self.page.wait_for_load_state("domcontentloaded", timeout=30_000)
+        else:
+            self.page.wait_for_load_state("networkidle", timeout=20_000)
         if wait_for:
             self.page.wait_for_selector(wait_for, timeout=20_000)
         # Two frames: the scene draws on requestAnimationFrame, not on load.

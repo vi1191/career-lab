@@ -1,0 +1,264 @@
+"""Анонимная статистика: кто заходил, что смотрел, где остановился.
+
+Принцип: персональных данных нет. Ни IP, ни имени, ни точного браузера —
+только случайный номер в cookie, который нельзя связать с человеком.
+Поэтому журнал не подпадает под 152-ФЗ и его можно вести без согласия.
+
+Формат: одна строка — одно событие, файл на месяц.
+
+    data/analytics/events-2026-12.jsonl
+
+    {"t": "2026-12-07T14:03:11", "cid": "a1b2c3", "ev": "visit",
+     "src": "vk", "dev": "phone", "tab": ""}
+
+Append-only: строки только дописываются, никогда не перезаписываются.
+Это делает запись безопасной при параллельных запросах — в отличие от
+JSON-файлов профилей, где два сохранения затирали друг друга.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# KL_DATA_DIR задаёт отдельное хранилище — так демонстрационный экземпляр
+# пишет свою статистику, а не в боевую.
+DATA = os.environ.get("KL_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
+ANALYTICS = os.path.join(DATA, "analytics")
+
+# События, которые мы понимаем. Всё остальное отбрасываем: иначе через
+# /api/track можно набить журнал мусором.
+EVENTS = {"visit", "tab", "test", "buy_click", "pay", "signup", "export"}
+
+# Метки источников: короткие, чтобы не раздувать журнал.
+SOURCES = {"vk", "tg", "yandex", "google", "direct", "other", "school"}
+
+TABS = {"profile", "tests", "portrait", "professions", "people",
+        "matrix", "cosmos"}
+
+_LOCK = threading.Lock()
+
+RE_CID = re.compile(r"^[a-f0-9]{16}$")
+
+
+def new_cid() -> str:
+    """Случайный номер посетителя. Не связан ни с чем личным."""
+    return secrets.token_hex(8)
+
+
+def valid_cid(cid: str) -> bool:
+    return bool(RE_CID.match(cid or ""))
+
+
+# ------------------------------------------------------------------ запись
+
+def _month_path(when: datetime | None = None) -> str:
+    when = when or datetime.now()
+    return os.path.join(ANALYTICS, f"events-{when:%Y-%m}.jsonl")
+
+
+def _append(line: str, when: datetime | None = None):
+    """Дописать строку в журнал. Безопасно при параллельных запросах."""
+    os.makedirs(ANALYTICS, exist_ok=True)
+    path = _month_path(when)
+    data = (line + "\n").encode("utf-8")
+    with _LOCK:
+        # os.open + O_APPEND: ядро само ставит запись в конец файла, поэтому
+        # два потока не перезапишут друг друга даже без нашего лока.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+        flags |= getattr(os, "O_BINARY", 0)
+        fd = os.open(path, flags, 0o644)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+
+
+def record(ev: str, cid: str, **props):
+    """Записать событие. Лишние поля отбрасываются, значения укорачиваются."""
+    if ev not in EVENTS or not valid_cid(cid):
+        return False
+    row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "cid": cid, "ev": ev}
+    for key in ("src", "dev", "tab", "id", "from", "to", "days"):
+        val = props.get(key)
+        if val in (None, ""):
+            continue
+        row[key] = str(val)[:40]
+    if row.get("src") and row["src"] not in SOURCES:
+        row["src"] = "other"
+    if row.get("tab") and row["tab"] not in TABS:
+        row["tab"] = "other"
+    _append(json.dumps(row, ensure_ascii=False))
+    return True
+
+
+# ------------------------------------------------------------------ чтение
+
+def _read_month(year: int, month: int) -> list[dict]:
+    path = os.path.join(ANALYTICS, f"events-{year:04d}-{month:02d}.jsonl")
+    if not os.path.isfile(path):
+        return []
+    rows = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue  # оборванная строка от аварийной остановки
+                if isinstance(row, dict) and row.get("t"):
+                    rows.append(row)
+    except OSError:
+        return []
+    return rows
+
+
+def read_range(days: int = 30) -> list[dict]:
+    """Все события за последние N дней, от старых к новым."""
+    today = date.today()
+    first = today - timedelta(days=days - 1)
+    rows = []
+    year, month = first.year, first.month
+    while (year, month) <= (today.year, today.month):
+        rows.extend(_read_month(year, month))
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+    cut = first.isoformat()
+    return [r for r in rows if r["t"][:10] >= cut]
+
+
+# ------------------------------------------------------------------ сводка
+
+def _device(w: str) -> str:
+    return {"phone": "телефон", "tablet": "планшет"}.get(w, "компьютер")
+
+
+def summary(days: int = 30) -> dict:
+    """Готовые цифры для консоли: без сырых событий."""
+    rows = read_range(days)
+    today = date.today()
+    today_iso = today.isoformat()
+
+    visits = [r for r in rows if r["ev"] == "visit"]
+    uniq_all = {r["cid"] for r in rows}
+    uniq_today = {r["cid"] for r in visits if r["t"][:10] == today_iso}
+    visits_today = [r for r in visits if r["t"][:10] == today_iso]
+
+    # Посещения по дням: нули тоже нужны, иначе график врёт о перерывах.
+    by_day = defaultdict(lambda: {"visits": 0, "people": set()})
+    for r in visits:
+        d = r["t"][:10]
+        by_day[d]["visits"] += 1
+        by_day[d]["people"].add(r["cid"])
+    series = []
+    for i in range(days - 1, -1, -1):
+        d = (today - timedelta(days=i)).isoformat()
+        item = by_day.get(d)
+        series.append({
+            "date": d,
+            "visits": item["visits"] if item else 0,
+            "people": len(item["people"]) if item else 0,
+        })
+
+    # Источники: первый источник человека за период, а не каждый заход.
+    first_src = {}
+    for r in visits:
+        if r["cid"] not in first_src and r.get("src"):
+            first_src[r["cid"]] = r["src"]
+    src_counts = Counter(first_src.values())
+    sources = [{"src": k, "people": v}
+               for k, v in src_counts.most_common()]
+
+    devices = Counter(_device(r.get("dev", "")) for r in visits)
+
+    # Воронка: сколько людей дошло до каждого шага.
+    step_people = defaultdict(set)
+    for r in rows:
+        if r["ev"] == "visit":
+            step_people["visit"].add(r["cid"])
+        elif r["ev"] == "tab":
+            step_people["tab"].add(r["cid"])
+        elif r["ev"] == "test":
+            step_people["test"].add(r["cid"])
+        elif r["ev"] == "buy_click":
+            step_people["buy_click"].add(r["cid"])
+        elif r["ev"] == "pay":
+            step_people["pay"].add(r["cid"])
+
+    def pct(a, b):
+        return round(100.0 * a / b, 1) if b else 0.0
+
+    base = len(step_people["visit"])
+    funnel = []
+    for key, label in (("visit", "Зашли на сайт"),
+                       ("tab", "Открыли любую вкладку"),
+                       ("test", "Прошли тест"),
+                       ("buy_click", "Нажали «купить»"),
+                       ("pay", "Оплатили")):
+        n = len(step_people[key])
+        funnel.append({"step": key, "label": label, "people": n,
+                       "share": pct(n, base)})
+
+    tab_counts = Counter(r["tab"] for r in rows
+                         if r["ev"] == "tab" and r.get("tab"))
+    tab_rows = [{"tab": k, "people": len({r["cid"] for r in rows
+                                          if r["ev"] == "tab" and r.get("tab") == k}),
+                 "views": v}
+                for k, v in tab_counts.most_common()]
+
+    # Сколько человек вернулись на второй день и позже.
+    days_by_cid = defaultdict(set)
+    for r in visits:
+        days_by_cid[r["cid"]].add(r["t"][:10])
+    returning = sum(1 for s in days_by_cid.values() if len(s) > 1)
+
+    return {
+        "days": days,
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "totals": {
+            "visits": len(visits),
+            "people": len(uniq_all),
+            "visits_today": len(visits_today),
+            "people_today": len(uniq_today),
+            "returning": returning,
+            "returning_share": pct(returning, len(days_by_cid)),
+            "paid": len(step_people["pay"]),
+            "conversion": pct(len(step_people["pay"]), base),
+        },
+        "series": series,
+        "sources": sources,
+        "devices": [{"name": k, "people": v} for k, v in devices.most_common()],
+        "funnel": funnel,
+        "tabs": tab_rows,
+        "has_data": bool(rows),
+    }
+
+
+def purge_old(keep_months: int = 12) -> int:
+    """Удалить журналы старше N месяцев. Возвращает число файлов."""
+    if not os.path.isdir(ANALYTICS):
+        return 0
+    cut = date.today() - timedelta(days=keep_months * 31)
+    removed = 0
+    for name in os.listdir(ANALYTICS):
+        m = re.match(r"^events-(\d{4})-(\d{2})\.jsonl$", name)
+        if not m:
+            continue
+        if date(int(m.group(1)), int(m.group(2)), 1) < cut.replace(day=1):
+            try:
+                os.remove(os.path.join(ANALYTICS, name))
+                removed += 1
+            except OSError:
+                pass
+    return removed

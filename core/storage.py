@@ -16,7 +16,9 @@ import shutil
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(os.path.dirname(HERE), "data")
+# KL_DATA_DIR позволяет запустить второй экземпляр на отдельной папке —
+# так демонстрация для постороннего не видит настоящих профилей.
+DATA = os.environ.get("KL_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
 PROFILES = os.path.join(DATA, "profiles")
 INDEX = os.path.join(DATA, "index.json")
 LEGACY = os.path.join(DATA, "profile.json")

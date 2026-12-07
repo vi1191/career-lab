@@ -15,6 +15,10 @@ env/
 !data/sky_lines.json
 *.log
 
+# Демонстрационное хранилище (run_demo.bat): витринный профиль и своя
+# статистика. Не должно попадать в репозиторий.
+/data_demo/
+
 # Test / scratch artifacts
 _smoke*.png
 _smoke*.py

@@ -352,6 +352,7 @@
       const prof = await api.post(`/api/profiles/${state.profileId}/tests`, body);
       state.profile = prof;
       T.running = null;
+      if (window.track) window.track("test");
 
       // Server attached the interpretation to the stored result.
       const saved = (prof.tests || {})[r.key];

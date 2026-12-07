@@ -31,6 +31,27 @@ const api = {
   },
 };
 
+// Аналитика: анонимный номер посетителя в cookie, ни имени, ни IP.
+// Отправляем через sendBeacon: он переживает переход на другую страницу
+// и не оставляет в журнале оборванных запросов. Если браузер старый —
+// обычный fetch, тоже молча.
+function track(ev, tab) {
+  const payload = JSON.stringify({ ev, tab });
+  try {
+    if (navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: "application/json" });
+      if (navigator.sendBeacon("/api/track", blob)) return;
+    }
+  } catch (_) { /* игнорируем */ }
+  try {
+    fetch("/api/track", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+    }).catch(() => {});
+  } catch (_) { /* старый браузер */ }
+}
+
 const state = {
   profileId: localStorage.getItem("careerlab.profile") || null,
   profile: null,
@@ -1139,6 +1160,7 @@ function switchView(name) {
   // Старые ссылки и сохранённые закладки могут звать удалённую вкладку —
   // на неизвестное имя не реагируем, иначе страница останется пустой.
   if (!$$(".tab").some((t) => t.dataset.view === name)) return;
+  track("tab", name);
   $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
   // Космос — полноэкранный экран: панель данных рождения там только мешает.
