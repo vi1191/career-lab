@@ -32,6 +32,9 @@ WEB = os.path.join(HERE, "web")
 # KL_PORT позволяет поднять второй экземпляр (например, демонстрационный)
 # рядом с рабочим, не трогая код.
 PORT = int(os.environ.get("KL_PORT") or 8010)
+# KL_HOST=0.0.0.0 открывает приложение для других устройств в той же сети
+# (показать с другого ноутбука). По умолчанию — только этот компьютер.
+HOST = os.environ.get("KL_HOST") or "127.0.0.1"
 
 # Демонстрационный режим: приложение показывает один профиль и не даёт
 # ничего менять. Включается переменной KL_DEMO=1 — так безопасно дать
@@ -741,6 +744,22 @@ class NoReuseHTTPServer(ThreadingHTTPServer):
             self._slots.release()
 
 
+def _lan_addresses() -> list[str]:
+    """Адреса этого компьютера в локальной сети — чтобы дать ссылку соседу."""
+    found = []
+    try:
+        import socket
+        host = socket.gethostname()
+        for info in socket.getaddrinfo(host, None, socket.AF_INET):
+            ip = info[4][0]
+            if ip.startswith(("127.", "169.254.")) or ip in found:
+                continue
+            found.append(ip)
+    except Exception:
+        pass
+    return found
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -757,7 +776,7 @@ def main():
     url = f"http://127.0.0.1:{PORT}/"
 
     try:
-        srv = NoReuseHTTPServer(("127.0.0.1", PORT), Handler)
+        srv = NoReuseHTTPServer((HOST, PORT), Handler)
     except OSError as exc:
         print(f"Не удалось занять порт {PORT}: {exc}")
         print("Закройте прошлый запуск или смените PORT в app.py")
@@ -768,6 +787,13 @@ def main():
     print("  CAREER LAB" + ("   [ДЕМОНСТРАЦИЯ]" if DEMO else ""))
     print("=" * 64)
     print(f"  {url}")
+    if HOST == "0.0.0.0":
+        # Ссылки для другого устройства в той же Wi-Fi.
+        for ip in _lan_addresses():
+            print(f"  для другого устройства:  http://{ip}:{PORT}/")
+        print("  (оба устройства должны быть в одной сети)")
+        print("  если не открывается — разрешите Python в брандмауэре Windows:")
+        print("  Панель управления → Брандмауэр → Разрешить приложение → python.exe")
     if not DEMO:
         print(f"  консоль:   http://127.0.0.1:{PORT}/admin")
         fresh = adminauth.ensure_password()
