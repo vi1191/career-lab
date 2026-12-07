@@ -1,11 +1,13 @@
-"""Profile storage: one JSON file per person, plus an index.
+"""Хранилище профилей.
 
-Layout:
-    data/profiles/<id>.json    full profile, self-contained
-    data/index.json            short list for the profile switcher
+Раньше это были JSON-файлы: один файл на человека плюс index.json. При двух
+одновременных сохранениях они молча затирали друг друга — оба читали список,
+оба дописывали, второй перезаписывал первого, и часть данных исчезала.
+Теперь данные лежат в SQLite (core/db.py), а этот модуль — тонкая обёртка
+с прежним набором функций, поэтому остальной код менять не пришлось.
 
-Every profile is portable: copy one file to another machine and it works.
-No database, no lock files, nothing to migrate.
+Старые JSON-профили при первом запуске переносятся в базу и остаются на
+месте как резервная копия.
 """
 from __future__ import annotations
 
@@ -13,19 +15,19 @@ import json
 import os
 import re
 import shutil
-import time
+
+from core import db
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# KL_DATA_DIR позволяет запустить второй экземпляр на отдельной папке —
-# так демонстрация для постороннего не видит настоящих профилей.
 DATA = os.environ.get("KL_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
 PROFILES = os.path.join(DATA, "profiles")
-INDEX = os.path.join(DATA, "index.json")
 LEGACY = os.path.join(DATA, "profile.json")
 
 
 def _ensure():
-    os.makedirs(PROFILES, exist_ok=True)
+    """Создать схему и один раз перенести старые JSON-профили."""
+    db.init()
+    db.migrate_json_profiles(PROFILES)
 
 
 def slugify(name: str, birth: str) -> str:
@@ -41,114 +43,54 @@ def slugify(name: str, birth: str) -> str:
     return f"{base}-{birth}"
 
 
-def _path(pid: str) -> str:
-    safe = re.sub(r"[^a-zA-Z0-9._-]", "", pid)
-    return os.path.join(PROFILES, safe + ".json")
-
-
-# ------------------------------------------------------------------ index
-
-def read_index() -> list:
-    if not os.path.isfile(INDEX):
-        return []
-    try:
-        with open(INDEX, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
-
-
-def write_index(items: list):
-    _ensure()
-    tmp = INDEX + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(items, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, INDEX)
-
-
-def _entry(prof: dict) -> dict:
-    b = prof.get("birth", {})
-    return {
-        "id": prof.get("id"),
-        "name": b.get("name"),
-        "date": b.get("date"),
-        "time": b.get("time"),
-        "place": b.get("place"),
-        "confidence": prof.get("confidence"),
-        "has_tests": bool(prof.get("tests")),
-        "updated_at": prof.get("saved_at"),
-    }
-
-
-def _upsert_index(prof: dict):
-    items = [e for e in read_index() if e.get("id") != prof["id"]]
-    items.append(_entry(prof))
-    items.sort(key=lambda e: (e.get("name") or "", e.get("date") or ""))
-    write_index(items)
-
-
 # ------------------------------------------------------------------- CRUD
 
-def save_profile(prof: dict) -> dict:
-    """Write one profile and refresh the index. Returns the stored profile."""
-    _ensure()
+def save_profile(prof: dict, owner_id: int | None = None) -> dict:
+    """Записать профиль и вернуть его. owner_id — кому он принадлежит."""
     pid = prof.get("id") or slugify(prof["birth"]["name"], prof["birth"]["date"])
     prof["id"] = pid
-    prof["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-
-    path = _path(pid)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(prof, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-
-    _upsert_index(prof)
-    return prof
+    return db.save_profile(prof, owner_id=owner_id)
 
 
 def load_profile(pid: str) -> dict | None:
-    path = _path(pid)
-    if not os.path.isfile(path):
-        return None
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    return db.load_profile(pid)
 
 
 def delete_profile(pid: str) -> bool:
-    path = _path(pid)
-    if not os.path.isfile(path):
-        return False
-    os.remove(path)
-    write_index([e for e in read_index() if e.get("id") != pid])
-    return True
+    return db.delete_profile(pid)
 
 
-def list_profiles() -> list:
-    return read_index()
+def list_profiles(owner_id: int | None = None) -> list:
+    """owner_id=None — все профили (локальный режим)."""
+    return db.list_profiles(owner_id)
 
 
-def active_profile() -> dict | None:
-    """The most recently saved profile, used as the default on page load."""
-    items = read_index()
-    if not items:
-        return None
-    items.sort(key=lambda e: e.get("updated_at") or "", reverse=True)
-    return load_profile(items[0]["id"])
+def active_profile(owner_id: int | None = None) -> dict | None:
+    return db.active_profile(owner_id)
+
+
+def owner_of(pid: str) -> int | None:
+    return db.owner_of(pid)
+
+
+def claim(pid: str, owner_id: int) -> bool:
+    """Привязать бесхозный профиль к аккаунту."""
+    return db.claim(pid, owner_id)
 
 
 # ---------------------------------------------------------------- import
 
-def import_profile(blob: dict) -> dict:
-    """Accept a profile JSON from another machine and store it."""
+def import_profile(blob: dict, owner_id: int | None = None) -> dict:
+    """Принять профиль из файла, полученного с другого компьютера."""
     if not isinstance(blob, dict) or "birth" not in blob:
         raise ValueError("это не файл профиля: нет поля birth")
     prof = dict(blob)
-    prof.pop("id", None)  # re-slug, avoids clashes between machines
-    return save_profile(prof)
+    prof.pop("id", None)  # новый id, чтобы не столкнуться с чужим
+    return save_profile(prof, owner_id=owner_id)
 
 
 def migrate_legacy():
-    """Move an old single-file profile.json into the new store, once."""
+    """Перенести самый старый data/profile.json в базу (однократно)."""
     if not os.path.isfile(LEGACY):
         return None
     try:
@@ -159,7 +101,7 @@ def migrate_legacy():
     if "birth" not in prof:
         return None
     pid = prof.get("id") or slugify(prof["birth"]["name"], prof["birth"]["date"])
-    if os.path.isfile(_path(pid)):
+    if db.load_profile(pid):
         shutil.move(LEGACY, LEGACY + ".migrated")
         return pid
     save_profile(prof)

@@ -26,6 +26,7 @@ from core import typology                                              # noqa: E
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
+from core import accounts                                          # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -40,6 +41,12 @@ HOST = os.environ.get("KL_HOST") or "127.0.0.1"
 # ничего менять. Включается переменной KL_DEMO=1 — так безопасно дать
 # ссылку постороннему человеку, не открывая чужие данные.
 DEMO = os.environ.get("KL_DEMO") == "1"
+
+# Многопользовательский режим: каждый видит только свои профили, вход по
+# почте и паролю. Включается на сервере (KL_MULTIUSER=1). Локально, где
+# компьютер один и принадлежит одному человеку, режим выключен — иначе
+# пришлось бы логиниться, чтобы посмотреть собственный расчёт.
+MULTIUSER = os.environ.get("KL_MULTIUSER") == "1" and not DEMO
 
 # Витринный профиль для демонстрации: вымышленный человек. Настоящие данные
 # владельца показывать постороннему незачем.
@@ -216,6 +223,124 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, msg: str, code: int = 400):
         self._json({"error": msg}, code)
 
+    # ------------------------------------------------------- авторизация
+    def _user(self) -> dict | None:
+        """Аккаунт по куке сессии, или None."""
+        return accounts.user_by_token(_cookie(self.headers, accounts.COOKIE))
+
+    def _profile(self, pid: str) -> dict | None:
+        """Единственная дверь к чужому профилю.
+
+        В локальном режиме компьютер один, и проверка не нужна. На сервере
+        профиль отдаётся только владельцу; чужой id возвращается как «нет
+        такого» — так нельзя даже проверить, существует ли профиль с таким
+        именем.
+        """
+        prof = storage.load_profile(pid)
+        if not prof:
+            return None
+        if not MULTIUSER:
+            return prof
+        user = self._user()
+        if not user:
+            return None
+        owner = storage.owner_of(pid)
+        if owner is None:
+            # Профиль создан до появления аккаунтов. Первый, кто к нему
+            # обратился, становится владельцем — иначе старые данные
+            # остались бы ничьими.
+            storage.claim(pid, user["id"])
+            return prof
+        return prof if owner == user["id"] else None
+
+    def _auth_required(self):
+        """None если вход есть, иначе True — ответ 401 уже отправлен."""
+        if not MULTIUSER:
+            return None
+        if self._user():
+            return None
+        self._json({"error": "нужен вход", "auth": True}, 401)
+        return True
+
+    def _writable(self, pid=None):
+        """Может ли текущий пользователь писать анкету pid.
+
+        pid=None — проверка «можно ли создавать новые анкеты» (для
+        импорта). Возвращает (ответ-за-отказ, id владельца для записи).
+        Отказ — всегда True, а не None: ответ уже отправлен.
+        """
+        if not MULTIUSER:
+            return None, None
+        user = self._user()
+        if not user:
+            self._auth_required()
+            return True, None
+        if pid is None:
+            return None, user["id"]
+        owner = storage.owner_of(pid)
+        if owner is not None and owner != user["id"]:
+            self._json({"error": "анкета принадлежит другому"}, 403)
+            return True, None
+        return None, user["id"]
+
+
+    def _session_cookie(self, token: str, max_age: int | None = None) -> str:
+        # HttpOnly — скрипт на странице токен не прочитает. SameSite=Lax
+        # не отдаёт куку при переходе с чужого сайта (защита от CSRF).
+        # Secure добавим, когда включим HTTPS: по HTTP браузер её отбросит.
+        age = max_age if max_age is not None else accounts.SESSION_DAYS * 86400
+        return (f"{accounts.COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; "
+                f"Max-Age={age}")
+
+    def _auth_routes(self, path: str, data: dict):
+        """POST-маршруты входа и регистрации."""
+        if path == "/api/auth/register":
+            if not MULTIUSER:
+                return self._error("здесь не нужна регистрация", 400)
+            user, err = accounts.register(str(data.get("email") or ""),
+                                          str(data.get("password") or ""),
+                                          str(data.get("name") or ""))
+            if err:
+                return self._json({"ok": False, "error": err}, 400)
+            return self._json({"ok": True, "user": user},
+                              extra=[("Set-Cookie",
+                                      self._session_cookie(accounts.new_session(user["id"])))])
+
+        if path == "/api/auth/login":
+            key = self.client_address[0]
+            wait = accounts.locked_out(key)
+            if wait:
+                return self._json(
+                    {"ok": False,
+                     "error": f"слишком много попыток, подождите {wait // 60 + 1} мин"}, 429)
+            user = accounts.authenticate(str(data.get("email") or ""),
+                                         str(data.get("password") or ""))
+            if not user:
+                accounts.note_attempt(key, failed=True)
+                return self._json({"ok": False, "error": "почта или пароль не подходят"}, 403)
+            accounts.note_attempt(key, failed=False)
+            return self._json({"ok": True, "user": user},
+                              extra=[("Set-Cookie",
+                                      self._session_cookie(accounts.new_session(user["id"])))])
+
+        if path == "/api/auth/logout":
+            accounts.drop_session(_cookie(self.headers, accounts.COOKIE))
+            return self._json({"ok": True},
+                              extra=[("Set-Cookie", self._session_cookie("", 0))])
+
+        if path == "/api/auth/password":
+            need = self._auth_required()
+            if need:
+                return need
+            err = accounts.set_password(self._user()["id"],
+                                        str(data.get("password") or ""))
+            if err:
+                return self._json({"ok": False, "error": err}, 400)
+            return self._json({"ok": True})
+
+        return self._error("неизвестный запрос", 404)
+
+
     def _visitor(self, query: dict) -> tuple[str, str | None]:
         """cid посетителя + кука, если его ещё нет. Пишет визит один раз.
 
@@ -259,9 +384,23 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/profiles":
             # В демонстрации показываем один витринный профиль: список
-            # остальных не должен уходить наружу.
-            items = storage.list_profiles()
-            return self._json(items[:1] if DEMO else items)
+            # остальных не должен уходить наружу. В мультипользовательском
+            # режиме каждый видит только свои анкеты.
+            if DEMO:
+                items = storage.list_profiles()[:1]
+            elif MULTIUSER:
+                user = self._user()
+                if not user:
+                    return self._json({"error": "нужен вход", "auth": True}, 401)
+                items = storage.list_profiles(user["id"])
+            else:
+                items = storage.list_profiles()
+            return self._json(items)
+
+        if path == "/api/auth/me":
+            # Кто вошёл. Фронт по этому ответу решает, показать ли экран
+            # входа. В локальном режиме multiuser=false — экрана нет.
+            return self._json({"multiuser": MULTIUSER, "user": self._user()})
 
         if path == "/api/tests":
             return self._json(testbank.bank())
@@ -315,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
             pid = query.get("profile", [None])[0]
             if not pid:
                 return self._error("нужен profile")
-            prof = storage.load_profile(pid)
+            prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
             try:
@@ -344,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
             pid = query.get("profile", [None])[0]
             if not pid:
                 return self._error("нужен profile")
-            prof = storage.load_profile(pid)
+            prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
             direction_id = query.get("direction", [None])[0]
@@ -367,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
             pname = query.get("name", [None])[0]
             if not pid or not pname:
                 return self._error("нужны profile и name")
-            prof = storage.load_profile(pid)
+            prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
             result = professions.match_by_name(prof, pname)
@@ -389,7 +528,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = RE_PORTRAIT.match(path)
         if m:
-            prof = storage.load_profile(m.group(1))
+            prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
             with_tests = (query.get("tests", ["0"])[0] == "1")
@@ -397,7 +536,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = RE_TYPOLOGY.match(path)
         if m:
-            prof = storage.load_profile(m.group(1))
+            prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
             try:
@@ -407,7 +546,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = RE_SPACE.match(path)
         if m:
-            prof = storage.load_profile(m.group(1))
+            prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
             try:
@@ -423,7 +562,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = RE_FORECAST.match(path)
         if m:
-            prof = storage.load_profile(m.group(1))
+            prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
             try:
@@ -437,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = RE_EXPORT.match(path)
         if m:
-            prof = storage.load_profile(m.group(1))
+            prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
             body = json.dumps(prof, ensure_ascii=False, indent=2).encode("utf-8")
@@ -452,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = RE_PROFILE.match(path)
         if m:
-            prof = storage.load_profile(m.group(1))
+            prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
             return self._json(prof)
@@ -569,6 +708,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/admin/"):
             return self._admin_post(path, data)
 
+        if path.startswith("/api/auth/"):
+            return self._auth_routes(path, data)
+
+
         if path == "/api/track":
             # События с фронта: открыл вкладку, прошёл тест, нажал «купить».
             cid = _cookie(self.headers, "kl_cid")
@@ -590,8 +733,12 @@ class Handler(BaseHTTPRequestHandler):
             if plan not in billing.PLANS:
                 return self._error(f"неизвестный тариф: {plan}")
             cid = _cookie(self.headers, "kl_cid")
+            user = self._user()
+            # Если человек вошёл, заказ сразу привязывается к его почте:
+            # потом не придётся угадывать, кому выдавать доступ.
+            email = str(data.get("email") or "") or (user or {}).get("email", "")
             row = billing.create(plan, cid=cid if analytics.valid_cid(cid) else "",
-                                 email=str(data.get("email") or ""))
+                                 email=email)
             return self._json({
                 "order": row["order"], "plan": row["plan"],
                 "amount": row["price"], "status": row["status"],
@@ -609,7 +756,10 @@ class Handler(BaseHTTPRequestHandler):
             # again: editing the birth form must not wipe measured results.
             pid = storage.slugify(data.get("name") or "Без имени",
                                   data.get("date") or "1991-04-11")
-            old = storage.load_profile(pid)
+            denied, uid = self._writable(pid)
+            if denied:
+                return denied
+            old = self._profile(pid)
             if old:
                 if not data.get("tests") and old.get("tests"):
                     data["tests"] = old["tests"]
@@ -622,11 +772,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(f"{type(exc).__name__}: {exc}")
             if old:
                 prof["id"] = pid
-            return self._json(storage.save_profile(prof))
+            return self._json(storage.save_profile(prof, owner_id=uid))
 
         if path == "/api/import":
+            # Импорт из файла создаёт новую анкету: id придумывает сервер,
+            # поэтому чужую запись так не перезаписать. Достаточно того,
+            # что создавать анкеты может только вошедший.
+            denied, uid = self._writable()
+            if denied:
+                return denied
             try:
-                prof = storage.import_profile(data)
+                prof = storage.import_profile(data, owner_id=uid)
             except Exception as exc:
                 return self._error(f"{type(exc).__name__}: {exc}")
             return self._json(prof)
@@ -634,7 +790,7 @@ class Handler(BaseHTTPRequestHandler):
         m = RE_TESTS.match(path)
         if m:
             pid = m.group(1)
-            prof = storage.load_profile(pid)
+            prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
 
@@ -691,9 +847,17 @@ class Handler(BaseHTTPRequestHandler):
         m = RE_PROFILE.match(path)
         if not m:
             return self._send(404, b"not found")
-        if storage.delete_profile(m.group(1)):
-            return self._json({"deleted": m.group(1)})
-        return self._error("профиль не найден", 404)
+        pid = m.group(1)
+        if MULTIUSER:
+            user = self._user()
+            if not user:
+                return self._json({"error": "нужен вход", "auth": True}, 401)
+            owner = storage.owner_of(pid)
+            if owner is not None and owner != user["id"]:
+                return self._json({"error": "анкета принадлежит другому"}, 403)
+        if storage.delete_profile(pid):
+            return self._json({"deleted": pid})
+        return self._error("анкета не найдена", 404)
 
 
 class NoReuseHTTPServer(ThreadingHTTPServer):
@@ -768,8 +932,11 @@ def main():
 
     storage._ensure()
     storage.migrate_legacy()
+    accounts.purge_expired()
 
-    if not storage.list_profiles():
+    # Заготовку «среднего человека» кладём только в однопользовательском
+    # режиме: на сервере с аккаунтами чужая анкета в общей базе не нужна.
+    if not MULTIUSER and not storage.list_profiles():
         seed = DEMO_PROFILE if DEMO else _default_profile()
         storage.save_profile(build(seed))
 
@@ -800,6 +967,8 @@ def main():
         if fresh:
             print(f"  пароль от консоли (первый запуск, смените её внутри): {fresh}")
     print(f"  профилей в хранилище: {len(items)}")
+    if MULTIUSER:
+        print(f"  режим: с аккаунтами (зарегистрировано: {accounts.count_users()})")
     for e in items:
         mark = " + тесты" if e.get("has_tests") else ""
         print(f"    · {e['name']}, {e['date']} — согласованность {e['confidence']}{mark}")

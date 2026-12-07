@@ -1,0 +1,269 @@
+"""SQLite-хранилище: профили, пользователи, сессии.
+
+Зачем понадобилось: JSON-файлы при двух одновременных сохранениях молча
+затирали друг друга — последний записавший выигрывал, и часть данных
+исчезала. Здесь запись идёт в базу с транзакциями, поэтому параллельные
+сохранения либо проходят по очереди, либо одно из них ждёт, но ничего
+не теряется.
+
+Почему стандартная библиотека, а не ORM: у проекта нет зависимостей и
+не должно появиться. sqlite3 входит в Python.
+
+Устройство:
+  * WAL-режим — читатели не блокируют писателя, сайт не «замирает»
+    на время сохранения;
+  * busy_timeout — если база занята, ждём до 5 секунд, а не падаем
+    с «database is locked»;
+  * соединение на поток — sqlite3 не любит, когда один connection
+    дёргают из разных потоков, а у нас поток на каждый запрос.
+
+Файл базы: data/careerlab.db
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("KL_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
+DB_PATH = os.path.join(DATA, "careerlab.db")
+
+_local = threading.local()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS profiles (
+    id          TEXT PRIMARY KEY,
+    name        TEXT,
+    birth_date  TEXT,
+    birth_time  TEXT,
+    place       TEXT,
+    confidence  INTEGER,
+    has_tests   INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT,
+    data        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profiles_updated ON profiles(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_profiles_name ON profiles(name);
+
+CREATE TABLE IF NOT EXISTS users (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    email       TEXT NOT NULL UNIQUE,
+    pass_hash   TEXT NOT NULL,
+    salt        TEXT NOT NULL,
+    name        TEXT,
+    plan        TEXT NOT NULL DEFAULT 'free',
+    plan_until  TEXT,
+    created_at  TEXT NOT NULL,
+    last_seen   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token       TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+
+-- Привязка профилей к аккаунтам. В локальном режиме owner_id пустой:
+-- приложение однопользовательское, и все профили принадлежат владельцу.
+CREATE TABLE IF NOT EXISTS profile_owners (
+    profile_id  TEXT PRIMARY KEY,
+    owner_id    INTEGER,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_owners_user ON profile_owners(owner_id);
+"""
+
+
+def _connect() -> sqlite3.Connection:
+    """Соединение для текущего потока. Открывается один раз на поток."""
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        return conn
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=5.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    # WAL: чтение не ждёт записи. NORMAL — безопасный компромисс
+    # «скорость / надёжность»: при сбое питания теряется максимум
+    # последняя транзакция, но база не портится.
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    _local.conn = conn
+    return conn
+
+
+def init():
+    """Создать схему. Вызывается при старте, повторный вызов безопасен."""
+    conn = _connect()
+    conn.executescript(SCHEMA)
+
+
+def close_thread() -> None:
+    """Закрыть соединение текущего потока (нужно в тестах)."""
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        conn.close()
+        _local.conn = None
+
+
+def now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+# ------------------------------------------------------------------ профили
+
+def save_profile(prof: dict, owner_id: int | None = None) -> dict:
+    """Сохранить профиль. Возвращает его же, с обновлённым saved_at."""
+    pid = prof["id"]
+    prof["saved_at"] = now()
+    b = prof.get("birth") or {}
+    conn = _connect()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            """INSERT INTO profiles
+                 (id, name, birth_date, birth_time, place, confidence,
+                  has_tests, updated_at, data)
+               VALUES (?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name=excluded.name, birth_date=excluded.birth_date,
+                 birth_time=excluded.birth_time, place=excluded.place,
+                 confidence=excluded.confidence, has_tests=excluded.has_tests,
+                 updated_at=excluded.updated_at, data=excluded.data""",
+            (pid, b.get("name"), b.get("date"), b.get("time"), b.get("place"),
+             prof.get("confidence"), 1 if prof.get("tests") else 0,
+             prof["saved_at"], json.dumps(prof, ensure_ascii=False)))
+        # Владелец проставляется один раз: при повторном сохранении
+        # существующего профиля не перезаписываем его чужим аккаунтом.
+        conn.execute(
+            """INSERT INTO profile_owners (profile_id, owner_id, created_at)
+               VALUES (?,?,?)
+               ON CONFLICT(profile_id) DO NOTHING""",
+            (pid, owner_id, prof["saved_at"]))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return prof
+
+
+def load_profile(pid: str) -> dict | None:
+    row = _connect().execute(
+        "SELECT data FROM profiles WHERE id=?", (pid,)).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row["data"])
+    except ValueError:
+        return None
+
+
+def delete_profile(pid: str) -> bool:
+    conn = _connect()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cur = conn.execute("DELETE FROM profiles WHERE id=?", (pid,))
+        conn.execute("DELETE FROM profile_owners WHERE profile_id=?", (pid,))
+        conn.execute("COMMIT")
+        return cur.rowcount > 0
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def list_profiles(owner_id: int | None = None) -> list[dict]:
+    """Краткий список для переключателя профилей.
+
+    owner_id=None — все профили (локальный режим).
+    owner_id=N — только профили этого аккаунта.
+    """
+    if owner_id is None:
+        rows = _connect().execute(
+            """SELECT id, name, birth_date, birth_time, place, confidence,
+                      has_tests, updated_at
+               FROM profiles ORDER BY name, birth_date""").fetchall()
+    else:
+        rows = _connect().execute(
+            """SELECT p.id, p.name, p.birth_date, p.birth_time, p.place,
+                      p.confidence, p.has_tests, p.updated_at
+               FROM profiles p
+               JOIN profile_owners o ON o.profile_id = p.id
+               WHERE o.owner_id = ?
+               ORDER BY p.name, p.birth_date""", (owner_id,)).fetchall()
+    return [{
+        "id": r["id"],
+        "name": r["name"],
+        "date": r["birth_date"],
+        "time": r["birth_time"],
+        "place": r["place"],
+        "confidence": r["confidence"],
+        "has_tests": bool(r["has_tests"]),
+        "updated_at": r["updated_at"],
+    } for r in rows]
+
+
+def active_profile(owner_id: int | None = None) -> dict | None:
+    """Последний сохранённый профиль — его показываем при открытии."""
+    items = list_profiles(owner_id)
+    if not items:
+        return None
+    items.sort(key=lambda e: e.get("updated_at") or "", reverse=True)
+    return load_profile(items[0]["id"])
+
+
+def owner_of(pid: str) -> int | None:
+    row = _connect().execute(
+        "SELECT owner_id FROM profile_owners WHERE profile_id=?", (pid,)).fetchone()
+    return row["owner_id"] if row else None
+
+
+def claim(pid: str, owner_id: int) -> bool:
+    """Привязать бесхозный профиль к аккаунту (первый вход)."""
+    cur = _connect().execute(
+        """UPDATE profile_owners SET owner_id=?
+           WHERE profile_id=? AND owner_id IS NULL""", (owner_id, pid))
+    # rowcount, а не total_changes: второй считает все правки соединения
+    # за время жизни и всегда возвращал бы True.
+    return cur.rowcount > 0
+
+
+# ------------------------------------------------------------------ миграция
+
+def migrate_json_profiles(folder: str) -> int:
+    """Перенести JSON-профили в базу. Повторный запуск безопасен.
+
+    Возвращает число перенесённых файлов. Старые файлы не удаляем:
+    если что-то пойдёт не так, данные останутся на месте.
+    """
+    if not os.path.isdir(folder):
+        return 0
+    moved = 0
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                prof = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(prof, dict) or "birth" not in prof or not prof.get("id"):
+            continue
+        # Уже есть в базе — не трогаем: свежая запись важнее старого файла.
+        if load_profile(prof["id"]):
+            continue
+        try:
+            save_profile(prof)
+            moved += 1
+        except Exception:
+            continue
+    return moved

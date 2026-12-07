@@ -6,11 +6,23 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// Кто смотрит страницу. На сервере анкеты лежат в одной базе, поэтому
+// перед показом спрашиваем, кто вошёл. Локально сервер отвечает
+// multiuser:false, и экран входа не появляется вовсе.
+const auth = { multiuser: false, user: null };
+
+// 401 означает «вход истёк или его нет». Молча показываем экран входа —
+// иначе человек видит пустую страницу со словами «нужен вход».
+function apiFail(r, j) {
+  if (r.status === 401 && j && j.auth) showAuth("Время входа истекло — войдите снова");
+  return new Error((j && j.error) || r.statusText);
+}
+
 const api = {
   async get(path) {
     const r = await fetch(path);
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (!r.ok) throw apiFail(r, j);
     return j;
   },
   async post(path, body) {
@@ -20,13 +32,13 @@ const api = {
       body: JSON.stringify(body),
     });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (!r.ok) throw apiFail(r, j);
     return j;
   },
   async del(path) {
     const r = await fetch(path, { method: "DELETE" });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (!r.ok) throw apiFail(r, j);
     return j;
   },
 };
@@ -1195,6 +1207,18 @@ async function selectProfile(id) {
 }
 
 async function boot() {
+  // Сначала — кто смотрит. Без этого на сервере чужие анкеты могли бы
+  // мелькнуть на экране до ответа «нужен вход».
+  const me = await api.get("/api/auth/me")
+    .catch(() => ({ multiuser: false, user: null }));
+  auth.multiuser = !!me.multiuser;
+  auth.user = me.user || null;
+  if (auth.multiuser && !auth.user) {
+    showAuth();
+    return;
+  }
+  renderAccount();
+
   if (!state.glossary) {
     try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }
   }
@@ -1217,6 +1241,84 @@ async function boot() {
   const show = new URLSearchParams(location.search).get("show");
   if (show) switchView(show);
 }
+
+// ------------------------------------------------------------ вход
+
+// Регистрация и вход отличаются только адресом и лишним полем имени,
+// поэтому форма одна, а режим хранится в этом флаге.
+let authMode = "login";
+
+function showAuth(reason) {
+  const gate = $("#authGate");
+  if (!gate) return;
+  gate.classList.remove("hidden");
+  if (reason) {
+    $("#authError").textContent = reason;
+    $("#authError").hidden = false;
+  }
+  setTimeout(() => $("#authEmail").focus(), 50);
+}
+
+function hideAuth() {
+  const gate = $("#authGate");
+  if (gate) gate.classList.add("hidden");
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const reg = mode === "register";
+  $("#authTitle").textContent = reg ? "Создание аккаунта" : "Вход";
+  $("#authHint").textContent = reg
+    ? "Анкеты будут видны только вам. Пароль — от 8 символов."
+    : "Анкеты видны только вам.";
+  $("#authNameRow").hidden = !reg;
+  $("#authPassword").autocomplete = reg ? "new-password" : "current-password";
+  $("#authSubmit").textContent = reg ? "Создать аккаунт" : "Войти";
+  $("#authSwitch").textContent = reg ? "У меня уже есть аккаунт" : "Создать аккаунт";
+  $("#authError").hidden = true;
+}
+
+function renderAccount() {
+  const box = $("#account");
+  if (!box) return;
+  const show = auth.multiuser && auth.user;
+  box.hidden = !show;
+  if (show) $("#accountEmail").textContent = auth.user.email;
+}
+
+if ($("#authForm")) {
+  setAuthMode("login");
+  $("#authSwitch").onclick = () => setAuthMode(authMode === "login" ? "register" : "login");
+
+  $("#authForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("#authSubmit");
+    const err = $("#authError");
+    err.hidden = true;
+    btn.disabled = true;
+    try {
+      const body = {
+        email: $("#authEmail").value.trim(),
+        password: $("#authPassword").value,
+      };
+      if (authMode === "register") body.name = $("#authName").value.trim();
+      await api.post(`/api/auth/${authMode}`, body);
+      location.reload();
+    } catch (e) {
+      err.textContent = e.message;
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("#logoutBtn").onclick = async () => {
+    try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
+    localStorage.removeItem("careerlab.profile");
+    location.reload();
+  };
+}
+
 
 $("#form").addEventListener("submit", submitForm);
 

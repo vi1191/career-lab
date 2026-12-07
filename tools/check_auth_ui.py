@@ -1,0 +1,151 @@
+"""Сквозная проверка входа через браузер: экран входа, регистрация, выход.
+
+Зачем отдельно от check_auth.py: тот проверяет сервер, а здесь важно, что
+человек действительно видит форму, а не пустую страницу.
+
+Запуск:
+    .venv\\Scripts\\python.exe tools\\check_auth_ui.py
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+PORT = 8014
+BASE = f"http://127.0.0.1:{PORT}"
+
+FAILED: list[str] = []
+
+
+def check(cond: bool, msg: str):
+    if cond:
+        print(f"  ok    {msg}")
+    else:
+        FAILED.append(msg)
+        print(f"  FAIL  {msg}")
+
+
+def start():
+    data_dir = tempfile.mkdtemp(prefix="careerlab_ui_")
+    env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
+               KL_MULTIUSER="1", KL_HOST="127.0.0.1")
+    py = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+    if not os.path.exists(py):
+        py = sys.executable
+    log_path = os.path.join(data_dir, "server.log")
+    log = open(log_path, "w", encoding="utf-8")
+    proc = subprocess.Popen([py, os.path.join(ROOT, "app.py"), "--no-browser"],
+                            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(80):
+        try:
+            urllib.request.urlopen(BASE + "/api/auth/me", timeout=2).read()
+            return proc, data_dir
+        except urllib.error.HTTPError:
+            return proc, data_dir
+        except OSError:
+            time.sleep(0.25)
+    proc.terminate()
+    print(open(log_path, encoding="utf-8").read()[-2000:])
+    raise RuntimeError("сервер не поднялся")
+
+
+def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+    proc, data_dir = start()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                headless=True,
+                args=["--disable-gpu", "--no-sandbox"])
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("console", lambda m: errors.append(m.text)
+                    if m.type == "error" else None)
+
+            print("=" * 60)
+            print("  экран входа в браузере")
+            print("=" * 60)
+
+            page.goto(BASE + "/", wait_until="domcontentloaded")
+            page.wait_for_timeout(1200)
+
+            check(page.is_visible("#authGate"), "гостю показан экран входа")
+            check(page.inner_text("#authTitle").strip() == "Вход",
+                  "заголовок «Вход»")
+            check(not page.is_visible("#authNameRow"),
+                  "поле имени скрыто во входе")
+
+            page.click("#authSwitch")
+            check(page.is_visible("#authNameRow"),
+                  "в режиме регистрации появилось поле имени")
+            check(page.inner_text("#authSubmit").strip() == "Создать аккаунт",
+                  "кнопка сменилась на «Создать аккаунт»")
+
+            page.fill("#authEmail", "ui@test.ru")
+            page.fill("#authName", "Проверка")
+            page.fill("#authPassword", "koroleva-2026")
+            page.click("#authSubmit")
+            page.wait_for_timeout(1800)
+
+            check(not page.is_visible("#authGate"),
+                  "после регистрации экран входа убран")
+            check(page.is_visible("#account"), "в шапке появился аккаунт")
+            check("ui@test.ru" in page.inner_text("#accountEmail"),
+                  "в шапке видна почта")
+
+            # Создаём анкету через обычную форму.
+            page.fill('#form input[name="name"]', "Тестовый Человек")
+            page.fill('#form input[name="date"]', "1990-02-03")
+            page.fill('#form input[name="time"]', "10:30")
+            page.fill("#city", "Москва")
+            page.click('#form button[type="submit"]')
+            page.wait_for_timeout(2500)
+
+            names = page.eval_on_selector_all(
+                "#who option", "els => els.map(e => e.textContent.trim())")
+            check(any("Тестовый" in n for n in names),
+                  f"новая анкета появилась в списке ({names})")
+
+            # Выход возвращает экран входа.
+            page.click("#logoutBtn")
+            page.wait_for_timeout(1500)
+            check(page.is_visible("#authGate"), "после выхода снова экран входа")
+
+            check(not errors, f"ошибок в консоли нет ({errors[:3]})")
+            browser.close()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(data_dir, ignore_errors=True)
+
+    print("=" * 60)
+    if FAILED:
+        print(f"  ПРОВАЛОВ: {len(FAILED)}")
+        for f in FAILED:
+            print(f"    - {f}")
+        return 1
+    print("  все проверки пройдены")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -28,6 +28,10 @@
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
     <button id="masterToggle" class="ghost" title="Режим хозяина: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
+    <span id="account" class="account" hidden>
+      <span id="accountEmail"></span>
+      <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;">Выйти</button>
+    </span>
   </div>
 </header>
 
@@ -306,6 +310,27 @@
       <button type="button" class="primary" id="cosmosHelpDone">Понятно, закрыть</button>
     </div>
   </div>
+</div>
+
+<div id="authGate" class="modal hidden" role="dialog" aria-modal="true">
+  <form class="modalCard authCard" id="authForm" autocomplete="on">
+    <h2 id="authTitle">Вход</h2>
+    <p class="authHint" id="authHint">Анкеты видны только вам.</p>
+    <label>Почта
+      <input id="authEmail" type="email" autocomplete="email" required>
+    </label>
+    <label id="authNameRow" hidden>Как вас зовут
+      <input id="authName" type="text" autocomplete="name" maxlength="60">
+    </label>
+    <label>Пароль
+      <input id="authPassword" type="password" autocomplete="current-password" required minlength="8">
+    </label>
+    <p class="authError" id="authError" hidden></p>
+    <div class="modalFoot">
+      <button type="button" class="ghost" id="authSwitch">Создать аккаунт</button>
+      <button type="submit" class="primary" id="authSubmit">Войти</button>
+    </div>
+  </form>
 </div>
 
 <script src="vendor/three.min.js"></script>
