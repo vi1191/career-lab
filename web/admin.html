@@ -239,6 +239,17 @@ td.money{color:var(--warn);font-weight:600}
         </p>
       </div>
     </div>
+
+    <div class="panel">
+      <h2>Резервные копии базы</h2>
+      <div class="rows" id="backups"></div>
+      <p class="hint">
+        Копия делается сама раз в сутки и хранится в папке данных.
+        Скачать и восстановить — файлами <b>backup.bat</b> и <b>restore.bat</b>
+        рядом с приложением.
+      </p>
+      <button id="backupNow" class="ghost" style="margin-top:10px">Сделать копию сейчас</button>
+    </div>
   </section>
 </div>
 
@@ -375,15 +386,17 @@ function cards(el, list) {
 }
 
 // ---------------------------------------------------------------- данные
-let state = { days: 30, stats: null, orders: null };
+let state = { days: 30, stats: null, orders: null, backups: null };
 
 async function load() {
-  const [stats, orders] = await Promise.all([
+  const [stats, orders, backups] = await Promise.all([
     api.get(`/api/admin/stats?days=${state.days}`),
     api.get(`/api/admin/orders?days=${state.days}`),
+    api.get("/api/admin/backups").catch(() => ({ items: [], keep: 30, hours: 24 })),
   ]);
   state.stats = stats;
   state.orders = orders;
+  state.backups = backups;
   render();
 }
 
@@ -483,6 +496,28 @@ function render() {
       <span class="bar"><i style="width:${t.people ? (x.v / t.people * 100).toFixed(1) : 0}%"></i></span>
       <span class="num">${fmt(x.v)}</span>
     </div>`);
+
+  // ------------------------------------------------- резервные копии
+  const b = state.backups;
+  if (!b.items.length) {
+    $("#backups").innerHTML =
+      `<div class="empty">Копий пока нет — первая появится сама в течение суток</div>`;
+  } else {
+    const last = b.items[0];
+    $("#backups").innerHTML = `
+      <div class="row">
+        <span class="name">Последняя копия</span>
+        <span class="num">${last.when}</span>
+      </div>
+      <div class="row">
+        <span class="name">Её размер</span>
+        <span class="num">${last.size_human}</span>
+      </div>
+      <div class="row">
+        <span class="name">Всего копий (храним ${b.keep})</span>
+        <span class="num">${b.items.length}</span>
+      </div>`;
+  }
 }
 
 // ---------------------------------------------------------------- вход
@@ -521,6 +556,23 @@ $("#pwBtn").addEventListener("click", async () => {
     alert("Пароль изменён");
   } catch (err) {
     alert(err.message);
+  }
+});
+
+$("#backupNow").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = "Делаю копию…";
+  try {
+    const r = await api.post("/api/admin/backup");
+    state.backups = await api.get("/api/admin/backups");
+    render();
+    alert(`Копия готова: ${r.item.file} (${r.item.size_human})`);
+  } catch (err) {
+    alert("Не получилось: " + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Сделать копию сейчас";
   }
 });
 

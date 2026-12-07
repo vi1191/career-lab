@@ -34,7 +34,9 @@ import urllib.request
 from datetime import date
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "..", "data")
+# Кэш городов — такие же данные, как анкеты: на сервере ему место рядом
+# с базой (KL_DATA_DIR), а не в папке кода, которая доступна только на чтение.
+DATA = os.environ.get("KL_DATA_DIR") or os.path.join(HERE, "..", "data")
 CACHE_FILE = os.path.join(DATA, "place_cache.json")
 
 # ---------------------------------------------------------------------------

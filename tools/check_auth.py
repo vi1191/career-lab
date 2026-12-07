@@ -48,11 +48,15 @@ def check(cond: bool, msg: str):
 
 # ------------------------------------------------------------------ клиент
 
-def call(path: str, data=None, cookie: str = "", method: str = ""):
+def call(path: str, data=None, cookie: str = "", method: str = "",
+         forwarded: str = ""):
     """Запрос к серверу. Возвращает (код, json, cookie-строка)."""
     headers = {"Content-Type": "application/json"}
     if cookie:
         headers["Cookie"] = cookie
+    if forwarded:
+        # Так nginx передаёт адрес настоящего посетителя.
+        headers["X-Forwarded-For"] = forwarded
     body = json.dumps(data).encode("utf-8") if data is not None else None
     verb = method or ("POST" if body is not None else "GET")
     req = urllib.request.Request(BASE + path, data=body, headers=headers,
@@ -252,6 +256,33 @@ def test_bruteforce():
     check(last == 429, f"после серии неверных попыток вход блокируется (код {last})")
 
 
+def test_forwarded_for():
+    """За nginx адрес посетителя приходит в X-Forwarded-For.
+
+    Без этого все посетители выглядели бы одним адресом 127.0.0.1,
+    и один злоумышленник заблокировал бы вход всему сайту.
+    """
+    last = 0
+    for i in range(10):
+        code, _, _ = call("/api/auth/login",
+                          {"email": "pervaya@test.ru", "password": f"xff-{i}"},
+                          forwarded="9.9.9.9")
+        last = code
+        if code == 429:
+            break
+    check(last == 429, "подбор с одного адреса блокируется (X-Forwarded-For)")
+
+    code, _, _ = call("/api/auth/login",
+                      {"email": "pervaya@test.ru", "password": "ne-parol"},
+                      forwarded="8.8.8.8")
+    check(code == 403, "другой посетитель не заблокирован чужими попытками")
+
+    code, _, ck = call("/api/auth/login",
+                       {"email": "pervaya@test.ru", "password": PASSWORD},
+                       forwarded="8.8.8.8")
+    check(code == 200 and bool(ck), "другой посетитель может войти")
+
+
 # ------------------------------------------------------------------ запуск
 
 def main():
@@ -278,6 +309,7 @@ def main():
             test_logout(c1)
         test_password_change()
         test_bruteforce()
+        test_forwarded_for()
         print("=" * 60)
         if FAILED:
             print(f"  ПРОВАЛОВ: {len(FAILED)}")

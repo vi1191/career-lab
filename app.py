@@ -27,6 +27,7 @@ from core.profile import build, CITIES, _default_profile, validate   # noqa: E40
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
+from core import backup                                            # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -138,6 +139,25 @@ def _cookie(headers, name: str) -> str:
         if key == name:
             return value
     return ""
+
+
+RE_IP = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$|^[0-9a-fA-F:]{3,45}$")
+
+
+def _visitor_ip(headers, remote: str) -> str:
+    """Адрес клиента для учёта попыток входа.
+
+    На сервере приложение стоит за nginx, и без этого все посетители
+    выглядят как один адрес 127.0.0.1: одна неудачная попытка чужого
+    человека блокировала бы вход всем. X-Forwarded-For берём только
+    от соседа по машине — иначе его может подделать кто угодно.
+    """
+    if remote in ("127.0.0.1", "::1"):
+        raw = headers.get("X-Forwarded-For") or ""
+        first = raw.split(",")[0].strip()
+        if RE_IP.match(first):
+            return first
+    return remote
 
 
 
@@ -307,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
                                       self._session_cookie(accounts.new_session(user["id"])))])
 
         if path == "/api/auth/login":
-            key = self.client_address[0]
+            key = _visitor_ip(self.headers, self.client_address[0])
             wait = accounts.locked_out(key)
             if wait:
                 return self._json(
@@ -644,13 +664,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/admin/orders":
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(billing.revenue(days))
+        if path == "/api/admin/backups":
+            # Только имена и размеры: путь на сервере наружу не нужен.
+            items = [{k: v for k, v in it.items() if k != "path"}
+                     for it in backup.list_backups()]
+            return self._json({"items": items, "keep": backup.KEEP,
+                               "hours": backup.EVERY_HOURS})
         return self._error("неизвестный запрос", 404)
 
     def _admin_post(self, path: str, data: dict):
         if DEMO:
             return self._error("в демонстрации консоли нет", 404)
         if path == "/api/admin/login":
-            key = self.client_address[0]
+            key = _visitor_ip(self.headers, self.client_address[0])
             wait = adminauth.locked_out(key)
             if wait:
                 return self._json({"ok": False,
@@ -679,6 +705,16 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._error(str(exc))
             return self._json({"ok": True})
+
+        if path == "/api/admin/backup":
+            # Кнопка «сделать копию сейчас» в консоли.
+            try:
+                item = backup.make(note="из консоли")
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}", 500)
+            return self._json({"ok": True,
+                               "item": {k: v for k, v in item.items()
+                                        if k != "path"}})
 
         return self._error("неизвестный запрос", 404)
 
@@ -934,6 +970,11 @@ def main():
     storage.migrate_legacy()
     accounts.purge_expired()
 
+    # Копия раз в сутки. В демонстрации она не нужна: там вымышленный
+    # профиль, восстанавливать нечего.
+    if not DEMO:
+        backup.start_scheduler()
+
     # Заготовку «среднего человека» кладём только в однопользовательском
     # режиме: на сервере с аккаунтами чужая анкета в общей базе не нужна.
     if not MULTIUSER and not storage.list_profiles():
@@ -969,6 +1010,12 @@ def main():
     print(f"  профилей в хранилище: {len(items)}")
     if MULTIUSER:
         print(f"  режим: с аккаунтами (зарегистрировано: {accounts.count_users()})")
+    if not DEMO:
+        last = backup.last_backup()
+        if last:
+            print(f"  последняя копия базы: {last['when']} ({last['size_human']})")
+        else:
+            print("  копий базы пока нет — первая появится через полминуты")
     for e in items:
         mark = " + тесты" if e.get("has_tests") else ""
         print(f"    · {e['name']}, {e['date']} — согласованность {e['confidence']}{mark}")

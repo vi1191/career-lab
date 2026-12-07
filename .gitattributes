@@ -1,0 +1,6 @@
+# Shell-скрипты и systemd-файлы — всегда LF, даже на Windows.
+*.sh text eol=lf
+*.service text eol=lf
+
+# .bat — Windows, нужны CRLF.
+*.bat text eol=crlf

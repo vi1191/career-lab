@@ -1,0 +1,28 @@
+[Unit]
+Description=Career Lab
+After=network.target
+
+[Service]
+Type=simple
+User=careerlab
+Group=careerlab
+WorkingDirectory=/opt/careerlab
+Environment=KL_HOST=127.0.0.1
+Environment=KL_PORT=8010
+Environment=KL_MULTIUSER=1
+Environment=KL_DATA_DIR=/var/lib/careerlab
+# Без этого print буферизуется, и пароль от консоли появляется в журнале
+# с задержкой в несколько минут.
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 app.py --no-browser
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+# Безопасность: без прав суперпользователя, только чтение /tmp
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
