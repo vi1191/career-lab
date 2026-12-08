@@ -101,7 +101,12 @@
   backdrop-filter: blur(8px);
   pointer-events: none;
   max-width: 60%;
+  transition: opacity .9s;
 }
+/* Подсказка живёт несколько секунд и уходит. Она висит над сценой с
+   backdrop-filter: размытие стирает всё, что оказалось под ней, — а под ней
+   в общем виде оказывается Нептун, и планета просто исчезает. */
+.cosmosHint.gone { opacity: 0; }
 
 .cosmosToolbar {
   position: absolute;
@@ -135,6 +140,43 @@
 .czBtn:hover { color: #eaf3ff; border-color: rgba(120, 180, 255, .55); background: rgba(20, 38, 64, .85); }
 .czBtn.on { color: #04121f; background: #38bdf8; border-color: #38bdf8; }
 .czBtn:disabled { opacity: .38; cursor: default; }
+
+/* Поле «День»: одна строка с датой, временем и двумя кнопками. Стоит в том
+   же тулбаре, поэтому перенимает его фон и стекло — иначе на звёздном небе
+   системные поля ввода выглядят как белые дыры. */
+.czDateBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 10px;
+  background: rgba(12, 22, 38, .78);
+  border: 1px solid rgba(90, 130, 190, .28);
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+}
+.czDateLabel {
+  font-size: 10.5px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #7f95b4;
+  margin-right: 2px;
+}
+.czDateInput {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #dce9fb;
+  background: rgba(6, 12, 22, .85);
+  border: 1px solid rgba(90, 130, 190, .3);
+  border-radius: 7px;
+  padding: 4px 6px;
+  color-scheme: dark;
+}
+.czDateInput:hover { border-color: rgba(120, 180, 255, .55); }
+.czDateInput:focus { outline: none; border-color: #38bdf8; }
+.czDateBar .czBtn { background: transparent; border-color: transparent; }
+.czDateBar .czBtn:hover { background: rgba(20, 38, 64, .85); border-color: rgba(120, 180, 255, .45); }
+.czBtnGo { color: #7dd3fc; }
 
 .czMode {
   display: flex;
@@ -206,15 +248,34 @@
   z-index: 8;
   width: min(430px, calc(100% - 32px));
   max-height: min(62%, 540px);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   background: linear-gradient(165deg, rgba(14, 24, 42, .96), rgba(8, 14, 26, .97));
   border: 1px solid rgba(90, 130, 190, .3);
   border-radius: 14px;
   padding: 16px 18px 14px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .05);
   backdrop-filter: blur(16px);
+}
+
+/* display:flex у .cosmosCard перебивает браузерное правило [hidden]
+   (у атрибута специфичность ниже, чем у класса), и карточка перестаёт
+   скрываться: крестик её «закрывает», а она остаётся на экране и ловит
+   клики по сцене. Это правило возвращает скрытие. */
+.cosmosCard[hidden] { display: none; }
+
+/* Прокручивается тело карточки, а не она целиком. Пока скролл стоял на самой
+   .cosmosCard, крестик, приклеенный к углу, уезжал вверх вместе с текстом и
+   на длинной карточке просто исчезал. */
+#cosmosCardBody {
+  min-height: 0;
+  overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #2a4060 transparent;
+  /* Полоса прокрутки лежит поверх правого края текста — оставим для неё место,
+     иначе последняя буква заезжала под полосу. */
+  padding-right: 6px;
+  margin-right: -6px;
 }
 .cosmosCard.czIn { animation: czCardIn .22s ease-out; }
 @keyframes czCardIn {
@@ -222,24 +283,54 @@
   to { opacity: 1; transform: none; }
 }
 
+/* Крестик рисуется двумя полосками, а не символом «×»: у глифа центр смещён
+   вверх относительно метрик строки, и кнопка в углу выглядела перекошенной.
+   Кнопка приклеена к углу карточки, а не к тексту, поэтому остаётся на месте,
+   когда содержимое прокручивают. */
 .cosmosCardClose {
   position: absolute;
-  right: 10px; top: 8px;
-  width: 26px; height: 26px;
-  border: 0; border-radius: 7px;
-  background: rgba(140, 170, 210, .1);
-  color: #9fb3cf;
-  font-size: 17px;
-  line-height: 1;
+  right: 11px; top: 11px;
+  box-sizing: border-box;
+  width: 28px; height: 28px;
+  padding: 0;
+  border: 1px solid rgba(150, 180, 220, .22);
+  border-radius: 9px;
+  background: #16233a;
+  color: #b6c7de;
+  /* Глиф «×» остаётся в разметке только для скринридера. */
+  font-size: 0;
   cursor: pointer;
+  z-index: 2;
+  flex: none;
 }
-.cosmosCardClose:hover { background: rgba(140, 170, 210, .22); color: #fff; }
+.cosmosCardClose::before,
+.cosmosCardClose::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 12px; height: 1.6px;
+  margin: -0.8px 0 0 -6px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.cosmosCardClose::before { transform: rotate(45deg); }
+.cosmosCardClose::after { transform: rotate(-45deg); }
+.cosmosCardClose:hover {
+  background: #22365a;
+  border-color: rgba(56, 189, 248, .55);
+  color: #fff;
+}
+.cosmosCardClose:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
 
 .czCardTop {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-right: 26px;
+  /* Место под крестик в углу: без него заголовок залазил под кнопку. */
+  padding-right: 38px;
 }
 .czCardSym {
   width: 42px; height: 42px;

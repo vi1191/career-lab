@@ -50,6 +50,13 @@
     mode: "system",      // "system" | "sky"
     open: false,
     ready: false,
+    // Номер последнего запроса «построй небо». Растёт на каждом open/goToDate;
+    // ответ сервера применяется, только если номер не изменился.
+    _seq: 0,
+    // Какой день показывать. null — момент рождения.
+    viewDate: null,
+    viewTime: null,
+    glide: null,         // анимация переезда планет на новую дату
     focus: null,         // body key the camera is locked to
     fitDist: false,      // auto-framing on a focus; the wheel clears it
     showOrbits: true,
@@ -144,8 +151,13 @@
 
   async function ensureData() {
     if (!S.profileId) throw new Error("нет активного профиля");
+    // Без даты сервер строит небо на момент рождения. С датой — на любой
+    // другой момент: это и есть «поставить планеты на тот день».
+    const q = [`profile=${encodeURIComponent(S.profileId)}`];
+    if (S.viewDate) q.push(`date=${encodeURIComponent(S.viewDate)}`);
+    if (S.viewTime) q.push(`time=${encodeURIComponent(S.viewTime)}`);
     const [cosmos, sky] = await Promise.all([
-      apiGet(`/api/cosmos?profile=${encodeURIComponent(S.profileId)}`),
+      apiGet(`/api/cosmos?${q.join("&")}`),
       S.sky ? Promise.resolve(S.sky) : apiGet("/api/sky"),
     ]);
     S.data = cosmos;
@@ -286,30 +298,13 @@
       beacon.name = "beacon-" + b.key;
       g.add(beacon);
 
-      // Clouds and the night side for Earth — the one planet a person knows
-      // by sight, so it gets the extra layers.
-      if (sc.texture_clouds) {
-        const clouds = new THREE.Mesh(
-          new THREE.SphereGeometry(radius * 1.015, 64, 48),
-          new THREE.MeshStandardMaterial({
-            map: loadTexture(sc.texture_clouds), transparent: true,
-            opacity: 0.55, depthWrite: false, roughness: 1,
-          }));
-        clouds.name = "clouds";
-        g.add(clouds);
-        S.clouds = clouds;
-      }
-      if (sc.texture_night) {
-        const night = new THREE.Mesh(
-          new THREE.SphereGeometry(radius * 1.002, 64, 48),
-          new THREE.MeshBasicMaterial({
-            map: loadTexture(sc.texture_night), transparent: true,
-            opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
-          }));
-        night.name = "night";
-        g.add(night);
-        S.nightSide = night;
-      }
+      // Облака намеренно НЕ рисуем. Слой двигался, и метка места рождения
+      // оказывалась то под облаком, то под просветом — человек искал свой
+      // город и видел, что отметка мигает. Плюс сфера облаков чуть больше
+      // шара, то есть буквально закрывала метку. Земля остаётся с текстурой
+      // материков и океанов: этого достаточно, чтобы узнать планету.
+      // Ночные огни городов тоже не рисуем — по той же причине: жёлтое
+      // свечение покрывало Евразию, и голубая точка в нём тонула.
 
       // Atmosphere rim: a slightly larger additive shell reads as air.
       if (sc.atmosphere) {
@@ -487,6 +482,128 @@
       const s = 2 * d * Math.tan((px / h) * tanHalf);
       sp.scale.set(s, s, 1);
     }
+  }
+
+  // ------------------------------------------------------- переезд планет
+  //
+  // Смена даты пересобирает сцену, и без анимации планеты просто оказываются
+  // в других местах — глаз не успевает заметить, что вообще что-то произошло.
+  // Поэтому после пересборки каждая планета стартует там, где стояла, и за
+  // полторы секунды переезжает на новое место по дуге. Орбиты при этом стоят:
+  // за месяцы и годы эллипс почти не меняется, и именно неподвижная орбита
+  // делает движение планеты по ней читаемым.
+  const GLIDE_SEC = 1.6;
+  const glideEase = (u) => (u < 0.5 ? 4 * u * u * u
+    : 1 - Math.pow(-2 * u + 2, 3) / 2);
+
+  function capturePositions() {
+    const out = {};
+    for (const key of Object.keys(S.objs)) {
+      const o = S.objs[key];
+      if (o && o.group) out[key] = o.group.position.clone();
+    }
+    return out;
+  }
+
+  function startGlide(from) {
+    const items = [];
+    for (const key of Object.keys(S.objs)) {
+      const o = S.objs[key];
+      if (!o || !o.group || !from[key]) continue;
+      const to = o.group.position.clone();
+      if (to.distanceToSquared(from[key]) < 1e-8) continue;
+      items.push({ g: o.group, from: from[key], to });
+      o.group.position.copy(from[key]);
+    }
+    if (!items.length) return;
+    S.glide = { t0: S.clock, items };
+  }
+
+  function glideStep() {
+    const gl = S.glide;
+    if (!gl) return;
+    const u = Math.min(1, (S.clock - gl.t0) / GLIDE_SEC);
+    const e = glideEase(u);
+    for (const it of gl.items) it.g.position.lerpVectors(it.from, it.to, e);
+    if (u >= 1) S.glide = null;
+  }
+
+  // ---------------------------------------------------- birth marker sizing
+  //
+  // Метка места рождения — знак, а не объект: настоящий город из космоса не
+  // виден вовсе. Поэтому размер задаётся в пикселях экрана (как у маяков
+  // планет), но с жёстким потолком: метка никогда не бывает крупнее половины
+  // видимого диаметра Земли. Раньше масштаб был задан в единицах сцены
+  // (0.34 при радиусе Земли 1.0), и на общем виде горелое пятно закрывало
+  // четверть планеты — look-alike «огромного огонька» из отзыва.
+  const FIRE_PX = 18;
+  const _fp = new THREE.Vector3();
+  const _ep = new THREE.Vector3();
+
+  function updateFire() {
+    if (!S.fire || !S.objs.earth) return;
+    const stage = $("#cosmosStage");
+    const h = stage && stage.clientHeight;
+    if (!h) return;
+    const tanHalf = Math.tan(S.camera.fov * D2R / 2);
+    S.fire.getWorldPosition(_fp);
+    S.objs.earth.group.getWorldPosition(_ep);
+    const d = _fp.distanceTo(S.camera.position);
+    // Сколько пикселей занимает сама Земля — дальше всего метка расти не должна.
+    const earthPx = S.objs.earth.radius * h
+      / (Math.max(1e-6, _ep.distanceTo(S.camera.position)) * tanHalf);
+    // Метка — не больше 35 % видимого диаметра Земли. Нижнего порога нет
+    // намеренно: когда Земля сама занимает полтора пикселя, «видимая метка»
+    // была бы больше планеты, и на общем виде опять горело бы пятно. Кто хочет
+    // увидеть место рождения — приближается к Земле, и там метка читается.
+    const px = Math.min(FIRE_PX, earthPx * 0.35);
+    const s = 2 * d * Math.tan((px / h) * tanHalf);
+    S.fire.scale.set(s, s, 1);
+  }
+
+  // ------------------------------------------------------- label occlusion
+  //
+  // Названия звёзд и планет — обычные HTML-элементы поверх canvas, буфер глубины
+  // их не видит. Поэтому название звезды дорисовывалось прямо поверх Юпитера:
+  // для глаз это выглядело так, будто планета просвечивает. Для каждой планеты
+  // считаем её диск на экране и прячем метки, которые в него попали. Шар
+  // выпуклый, поэтому на экране он всегда круг — этого достаточно.
+  const _od = new THREE.Vector3();
+
+  function planetDiscs() {
+    if (!S.systemRoot || !S.systemRoot.visible || !S.camera) return [];
+    const stage = $("#cosmosStage");
+    const h = stage && stage.clientHeight;
+    if (!h) return [];
+    const w = stage.clientWidth;
+    const tanHalf = Math.tan(S.camera.fov * D2R / 2);
+    const out = [];
+    for (const key of Object.keys(S.objs)) {
+      const o = S.objs[key];
+      if (!o || !o.group || !o.radius) continue;
+      o.group.getWorldPosition(_od);
+      const d = _od.distanceTo(S.camera.position);
+      if (d < 1e-6) continue;
+      const v = _od.clone().project(S.camera);
+      if (v.z > 1) continue;
+      const rpx = o.radius * 1.1 * h / (2 * d * tanHalf);
+      if (rpx < 4) continue;        // меньше пикселя — перекрывать нечего
+      out.push({ key, x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h,
+                 r: rpx });
+    }
+    return out;
+  }
+
+  // Попал ли прямоугольник метки под диск хотя бы одной планеты. Своя планета
+  // исключается: её собственная подпись стоит над ней и прятать её нельзя.
+  function covered(box, discs, selfKey) {
+    for (const p of discs) {
+      if (p.key === selfKey) continue;
+      const cx = Math.max(box.x0, Math.min(p.x, box.x1));
+      const cy = Math.max(box.y0, Math.min(p.y, box.y1));
+      if ((cx - p.x) ** 2 + (cy - p.y) ** 2 < p.r * p.r) return true;
+    }
+    return false;
   }
 
   function makeGlow(size, color, opacity) {
@@ -731,74 +848,217 @@
 
   // ------------------------------------------------- galactic motion
   //
-  // The Sun drives toward its apex in Hercules at about 19.7 km/s relative to
-  // nearby stars. Every planet follows, so the orbits are spirals — the
-  // «воронка». This layer is hidden by default; the user toggles it via the
-  // "Поток" button. The 220 km/s figure is the orbital velocity around the
-  // Galactic centre, which is a different vector; the arrow here shows the
-  // local motion through the neighbourhood.
+  // Солнце не стоит на месте: оно летит к апексу в Геркулесе относительно
+  // ближайших звёзд. Планеты летят вместе с ним, поэтому их орбиты в
+  // пространстве — не замкнутые круги, а пружинки. Слой скрыт по умолчанию,
+  // включается кнопкой «☉ Движение».
+  //
+  // Про 220 км/с вокруг центра Галактики здесь НЕ рисуется стрелка: это
+  // скорость по касательной к галактической орбите, а не направление на
+  // центр. Стрелка «к Стрельцу · 220 км/с» была бы прямой ложью, поэтому
+  // число осталось только текстом в карточке.
+  //
+  // Гелиосферу и «гелиохвост» тоже не рисуем: у них нет видимой границы, и
+  // любой нарисованный радиус посетитель прочитал бы как реальный круг.
 
-  const APEX = { ra: 270, dec: 30 };   // solar apex, Hercules/Lyra border
+  const APEX = { ra: 270, dec: 30 };   // солнечный апекс, граница Геркулеса и Лиры
+  const SUN_SPEED_KMS = 19.7;
+  const AU_KM = 149597870.7;
+  const YEAR_S = 3.1557e7;
+  // Сколько а.е. Солнце проходит за год: 19,7 · 3,156·10⁷ / 1,496·10⁸ ≈ 4,15.
+  const DRIFT_AU_PER_YEAR = SUN_SPEED_KMS * YEAR_S / AU_KM;
+
+  // За какой срок назад рисуем след. Срок ОДИН для всех планет — иначе каждая
+  // жила бы в своём времени. За 12 лет Меркурий наматывает 50 витков, Земля
+  // 12, а Нептун проходит 7 % орбиты: разница пружинек не приём рисовки, а
+  // настоящий закон Кеплера, видимый глазом. Три года назад окно было 4 года
+  // — пружинок не хватало, чтобы глаз успевал прочитать спираль.
+  const FLOW_WINDOW_YEARS = 12;
+  // «12 лет», а не «12 года»: подписи собираются из константы, и при смене
+  // окна согласование должно остаться верным без правки текста.
+  const flowYearsRu = (n) => {
+    const m10 = n % 10, m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return `${n} год`;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} года`;
+    return `${n} лет`;
+  };
+  // Длина стрелки. Казалось бы, чем длиннее — тем понятнее, но апекс лежит на
+  // 53° выше плоскости орбит, то есть почти в ту же сторону, куда смотрит
+  // камера сверху. Стрелка в 25 а.е. (8500 единиц сцены) уходила ЗА камеру
+  // (тогда она стояла на 7000) и не рисовалась вовсе. Слой «Движение» теперь
+  // отодвигает камеру на 12 000, поэтому 12 а.е. (4080 единиц) — заметная
+  // стрелка, и по-прежнему целиком в кадре с любого ракурса.
+  const FLOW_ARROW_AU = 12;
+
+  // Экваториальные координаты -> единичный вектор в плоскости эклиптики.
+  // Апекс лежит на 53° выше эклиптики, поэтому стрелка уходит из плоскости
+  // орбит вверх — так и должно быть.
+  function apexEcliptic() {
+    const eps = OBLIQUITY * D2R;
+    const a = APEX.ra * D2R, d = APEX.dec * D2R;
+    const x = Math.cos(d) * Math.cos(a);
+    const y = Math.cos(d) * Math.sin(a) * Math.cos(eps) + Math.sin(d) * Math.sin(eps);
+    const z = -Math.cos(d) * Math.sin(a) * Math.sin(eps) + Math.sin(d) * Math.cos(eps);
+    const l = Math.hypot(x, y, z) || 1;
+    return { x: x / l, y: y / l, z: z / l };
+  }
 
   function buildGalacticFlow() {
+    // Слой живёт внутри наклонённой группы системы, а не в сцене: только так
+    // его плоскость совпадает с нарисованными орбитальными кольцами.
     const group = new THREE.Group();
     group.name = "galacticFlow";
-    S.scene.add(group);
+    (S.systemRoot || S.scene).add(group);
     S.flowGroup = group;
-    group.visible = false;          // hidden until the user toggles it on
+    group.visible = false;
 
-    const V = radecToVec(APEX.ra, APEX.dec, 1).normalize();
-    const back = V.clone().negate();
+    const Ve = apexEcliptic();
+    const toScene = (x, y, z) => {
+      const k = orbitScaleFor(Math.hypot(x, y, z));
+      const s = eclToScene(x, y, z, k);
+      return new THREE.Vector3(s.x, s.y, s.z);
+    };
 
-    // The arrow of travel, pointing at the apex. Deliberately the only
-    // decoration here: an earlier version also drew a set of widening rings
-    // as a «heliotail», and people read them as real circles in space. They
-    // were not anything — no physical boundary sits at those radii — so they
-    // are gone, and the layer now shows only what is actually claimed:
-    // a direction, and the shape an orbit takes while the Sun moves.
-    const shaft = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(
-        [new THREE.Vector3(0, 0, 0), V.clone().multiplyScalar(600)]),
-      new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.55 }));
-    group.add(shaft);
-    S.flowTip = V.clone().multiplyScalar(600);
+    // Стрелка полёта: стержень + остриё. Без острия линия читается как «луч»,
+    // а не как «куда-то летит». Остриё — четверть длины стрелки: при большей
+    // голове конус закрывал соседние планеты и читался как отдельное тело.
+    const tip = toScene(Ve.x * FLOW_ARROW_AU, Ve.y * FLOW_ARROW_AU, Ve.z * FLOW_ARROW_AU);
+    const tipLen = tip.length();
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), tip]),
+      new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true,
+        opacity: 0.6, depthWrite: false })));
+    const head = new THREE.Mesh(
+      new THREE.ConeGeometry(tipLen * 0.035, tipLen * 0.12, 18),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true,
+        opacity: 0.75, depthWrite: false }));
+    head.position.copy(tip);
+    head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().normalize());
+    group.add(head);
+    S.flowTip = tip;
 
-    // Planet spirals: the orbit dragged backwards by the system's motion.
-    const _wp = new THREE.Vector3();
+    // Следы планет. Форма берётся из настоящих орбитальных точек (это
+    // эллипс, а не окружность), и каждая точка сдвигается назад на то
+    // расстояние, которое Солнце успело пролететь.
     for (const key of Object.keys(S.objs)) {
       const o = S.objs[key];
-      if (!o || !o.group || key === "sun" || key === "moon") continue;
-      // World position: the system group is tilted, so its local coordinates
-      // would put these spirals in the wrong plane.
-      o.group.getWorldPosition(_wp);
-      const r = _wp.length();
-      if (r < 3) continue;
-      const pts = [];
-      const turns = 2;
-      const N = 200;
-      const drift = r * 0.05;                       // translation per turn
-      const phase = Math.atan2(_wp.z, _wp.x);
-      for (let i = 0; i <= N; i++) {
-        const t = (i / N) * turns;                 // turns into the past
-        const ang = phase - t * TAU;
-        const p = new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r);
-        p.y = _wp.y;
-        p.addScaledVector(back, t * drift);
-        pts.push(p);
+      if (!o || key === "sun" || key === "moon") continue;
+      const b = o.body;
+      const pts = b && b.orbit_points;
+      const period = b && b.phys && b.phys.year_days;
+      if (!pts || pts.length < 8 || !period) continue;
+      const n = pts.length - 1;
+
+      // orbit_points начинаются от перигелия, а не от текущего места планеты,
+      // поэтому отсчёт «назад» ведём от ближайшей к сегодняшнему положению
+      // точки — иначе след начался бы не от планеты.
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < n; i++) {
+        const dx = pts[i][0] - b.pos[0], dy = pts[i][1] - b.pos[1];
+        const dz = pts[i][2] - b.pos[2];
+        const d = dx * dx + dy * dy + dz * dz;
+        if (d < bestD) { bestD = d; best = i; }
       }
-      const c = new THREE.Color((o.body && o.body.color) || "#7dd3fc");
-      group.add(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.4,
-          depthWrite: false })));
+
+      const turns = (FLOW_WINDOW_YEARS * 365.2422) / period;
+      // Точек берём из числа витков: у Меркурия их 50, и на 1400 точках
+      // получилось бы по 28 точек на виток — глаз видел бы многоугольник.
+      const N = Math.max(160, Math.min(3000, Math.round(turns * 90)));
+      const line = [];
+      for (let i = 0; i <= N; i++) {
+        const back = (i / N) * FLOW_WINDOW_YEARS;       // лет назад
+        const frac = (back * 365.2422) / period;        // доля оборота назад
+        const idx = (((best - frac * n) % n) + n) % n;
+        const i0 = Math.floor(idx), i1 = (i0 + 1) % n, u = idx - i0;
+        const ax = pts[i0][0] + (pts[i1][0] - pts[i0][0]) * u;
+        const ay = pts[i0][1] + (pts[i1][1] - pts[i0][1]) * u;
+        const az = pts[i0][2] + (pts[i1][2] - pts[i0][2]) * u;
+        const drift = DRIFT_AU_PER_YEAR * back;
+        line.push(toScene(ax - Ve.x * drift, ay - Ve.y * drift, az - Ve.z * drift));
+      }
+
+      const isEarth = key === "earth";
+      const col = new THREE.Color((b && b.color) || "#7dd3fc");
+      if (isEarth) {
+        // Земля — единственная «трубой»: одна яркая спираль читается лучше,
+        // чем восемь одинаковых нитей, по которым глаз не понимает масштаб.
+        const curve = new THREE.CatmullRomCurve3(line);
+        group.add(new THREE.Mesh(
+          new THREE.TubeGeometry(curve, Math.min(900, N * 2), 78, 6, false),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true,
+            opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })));
+        S.flowEarthPts = line;
+      } else {
+        group.add(new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(line),
+          new THREE.LineBasicMaterial({ color: col, transparent: true,
+            opacity: 0.22, depthWrite: false })));
+      }
+
+      // Засечки раз в год на следе Земли: по ним сразу видно, в какую сторону
+      // идёт время, и не нужно объяснять словами «линия ведёт в прошлое».
+      if (isEarth) {
+        for (let yr = 1; yr <= FLOW_WINDOW_YEARS; yr++) {
+          const at = Math.round((yr / FLOW_WINDOW_YEARS) * N);
+          const dot = makeGlow(150, 0xbfeaff, 0.85);
+          dot.position.copy(line[Math.min(N, at)]);
+          group.add(dot);
+        }
+        const end = document.createElement("div");
+        end.className = "czLabel czFlowLabel";
+        end.textContent = `сюда Солнце унесло систему ${flowYearsRu(FLOW_WINDOW_YEARS)} назад`;
+        $("#cosmosStage").appendChild(end);
+        S._flowEnd = end;
+        S._flowEndPos = line[N];
+
+        // Маркер, ползущий из прошлого в «сейчас»: дешёвая анимация, которая
+        // одна объясняет весь слой лучше любого текста.
+        const run = makeGlow(300, 0xffffff, 0.95);
+        run.name = "flowRunner";
+        group.add(run);
+        S.flowMarker = run;
+      }
     }
 
-    // A DOM caption at the arrow tip.
     const el = document.createElement("div");
     el.className = "czLabel czFlowLabel";
-    el.textContent = "Солнце летит сюда · 19,7 км/с";
+    el.textContent = `Солнце летит сюда · ${SUN_SPEED_KMS} км/с`;
     $("#cosmosStage").appendChild(el);
     S._flowLabel = el;
+  }
+
+  const _fv = new THREE.Vector3();
+
+  function updateFlow() {
+    if (S.flowMarker) {
+      const on = S.flowGroup && S.flowGroup.visible && S.flowEarthPts;
+      S.flowMarker.visible = !!on;
+      if (on) {
+        const pts = S.flowEarthPts;
+        // 9 секунд на путь из прошлого в «сейчас».
+        const f = (1 - (S.clock % 9) / 9) * (pts.length - 1);
+        const i = Math.max(0, Math.min(pts.length - 1, Math.floor(f)));
+        const u = f - i;
+        const a = pts[i], b = pts[Math.min(pts.length - 1, i + 1)];
+        S.flowMarker.position.set(a.x + (b.x - a.x) * u,
+                                  a.y + (b.y - a.y) * u,
+                                  a.z + (b.z - a.z) * u);
+      }
+    }
+    // Подпись на дальнем конце следа Земли.
+    if (S._flowEnd && S._flowEndPos) {
+      const stage = $("#cosmosStage");
+      const h = stage && stage.clientHeight;
+      if (!h || !S.flowGroup || !S.flowGroup.visible) {
+        S._flowEnd.style.display = "none";
+      } else {
+        const v = _fv.copy(S._flowEndPos).project(S.camera);
+        const ok = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+        S._flowEnd.style.display = ok ? "block" : "none";
+        if (ok) S._flowEnd.style.transform =
+          `translate(-50%,-50%) translate(${(v.x * 0.5 + 0.5) * stage.clientWidth}px, ${(-v.y * 0.5 + 0.5) * h}px)`;
+      }
+    }
   }
 
   // --------------------------------------------------- birth relations
@@ -982,12 +1242,18 @@
     const blocked = S._uiBlock;
 
     const placed = [];
+    // Диски планет в кадре. Считать их каждый кадр дёшево (десяток проекций),
+    // а кэш по S.clock врал: при низком fps внутренние часы сцены отстают от
+    // реальных, и после подлёта камеры к Земле маска ещё полсекунды оставалась
+    // от прежнего масштаба — подпись звезды успевала лечь на диск.
+    const discs = planetDiscs();
     for (const c of cand) {
       const box = { x0: c.x - c.half, x1: c.x + c.half, y0: c.y - 8, y1: c.y + 8 };
       const clash = placed.some((p) =>
         box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 + 2 && box.y1 > p.y0 - 2)
         || blocked.some((p) =>
-          box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0);
+          box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0)
+        || covered(box, discs);
       if (clash) { c.it.el.style.display = "none"; continue; }
       placed.push(box);
       c.it.el.style.display = "block";
@@ -1086,10 +1352,8 @@
 
     earth.mesh.quaternion.copy(q);
     earth.spinBase = q.clone();
+    earth.calibratedAt = S.clock;   // от этого момента считаем собственное вращение
     earth.gmst = gmst;
-    // Clouds and city lights ride the surface, so they inherit its spin.
-    if (S.clouds && S.clouds.parent !== earth.mesh) earth.mesh.add(S.clouds);
-    if (S.nightSide && S.nightSide.parent !== earth.mesh) earth.mesh.add(S.nightSide);
   }
 
   function buildFire() {
@@ -1099,7 +1363,7 @@
     const lat = (b.fire && b.fire.lat) || b.lat || 0;
     const lon = (b.fire && b.fire.lon) || b.lon || 0;
 
-    const r = earth.radius * 1.012;
+    const r = earth.radius * 1.02;
     const phi = (90 - lat) * D2R;
     const theta = (lon + 180) * D2R;
     const p = new THREE.Vector3(
@@ -1107,16 +1371,22 @@
       r * Math.cos(phi),
       r * Math.sin(phi) * Math.sin(theta));
 
-    // A warm-white dot with a subtle ring — it must not blend into city lights.
-    // The ring gives it a marker shape, the color contrasts with yellow cities.
+    // Точка с кольцом: кольцо даёт ей форму знака, а не облака света. Размер
+    // назначается не здесь, а в updateFire() — метка должна оставаться
+    // маленькой относительно шара, но не исчезать, когда Земля в кадре
+    // несколько пикселей.
+    // Обычное смешивание, а не аддитивное: на дневной стороне Земли белое
+    // ядро складывалось с белым облаком и пропадало. Тёмное кольцо вокруг
+    // яркой метки читается и на свету, и в тени.
     const fire = new THREE.Sprite(new THREE.SpriteMaterial({
       map: _birthDotTexture(), transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending, opacity: 0.92,
+      blending: THREE.NormalBlending, opacity: 1,
     }));
-    fire.scale.set(0.34, 0.34, 1);
+    fire.scale.set(0.06, 0.06, 1);
     fire.position.copy(p);
     fire.name = "birthFire";
     fire.userData.key = "fire";
+    fire.renderOrder = 20;   // поверх атмосферы, иначе её край частично гасит метку
     // Child of the ball, not of the group: the birth point is a place on the
     // surface, so it has to turn with the calibrated orientation of the Earth.
     earth.mesh.add(fire);
@@ -1148,24 +1418,36 @@
   function _birthDotTexture() {
     if (_birthDotTex) return _birthDotTex;
     const c = document.createElement("canvas");
-    c.width = c.height = 64;
+    c.width = c.height = 128;
     const ctx = c.getContext("2d");
-    // A hard white core inside a saturated cyan halo: city lights are pale
-    // yellow and cover this part of the globe, so a soft grey dot vanished
-    // into them. The cool colour and the tight core are what make the birth
-    // point readable at a glance.
-    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.14, "rgba(225,252,255,0.98)");
-    g.addColorStop(0.3, "rgba(90,225,255,0.72)");
-    g.addColorStop(0.55, "rgba(40,170,255,0.24)");
-    g.addColorStop(1, "rgba(20,120,230,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.strokeStyle = "rgba(150,240,255,0.85)";
-    ctx.lineWidth = 2;
+    const R = 64;
+    // Знак, а не пятно: белое ядро, тёмный зазор и яркое кольцо. Тёмный зазор
+    // — главное, что изменилось. Раньше метка светилась аддитивно, и на
+    // дневной стороне Земли белое на белом пропадало: человек приближался к
+    // своей стране и не видел отметки. Тёмное кольцо между ядром и кольцом
+    // держит контраст на любом фоне — и на голубом океане, и на белом облаке,
+    // и на чёрной ночной стороне.
+    // Тёмная подложка (кольцо 26..40 px): читается как обводка.
     ctx.beginPath();
-    ctx.arc(32, 32, 17, 0, Math.PI * 2);
+    ctx.arc(R, R, 40, 0, Math.PI * 2);
+    ctx.arc(R, R, 26, 0, Math.PI * 2, true);
+    ctx.fillStyle = "rgba(2,8,18,0.72)";
+    ctx.fill();
+    // Ядро: белый центр с голубым краем.
+    const g = ctx.createRadialGradient(R, R, 0, R, R, 26);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.42, "rgba(236,254,255,1)");
+    g.addColorStop(0.72, "rgba(140,238,255,0.92)");
+    g.addColorStop(1, "rgba(90,210,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(R, R, 26, 0, Math.PI * 2);
+    ctx.fill();
+    // Кольцо поверх зазора: тонкое, но плотное, чтобы не размывалось.
+    ctx.strokeStyle = "rgba(190,250,255,1)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(R, R, 31, 0, Math.PI * 2);
     ctx.stroke();
     _birthDotTex = new THREE.CanvasTexture(c);
     return _birthDotTex;
@@ -1555,7 +1837,10 @@
     }
 
     spin();
+    glideStep();
     updateBeacons();
+    updateFire();
+    updateFlow();
     updateStarSprites();
     updateLabels();
     updateSpaceLabels();
@@ -1580,17 +1865,20 @@
       const dir = hours < 0 ? -1 : 1;
       const turnsPerSec = 1 / (Math.abs(hours) * SPIN_SLOWDOWN / 24);
       if (o.spinBase) {
-        // Calibrated body (Earth): keep the ephemeris orientation and add the
-        // day's rotation on top of it, about the body's own axis.
-        const angle = S.clock * turnsPerSec * TAU * dir;
+        // Земля откалибрована по эфемеридам: её поворот уже содержит нужный
+        // момент. Раньше сверху накладывалось декоративное ускорение (сутки
+        // за 40 секунд), и за минуту просмотра терминатор уезжал на недели
+        // вперёд — человек видел ночь там, где у него день. Теперь вращение
+        // настоящее: один оборот за 86164 с. Отсчёт от момента калибровки,
+        // иначе время, проведённое на других вкладках, тоже сдвигало бы шар.
+        const since = S.clock - (o.calibratedAt || 0);
+        const angle = since * (TAU / 86164) * dir;
         o.mesh.quaternion.copy(o.spinBase).multiply(
           _spinQ.setFromAxisAngle(_spinAxis, angle));
       } else {
         o.mesh.rotation.y += dir * dt * turnsPerSec * TAU;
       }
     }
-    if (S.clouds) S.clouds.rotation.y += dt * (TAU / 52);
-    // The birth dot is static: a distant star does not flicker.
     if (S.bg) S.bg.rotation.y += dt * 0.0022;
   }
 
@@ -1654,6 +1942,8 @@
 
     cand.sort((a, b) => b.rank - a.rank);
     const placed = [];
+    // Диск планеты может закрыть чужую подпись — проверяем.
+    const discs = planetDiscs();
     for (const c of cand) {
       const box = {
         x0: c.x - c.half, x1: c.x + c.half,
@@ -1661,7 +1951,8 @@
       };
       const clash = placed.some((p) =>
         box.x0 < p.x1 + LABEL_GAP && box.x1 > p.x0 - LABEL_GAP &&
-        box.y0 < p.y1 + LABEL_GAP && box.y1 > p.y0 - LABEL_GAP);
+        box.y0 < p.y1 + LABEL_GAP && box.y1 > p.y0 - LABEL_GAP)
+        || covered(box, discs, c.key);
       if (clash) { c.el.style.display = "none"; continue; }
       placed.push(box);
       c.el.style.display = "block";
@@ -2626,27 +2917,43 @@
         все планеты с собой — как поезд, а планеты ходят по вагонам. Поэтому
         их круги в пространстве вытягиваются в пружинки.</p></div>
         <p class="czAdult">Солнце движется относительно соседних звёзд со
-        скоростью 19,7 км/с в сторону солнечного апекса — точки в созвездии
-        Геркулеса. Стрелка показывает это направление.</p>
-        <p class="czAdult"><b>Что за круги и спирали.</b> Планета обходит
-        Солнце по замкнутому эллипсу только в системе отсчёта самого Солнца.
-        В пространстве Солнце за это время успевает сдвинуться вперёд, поэтому
-        каждый виток оказывается чуть дальше предыдущего — круг размыкается
-        и превращается в спираль. Здесь показаны два последних витка каждой
-        планеты: линии ведут назад, в прошлое. Чем дальше планета, тем крупнее
-        её спираль — это её настоящая орбита.</p>
+        скоростью <b>19,7 км/с</b> в сторону солнечного апекса — точки в
+        созвездии Геркулеса. За год оно проходит <b>4,15 а.е.</b> — больше
+        расстояния от Земли до Солнца. Стрелка показывает это направление;
+        она уходит вверх от плоскости орбит, потому что апекс лежит на 53°
+        выше эклиптики.</p>
+        <p class="czAdult"><b>Что за пружинки.</b> Планета обходит Солнце по
+        замкнутому эллипсу только в системе отсчёта самого Солнца. В
+        пространстве Солнце за это время уезжает вперёд, и каждый виток
+        начинается не там, где предыдущий. Здесь показаны последние
+        <b>${flowYearsRu(FLOW_WINDOW_YEARS)}</b> для всех планет сразу — линии ведут
+        назад, в прошлое, а белая точка бежит из прошлого в «сейчас».</p>
+        <p class="czAdult"><b>Почему у всех разная пружинка.</b> Смещение за
+        один оборот — это скорость Солнца умноженная на период обращения.
+        По третьему закону Кеплера период растёт как a<sup>3/2</sup>, поэтому
+        у Меркурия смещение около 1 а.е., а у Нептуна — 685 а.е.: чем дальше
+        планета, тем меньше она похожа на пружинку и больше — на прямую. За
+        ${flowYearsRu(FLOW_WINDOW_YEARS)} Меркурий наматывает 50 витков, Земля — 12,
+        а Нептун проходит всего 7 % своей орбиты.</p>
       </div>
       <div class="czCardGrid">
         <div><span>Скорость</span><b>19,7 км/с</b></div>
+        <div><span>За год</span><b>4,15 а.е.</b></div>
+        <div><span>За ${flowYearsRu(FLOW_WINDOW_YEARS)}</span><b>49,9 а.е.</b></div>
         <div><span>Направление</span><b>Геркулес</b></div>
         <div><span>Апекс</span><b>RA 270°, Dec +30°</b></div>
-        <div><span>Вокруг Галактики</span><b>≈ 220 км/с</b></div>
+        <div><span>Над эклиптикой</span><b>+53°</b></div>
+        <div><span>Меркурий / оборот</span><b>1,0 а.е.</b></div>
+        <div><span>Земля / оборот</span><b>4,2 а.е.</b></div>
+        <div><span>Юпитер / оборот</span><b>49 а.е.</b></div>
+        <div><span>Нептун / оборот</span><b>685 а.е.</b></div>
       </div>
-      <p class="czCardInfl">220 км/с — это скорость вокруг центра Галактики:
-      другая стрелка и другой масштаб. Здесь показано только местное движение
-      Солнца среди ближайших звёзд. Никаких «сфер» и «кругов» вокруг Солнца
-      не нарисовано намеренно: у него нет видимой границы, и всё, что было бы
-      нарисовано, оказалось бы выдумкой.</p>
+      <p class="czCardInfl">Вокруг центра Галактики Солнце движется примерно
+      с 220 км/с — но это скорость <em>по касательной</em> к галактической
+      орбите, а не направление на центр Галактики, поэтому отдельной стрелки
+      «к Стрельцу» здесь нет: она была бы неверной. Гелиосферу и «гелиохвост»
+      тоже не рисуем намеренно — у них нет видимой границы, и любой
+      нарисованный радиус оказался бы выдумкой.</p>
     `);
     bindCardActions();
   }
@@ -2760,6 +3067,7 @@
 
   async function open() {
     S.open = true;
+    const seq = ++S._seq;
     S.profileId = (window.state && window.state.profileId) || null;
     if (!S.profileId) {
       const sel = $("#who");
@@ -2768,10 +3076,12 @@
     try {
       await ensureData();
     } catch (e) {
+      if (seq !== S._seq) return;
       $("#cosmosLoading").innerHTML =
         `<p>Не удалось построить небо</p><small>${esc(e.message)}</small>`;
       return;
     }
+    if (seq !== S._seq) return;
 
     initScene();
     if (!S.ready) {
@@ -2782,29 +3092,104 @@
     calibrateEarth();
     populateSky();
     renderConsole();
-    $("#cosmosLoading").style.display = "none";
+$("#cosmosLoading").style.display = "none";
     setMode(S.mode);
     resize();
+    syncDateInputs();
+    fadeHint();
+  }
+
+  // Подсказка «клик по светилу» нужна один раз. Дальше она только мешает:
+  // висит поверх сцены с размытием, и планета, оказавшаяся под ней (в общем
+  // виде это Нептун), пропадает с экрана целиком.
+  function fadeHint() {
+    const el = $("#cosmosHint");
+    if (!el) return;
+    el.classList.remove("gone");
+    clearTimeout(S._hintTimer);
+    S._hintTimer = setTimeout(() => el.classList.add("gone"), 9000);
   }
 
   function close() {
     S.open = false;
   }
 
-  async function onProfile() {
+  // Полная разборка сцены. Нужна и при смене профиля, и при смене даты:
+  // тела, орбиты, метки рождения и следы движения считаются из данных и
+  // пережить пересчёт не могут — иначе на сцене останется смесь двух небес.
+  function teardown() {
     S.data = null;
     S.sky = null;
-    S.ready = false;
     if (S.scene) {
-      // Rebuilding on profile change is cheaper than patching every mesh and
-      // guarantees no stale fire marker from the previous person survives.
       while (S.scene.children.length) S.scene.remove(S.scene.children[0]);
       S.renderer = null; S.scene = null; S.objs = {}; S.pickables = [];
       S.starPoints = null; S.starSprites = null; S.constGroup = null;
       S.skyRoot = null; S.systemRoot = null; S.zodiacGroup = null;
       S.fire = null; S.bg = null; S.ready = false;
+      S.flowGroup = null; S.flowTip = null; S.flowMarker = null;
+      S._flowEnd = null; S._flowEndPos = null; S.flowEarthPts = null;
+      S.birthGroup = null; S.glide = null;
       if (S._labels) { for (const el of Object.values(S._labels)) el.remove(); S._labels = {}; }
+      if (S._spaceLabels) { for (const it of S._spaceLabels) it.el.remove(); S._spaceLabels = []; }
     }
+  }
+
+  // Переключение «какой день показывать». null/null — вернуться к рождению.
+  async function goToDate(iso, hhmm) {
+    if (!S.open) return;
+    const seq = ++S._seq;
+    S.viewDate = iso || null;
+    S.viewTime = hhmm || null;
+    hideCard(); S.sel = null;
+    // Где тела стоят прямо сейчас — отсюда начнётся переезд.
+    const before = capturePositions();
+    const loading = $("#cosmosLoading");
+    if (loading) {
+      loading.style.display = "";
+      loading.innerHTML = "<p>Считаю небо…</p><small>планеты встают на место</small>";
+    }
+    teardown();
+    try {
+      await ensureData();
+    } catch (e) {
+      if (seq !== S._seq) return;
+      if (loading) loading.innerHTML =
+        `<p>Не удалось посчитать этот день</p><small>${esc(e.message)}</small>`;
+      return;
+    }
+    // Пока сервер считал, человек мог выбрать другой день или другого
+    // человека. Строим только последний запрос, иначе на сцене окажется
+    // небо, которое уже никто не просил.
+    if (seq !== S._seq) return;
+    initScene();
+    buildSystem();
+    buildSkyDome();
+    S.ready = true;
+    calibrateEarth();
+    startGlide(before);
+    populateSky();
+    renderConsole();
+    if (loading) loading.style.display = "none";
+    setMode(S.mode);
+    resize();
+    syncDateInputs();
+  }
+
+  function syncDateInputs() {
+    const v = (S.data && S.data.view) || {};
+    const dEl = $("#czDate"), tEl = $("#czTime");
+    if (dEl && v.date) dEl.value = v.date;
+    if (tEl && v.time) tEl.value = v.time;
+    const back = $("#czDateBirth");
+    if (back) back.disabled = !!(v.is_birth);
+  }
+
+  async function onProfile() {
+    // Другой человек — другое небо: дату просмотра возвращаем к рождению,
+    // иначе новый профиль открылся бы на чужом дне.
+    S.viewDate = null;
+    S.viewTime = null;
+    teardown();
     if (S.open) open();
   }
 
@@ -2814,6 +3199,20 @@
     $("#cosmosHelpDone").onclick = () => $("#cosmosHelp").classList.add("hidden");
     $("#czReset").onclick = () => resetView(S.frame);
     $("#czHelp").onclick = openHelp;
+
+    if ($("#czDateGo")) {
+      $("#czDateGo").onclick = () => {
+        const d = $("#czDate").value, t = $("#czTime").value || "12:00";
+        if (!d) return;
+        goToDate(d, t);
+      };
+      // Enter в поле даты — то же, что кнопка «Показать».
+      for (const id of ["#czDate", "#czTime"]) {
+        const el = $(id);
+        if (el) el.onkeydown = (e) => { if (e.key === "Enter") $("#czDateGo").click(); };
+      }
+      $("#czDateBirth").onclick = () => goToDate(null, null);
+    }
 
     $("#czOrbits").onclick = () => {
       S.showOrbits = !S.showOrbits;
@@ -2828,8 +3227,20 @@
         S.showFlow = !S.showFlow;
         if (S.flowGroup) S.flowGroup.visible = S.showFlow && S.mode === "system";
         $("#czFlow").classList.toggle("on", S.showFlow);
-        // The layer is invisible without a word about what it means.
-        if (S.showFlow) openFlowCard(); else if (S.sel === "flow") { S.sel = null; hideCard(); }
+        if (S.showFlow) {
+          // След за 12 лет уходит назад на 49,9 а.е. — это 17 000 единиц сцены,
+          // впятеро больше прежнего. Вписать его целиком можно только отодвинув
+          // камеру до 21 000, но тогда планеты превращаются в пылинки, а сама
+          // спираль — в тонкую нить (проверено скриншотом). Поэтому камера
+          // отходит умеренно: ближняя половина спирали читается крупно, дальняя
+          // уходит за кадр — так и должно быть, линия ведёт в прошлое.
+          if (S.mode === "system" && !S.focus && cam.dist < 12000) {
+            cam.target.set(0, 0, 0);
+            cam.dist = 12000;
+            S.fitDist = false;
+          }
+          openFlowCard();
+        } else if (S.sel === "flow") { S.sel = null; hideCard(); }
       };
     }
     $("#czLabels").onclick = () => {

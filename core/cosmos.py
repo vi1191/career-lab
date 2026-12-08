@@ -152,7 +152,8 @@ def _body_position(key: str, jd: float):
     if key == "sun":
         return [0.0, 0.0, 0.0]
     if key == "earth":
-        return list(space.helio_xyz(space.EARTH_EL, space.EARTH_RATE, T))
+        el, rate, mx = space._pick("earth", space.EARTH_EL, space.EARTH_RATE, T)
+        return list(space.helio_xyz(el, rate, T, mx))
     if key == "moon":
         lon, lat, dist_km = space._moon(jd)
         au = dist_km / 149597870.7
@@ -162,7 +163,8 @@ def _body_position(key: str, jd: float):
                 au * cl * math.sin(lon * D2R),
                 au * math.sin(lat * D2R)]
     p = _PL[key]
-    return list(space.helio_xyz(p["el"], p["rate"], T))
+    el, rate, mx = space._pick(key, p["el"], p["rate"], T)
+    return list(space.helio_xyz(el, rate, T, mx))
 
 
 def _orbit_points_for(key: str, jd: float) -> list:
@@ -171,13 +173,15 @@ def _orbit_points_for(key: str, jd: float) -> list:
     if key == "sun":
         return []
     if key == "earth":
-        return space._orbit_points(space.EARTH_EL, space.EARTH_RATE, T)
+        el, rate, _ = space._pick("earth", space.EARTH_EL, space.EARTH_RATE, T)
+        return space._orbit_points(el, rate, T)
     if key == "moon":
         n, r = 64, 0.00257
         return [[round(r * math.cos(TAU * k / n), 6),
                  round(r * math.sin(TAU * k / n), 6), 0.0] for k in range(n + 1)]
     p = _PL[key]
-    return space._orbit_points(p["el"], p["rate"], T)
+    el, rate, _ = space._pick(key, p["el"], p["rate"], T)
+    return space._orbit_points(el, rate, T)
 def _body(key: str, jd: float, lst: float, lat: float, lon: float) -> dict:
     """One body of the 3D scene, in the exact shape cosmos.js reads."""
     info = BODY_INFO[key]

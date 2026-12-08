@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Career Lab">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d1524"/>
+      <stop offset="1" stop-color="#0a0f1c"/>
+    </linearGradient>
+    <radialGradient id="dot" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sun" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffd479"/>
+      <stop offset="45%" stop-color="#ffd479" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#ffd479" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="113" fill="url(#bg)"/>
+
+  <!-- орбита: сначала размытая копия для свечения, потом чёткая линия -->
+  <g transform="rotate(-22.0 256.0 256.0)">
+    <ellipse cx="256.0" cy="256.0" rx="161.3" ry="100.4" fill="none"
+             stroke="#38bdf8" stroke-opacity="0.42" stroke-width="15"
+             filter="url(#soft)"/>
+    <ellipse cx="256.0" cy="256.0" rx="161.3" ry="100.4" fill="none"
+             stroke="#38bdf8" stroke-opacity="0.92" stroke-width="6.6"/>
+  </g>
+
+  <!-- Солнце -->
+  <circle cx="256.0" cy="256.0" r="34" fill="url(#sun)"/>
+  <circle cx="256.0" cy="256.0" r="26.6" fill="#ffd479"/>
+
+  <!-- точка рождения -->
+  <circle cx="362.9" cy="155.4" r="30" fill="url(#dot)"/>
+  <circle cx="362.9" cy="155.4" r="17.4" fill="#ffffff"/>
+</svg>

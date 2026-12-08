@@ -39,7 +39,8 @@
     return age !== null && age >= 10 && age <= 18;
   }
 
-  // «Режим хозяина»: снимает возрастное разделение, доступны оба набора.
+  // «Полный доступ» (бывший «режим хозяина»): снимает возрастное разделение,
+  // доступны оба набора.
   function masterMode() {
     try { return localStorage.getItem("kl-master") === "1"; } catch (e) { return false; }
   }
@@ -71,7 +72,7 @@
     // Active group header
     const hdr = document.createElement("h4");
     hdr.className = "testGroupHdr";
-    hdr.textContent = master ? "Все тесты · режим хозяина"
+    hdr.textContent = master ? "Все тесты · взрослые и школьные"
       : (kid ? "Школьник (10–18 лет)" : "Взрослый (18+ лет)");
     box.appendChild(hdr);
 
@@ -93,20 +94,23 @@
       box.appendChild(el);
     }
 
-    // Other group (disabled)
-    const other = kid ? ADULT : KID;
-    const othr = document.createElement("h4");
-    othr.className = "testGroupHdr muted";
-    othr.textContent = kid ? "Взрослые тесты" : "Школьные тесты";
-    box.appendChild(othr);
-    for (const def of other) {
-      const el = document.createElement("div");
-      el.className = "testCard disabled";
-      el.innerHTML =
-        `<div class="t">${esc(def.title)}</div>
-         <div class="d">${esc(def.desc)}</div>
-         <button class="ghost" disabled>Недоступен</button>`;
-      box.appendChild(el);
+    // Other group (disabled). В полном доступе второй группы нет: оба набора
+    // уже показаны выше, и повторять их серыми карточками — просто мусор.
+    const other = master ? [] : (kid ? ADULT : KID);
+    if (other.length) {
+      const othr = document.createElement("h4");
+      othr.className = "testGroupHdr muted";
+      othr.textContent = kid ? "Взрослые тесты" : "Школьные тесты";
+      box.appendChild(othr);
+      for (const def of other) {
+        const el = document.createElement("div");
+        el.className = "testCard disabled";
+        el.innerHTML =
+          `<div class="t">${esc(def.title)}</div>
+           <div class="d">${esc(def.desc)}</div>
+           <button class="ghost" disabled>Недоступен</button>`;
+        box.appendChild(el);
+      }
     }
 
     const st = $("#testsStatus");

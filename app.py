@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import webbrowser
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -28,6 +29,8 @@ from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
 from core import backup                                            # noqa: E402
+from core import load                                              # noqa: E402
+from core import hosting                                           # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -68,6 +71,9 @@ MIME = {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
+    # Без своего типа браузер отдал бы manifest как octet-stream и отказался
+    # его читать — тогда «установить приложение» не появляется.
+    ".webmanifest": "application/manifest+json",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".png": "image/png",
@@ -361,6 +367,26 @@ class Handler(BaseHTTPRequestHandler):
         return self._error("неизвестный запрос", 404)
 
 
+    def _origin(self) -> str:
+        """Полный адрес сайта для og:image: «https://домен/» с косой чертой.
+
+        Домен берём из заголовка Host, а не из конфига: приложение одинаково
+        работает и на 127.0.0.1, и на локальном IP, и на будущем сайте.
+        За nginx схема приходит в X-Forwarded-Proto — иначе картинка уехала бы
+        по http, а мессенджеры такое не принимают.
+        """
+        host = (self.headers.get("Host") or "").strip()
+        # Только то, что бывает в имени хоста и порту. Всё прочее — подделка
+        # заголовка или мусор: подставляем localhost, чтобы не сломать страницу.
+        if not host or len(host) > 120 or any(
+                c not in "abcdefghijklmnopqrstuvwxyz"
+                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]"
+                for c in host):
+            host = "127.0.0.1:8010"
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip()
+        scheme = proto if proto in ("http", "https") else "http"
+        return f"{scheme}://{host}/"
+
     def _visitor(self, query: dict) -> tuple[str, str | None]:
         """cid посетителя + кука, если его ещё нет. Пишет визит один раз.
 
@@ -384,6 +410,10 @@ class Handler(BaseHTTPRequestHandler):
         return cid, cookie
 
     def do_GET(self):
+        # Запросы самой консоли не считаем: иначе автообновление блока
+        # «Нагрузка» каждые 15 секунд выглядело бы как нагрузка сама по себе.
+        if not self.path.startswith("/api/admin/"):
+            load.note_request()
         try:
             self._get()
         except BrokenPipeError:
@@ -638,12 +668,34 @@ class Handler(BaseHTTPRequestHandler):
             st = os.stat(full)
         except OSError:
             return self._send(404, b"not found")
-        # ETag по времени и размеру: неизменённый файл — пустой ответ 304.
+
+        # В HTML подставляется полный адрес сайта (см. ниже), поэтому ответ
+        # зависит от домена — и ETag обязан это учитывать, иначе браузер
+        # получит 304 с картинкой от другого имени. Хеш считаем ДО проверки,
+        # иначе клиент пришлёт изменённый ETag, тот не совпадёт с базовым, и
+        # страница будет уходить целиком при каждом заходе.
+        origin = None
         etag = f'"{int(st.st_mtime):x}-{st.st_size:x}"'
+        if ext == ".html":
+            origin = self._origin()
+            # Простая сумма байт, а не hash(): hash() в Python рандомизирован
+            # между запусками, и после перезапуска сервера все браузеры зря
+            # скачивали бы главную заново.
+            stamp = sum(origin.encode("utf-8")) & 0xFFFF
+            etag = etag[:-1] + "-" + format(stamp, "x") + '"'
+
         if self.headers.get("If-None-Match") == etag:
             return self._not_modified(etag, cache, extra)
         with open(full, "rb") as f:
             data = f.read()
+
+        # Мессенджеры (Telegram, VK, WhatsApp) не понимают относительный путь
+        # в og:image — им нужен полный адрес с https и доменом. Домен заранее
+        # неизвестен, поэтому подставляем его из запроса: работает и на
+        # 127.0.0.1, и на будущем сайте, без ручной правки после покупки.
+        if origin is not None and b"__ORIGIN__" in data:
+            data = data.replace(b"__ORIGIN__", origin.encode("utf-8"))
+
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
                    cache, etag, extra=extra)
 
@@ -670,6 +722,15 @@ class Handler(BaseHTTPRequestHandler):
                      for it in backup.list_backups()]
             return self._json({"items": items, "keep": backup.KEEP,
                                "hours": backup.EVERY_HOURS})
+        if path == "/api/admin/load":
+            # Показания о нагрузке плюс готовый вердикт «пора ли менять
+            # тариф». Считаются заранее фоновым потоком — здесь только отдача.
+            snap = load.snapshot()
+            return self._json({"load": snap, "verdict": load.verdict(snap)})
+        if path == "/api/admin/hosting":
+            # Тариф сервера и его оплата. Отдельно от /load: там числа,
+            # здесь — деньги и календарь.
+            return self._json(hosting.summary())
         return self._error("неизвестный запрос", 404)
 
     def _admin_post(self, path: str, data: dict):
@@ -716,10 +777,49 @@ class Handler(BaseHTTPRequestHandler):
                                "item": {k: v for k, v in item.items()
                                         if k != "path"}})
 
+        if path == "/api/admin/hosting":
+            # Смена тарифа и отметка об оплате. Обе операции меняют один
+            # файл, поэтому идут через один маршрут с полем action.
+            action = str(data.get("action") or "")
+            if action == "plan":
+                pid = str(data.get("plan_id") or "")
+                if pid not in {p["id"] for p in hosting.PLANS}:
+                    return self._error("неизвестный тариф")
+                price = data.get("price_rub")
+                hosting.set_plan(pid, int(price) if price not in (None, "") else None)
+            elif action == "paid":
+                day = str(data.get("paid_at") or "").strip() or None
+                if day:
+                    try:
+                        date.fromisoformat(day)
+                    except ValueError:
+                        return self._error("дата должна быть в виде 2026-12-08")
+                price = data.get("price_rub")
+                hosting.mark_paid(day, int(price) if price not in (None, "") else None)
+            elif action == "price":
+                st = hosting.state()
+                price = data.get("price_rub")
+                try:
+                    st["price_rub"] = max(0, int(price))
+                except (TypeError, ValueError):
+                    return self._error("цена должна быть числом")
+                hosting.save(st)
+            elif action == "note":
+                st = hosting.state()
+                st["note"] = str(data.get("note") or "")[:400]
+                hosting.save(st)
+            else:
+                return self._error("неизвестное действие")
+            # Пороги пересчитываются из тарифа, а показания закэшированы.
+            load.invalidate()
+            return self._json(hosting.summary())
+
         return self._error("неизвестный запрос", 404)
 
     # ------------------------------------------------------------- POST
     def do_POST(self):
+        if not self.path.startswith("/api/admin/"):
+            load.note_request()
         try:
             self._post()
         except BrokenPipeError:
@@ -974,6 +1074,8 @@ def main():
     # профиль, восстанавливать нечего.
     if not DEMO:
         backup.start_scheduler()
+        # Показания нагрузки собираются заранее, в своём потоке.
+        load.start_sampler()
 
     # Заготовку «среднего человека» кладём только в однопользовательском
     # режиме: на сервере с аккаунтами чужая анкета в общей базе не нужна.

@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Консоль — Карьерная лаборатория</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0a0f1c">
 <style>
 :root{
   --bg:#0a0f1c; --panel:#111a2c; --panel2:#0d1524; --line:#23324e;
@@ -118,6 +122,44 @@ td.money{color:var(--warn);font-weight:600}
 .badge.wait{background:#332a10;color:var(--warn)}
 .empty{color:var(--muted);font-size:13.5px;padding:20px 0;text-align:center}
 .hint{color:var(--muted);font-size:12.5px;line-height:1.5;margin-top:10px}
+
+/* ------------------------------------------------------------- нагрузка */
+.loadTop{display:flex;align-items:center;gap:9px;margin-bottom:12px;flex-wrap:wrap}
+.loadTop b{font-size:15px;font-weight:600}
+.loadTop .sub{margin-left:auto;font-size:12px}
+.dot{width:11px;height:11px;border-radius:50%;flex:none;
+     background:var(--muted);box-shadow:0 0 0 4px rgba(139,160,192,.12)}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(52,211,153,.16)}
+.dot.warn{background:var(--warn);box-shadow:0 0 0 4px rgba(251,191,36,.16)}
+.dot.bad{background:var(--bad);box-shadow:0 0 0 4px rgba(248,113,113,.18)}
+.loadWhy{margin:0 0 14px;padding-left:20px;font-size:13px;color:var(--muted);
+          line-height:1.6}
+.loadWhy:empty{display:none}
+.loadWhy li::marker{color:var(--warn)}
+/* Полоса показателя: своя высота и отступ, потому что в карточке она стоит
+   между числом и подписью, а не рядом с ними, как в .row. */
+#loadCards .card{display:flex;flex-direction:column;gap:2px}
+#loadCards .card .v{line-height:1.15;word-break:break-word}
+#loadCards .bar{flex:none;height:5px;margin:6px 0 2px}
+#loadCards .card .d{margin-top:0}
+
+/* --------------------------------------------------------------- оплата */
+/* Форма оплаты стоит в одну строку с подписями над полями: в консоли её
+   открывают редко и на 10 секунд, поэтому она не должна занимать пол-экрана. */
+.payRow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:14px}
+.payRow label{display:flex;flex-direction:column;gap:4px;font-size:11px;
+  text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+#payPanel input,#payPanel select{width:auto;min-width:120px;padding:7px 10px;
+  font-size:13.5px;border-radius:8px;background:var(--panel2);
+  border:1px solid var(--line);color:var(--text)}
+#payPanel select{min-width:190px}
+#payPanel input[type=date]{color-scheme:dark}
+#payPanel button.primary{width:auto;margin-top:0;padding:8px 16px}
+#payPanel button.ghost{padding:8px 10px;font-size:13px;border:1px solid var(--line)}
+#payCards .card{display:flex;flex-direction:column;gap:2px}
+#payCards .card .v{line-height:1.15;word-break:break-word}
+#payPanel .hint{margin-top:8px}
+#payPlansHint{font-size:11.5px}
 .hide{display:none!important}
 </style>
 </head>
@@ -159,7 +201,44 @@ td.money{color:var(--warn);font-weight:600}
 
   <!-- ---------------------------------------------------------- сейчас -->
   <section id="tab-now">
+    <div class="panel" id="payPanel">
+      <h2>Сервер и оплата</h2>
+      <div class="loadTop">
+        <span class="dot" id="payDot"></span>
+        <b id="payTitle">Собираю данные…</b>
+        <span class="sub" id="payAt"></span>
+      </div>
+      <div class="cards" id="payCards"></div>
+      <p class="hint" id="payHint"></p>
+      <div class="payRow">
+        <label>Тариф
+          <select id="payPlan"></select>
+        </label>
+        <label>Цена, ₽/мес
+          <input type="number" id="payPrice" min="0" step="10" inputmode="numeric">
+        </label>
+        <label>Оплачено
+          <input type="date" id="payDate">
+        </label>
+        <button class="primary" id="paySave">Сохранить</button>
+        <button class="ghost" id="payPaid">Оплатил сегодня</button>
+      </div>
+      <p class="hint" id="payPlansHint"></p>
+    </div>
+
     <div class="cards" id="cardsNow"></div>
+
+    <div class="panel" id="loadPanel">
+      <h2>Нагрузка сервера</h2>
+      <div class="loadTop">
+        <span class="dot" id="loadDot"></span>
+        <b id="loadTitle">Собираю показания…</b>
+        <span class="sub" id="loadAt"></span>
+      </div>
+      <ul class="loadWhy" id="loadWhy"></ul>
+      <div class="cards" id="loadCards"></div>
+      <p class="hint" id="loadHint"></p>
+    </div>
 
     <div class="panel">
       <h2>Посещения по дням</h2>
@@ -520,6 +599,198 @@ function render() {
   }
 }
 
+// ---------------------------------------------------------------- нагрузка
+
+// Предельные значения для полос берутся с сервера вместе с показаниями:
+// порог считается из тарифа (ядра, память, диск), и держать здесь копию
+// значило бы однажды нарисовать зелёную полосу там, где вердикт уже ругается.
+// Значения по умолчанию — для первого кадра, пока ответ не пришёл.
+const LIMITS_FALLBACK = {
+  rps_bad: 12800, sessions_bad: 1080, threads_bad: 360,
+  mem_bad_mb: 3400, disk_free_bad_gb: 3,
+};
+
+function loadBar(value, limit) {
+  const pct = Math.max(0, Math.min(100, (value / Math.max(1, limit)) * 100));
+  const cls = pct > 85 ? "warn" : "ok";
+  return `<span class="bar ${cls}"><i style="width:${pct.toFixed(1)}%"></i></span>`;
+}
+
+// Полоса наоборот: для того, чего должно быть МНОГО (свободное место).
+// Заполняется по мере того, как запас съедается: свободно больше
+// предупреждающего порога — полоса пустая, свободно ноль — полная.
+function loadBarLeft(free, warnAt) {
+  if (free === null || free === undefined || !warnAt) return "";
+  const pct = Math.max(0, Math.min(100, (1 - free / warnAt) * 100));
+  const cls = pct > 0 ? "warn" : "ok";
+  return `<span class="bar ${cls}"><i style="width:${pct.toFixed(1)}%"></i></span>`;
+}
+
+function renderLoad(data) {
+  const s = data.load, v = data.verdict;
+  const lim = s.limits || v.limits || LIMITS_FALLBACK;
+  $("#loadDot").className = "dot " + v.level;
+  $("#loadTitle").textContent = v.title;
+  $("#loadAt").textContent = "обновлено " + s.at;
+  $("#loadWhy").innerHTML = (v.reasons || []).map((r) => `<li>${r}</li>`).join("");
+  $("#loadHint").textContent = (v.attn || []).join(" ");
+
+  const loadTxt = s.load1 === null || s.load1 === undefined
+    ? "нет данных" : `${s.load1} / ${s.cpus} ядер`;
+  const memTxt = s.mem_mb === null ? "нет данных" : `${s.mem_mb} МБ`;
+  const memD = s.mem_total_mb ? `из ${fmt(s.mem_total_mb)} МБ` : "";
+  const sysD = s.mem_used_pct === null || s.mem_used_pct === undefined
+    ? "" : `машина занята на ${s.mem_used_pct} %`;
+
+  $("#loadCards").innerHTML = [
+    { k: "Запросов в минуту", v: fmt(s.rps), bar: loadBar(s.rps, lim.rps_bad),
+      d: `пик ${fmt(s.rps_peak)} · предел ${fmt(lim.rps_bad)}` },
+    { k: "Одновременно вошли", v: fmt(s.sessions), bar: loadBar(s.sessions, lim.sessions_bad),
+      d: `предел ${fmt(lim.sessions_bad)}` },
+    { k: "Потоков", v: fmt(s.threads), bar: loadBar(s.threads, lim.threads_bad),
+      d: `предел ${fmt(lim.threads_bad)}` },
+    { k: "Память приложения", v: memTxt, d: memD || sysD,
+      bar: s.mem_mb === null ? "" : loadBar(s.mem_mb, lim.mem_bad_mb) },
+    { k: "Размер базы", v: s.db_human || "—",
+      d: `${fmt(s.profiles)} анкет` },
+    { k: "Свободно на диске", v: s.disk_free_human || "—",
+      d: s.disk_used_pct === null ? "" : `занято ${s.disk_used_pct} %`,
+      bar: loadBarLeft(s.disk_free === null || s.disk_free === undefined
+        ? null : s.disk_free / 1024 ** 3, lim.disk_free_warn_gb) },
+    { k: "Средняя загрузка", v: loadTxt,
+      d: s.load1 === null ? "только на Linux" : "за 1 минуту" },
+    { k: "Работает без перезапуска", v: s.uptime_human },
+  ].map((c) => `
+    <div class="card">
+      <div class="k">${c.k}</div>
+      <div class="v" style="font-size:20px">${c.v}</div>
+      ${c.bar || ""}
+      ${c.d ? `<div class="d">${c.d}</div>` : ""}
+    </div>`).join("");
+}
+
+async function refreshLoad() {
+  if (!state.stats) return;               // консоль ещё не открыта
+  if (document.hidden) return;            // вкладка в фоне — не дёргаем сервер
+  if ($("#tab-now").classList.contains("hide")) return;
+  try {
+    renderLoad(await api.get("/api/admin/load"));
+  } catch (err) {
+    $("#loadTitle").textContent = "Не удалось получить показания";
+    $("#loadAt").textContent = "";
+  }
+}
+
+setInterval(refreshLoad, 15000);
+
+// ------------------------------------------------------------------ оплата
+//
+// Владелец платит за VPS раз в месяц, и «забыл» здесь стоит дорого: провайдер
+// выключает сервер без предупреждения, сайт просто перестаёт открываться.
+// Поэтому блок не только показывает дату, но и сам считает, сколько осталось,
+// и позволяет сменить тариф одной кнопкой — пороги нагрузки пересчитаются.
+
+const money = (n) => fmt(n) + " ₽";
+
+function renderHosting(h) {
+  $("#payDot").className = "dot " + h.level;
+  $("#payTitle").textContent = h.level === "bad" ? "Пора оплатить"
+    : h.level === "warn" ? "Скоро оплата" : "Оплачено";
+  $("#payAt").textContent = h.days_left >= 0
+    ? `осталось ${h.days_left} дн.` : `просрочено ${-h.days_left} дн.`;
+  $("#payHint").textContent = h.hint;
+
+  $("#payCards").innerHTML = [
+    { k: "Тариф", v: h.plan.title,
+      d: `${h.plan.cpu} ядра · ${h.plan.ram_gb} ГБ памяти · ${h.plan.disk_gb} ГБ` },
+    { k: "Цена", v: money(h.price_rub), d: "в месяц" },
+    { k: "Оплачено", v: h.paid_at ? h.paid_at.split("-").reverse().join(".") : "—",
+      d: "последний платёж" },
+    { k: "Следующая оплата", v: h.next_due_human, d: `через ${Math.max(0, h.days_left)} дн.` },
+    { k: "За год", v: money(h.year_full_rub),
+      d: `при оплате за год — минус ${money(h.year_discount_rub)}` },
+  ].map((c) => `
+    <div class="card">
+      <div class="k">${c.k}</div>
+      <div class="v" style="font-size:20px">${c.v}</div>
+      ${c.d ? `<div class="d">${c.d}</div>` : ""}
+    </div>`).join("");
+
+  const sel = $("#payPlan");
+  if (sel && sel.dataset.filled !== "1") {
+    sel.innerHTML = h.plans.map((p) =>
+      `<option value="${p.id}">${p.title} — ${p.cpu} ядра / ${p.ram_gb} ГБ / ` +
+      `${p.disk_gb} ГБ · ${money(p.price_rub)}</option>`).join("");
+    sel.dataset.filled = "1";
+    sel.onchange = () => {
+      const p = h.plans.find((x) => x.id === sel.value);
+      if (p) $("#payPrice").value = p.price_rub;
+      $("#payPlansHint").textContent = p ? p.note : "";
+    };
+  }
+  if (sel) sel.value = h.plan.id;
+  $("#payPrice").value = h.price_rub;
+  $("#payDate").value = h.paid_at || "";
+  const cur = h.plans.find((x) => x.id === h.plan.id);
+  $("#payPlansHint").textContent = cur ? cur.note : "";
+}
+
+async function refreshHosting() {
+  if (!state.stats) return;
+  if (document.hidden) return;
+  try {
+    renderHosting(await api.get("/api/admin/hosting"));
+  } catch (err) {
+    $("#payTitle").textContent = "Не удалось получить данные об оплате";
+  }
+}
+
+async function saveHosting(payload) {
+  try {
+    const h = await api.post("/api/admin/hosting", payload);
+    renderHosting(h);
+    // Тариф поменялся — пороги нагрузки тоже. Перерисовываем сразу, чтобы
+    // не показывать шкалы от старой машины.
+    await refreshLoad();
+    return true;
+  } catch (err) {
+    alert(err.message);
+    return false;
+  }
+}
+
+$("#paySave").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const planId = $("#payPlan").value;
+  const price = parseInt($("#payPrice").value, 10);
+  const paidAt = $("#payDate").value;
+  const okPlan = await saveHosting({
+    action: "plan", plan_id: planId,
+    price_rub: Number.isFinite(price) ? price : null,
+  });
+  if (okPlan && paidAt) {
+    await saveHosting({ action: "paid", paid_at: paidAt,
+                        price_rub: Number.isFinite(price) ? price : null });
+  }
+  btn.disabled = false;
+});
+
+$("#payPaid").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const today = new Date().toISOString().slice(0, 10);
+  const price = parseInt($("#payPrice").value, 10);
+  const ok = await saveHosting({
+    action: "paid", paid_at: today,
+    price_rub: Number.isFinite(price) ? price : null,
+  });
+  if (ok) btn.textContent = "Записано";
+  setTimeout(() => { btn.disabled = false; btn.textContent = "Оплатил сегодня"; }, 1500);
+});
+
+setInterval(refreshHosting, 60000);
+
 // ---------------------------------------------------------------- вход
 async function trySession() {
   let ok = false;
@@ -528,6 +799,8 @@ async function trySession() {
   $("#gate").classList.add("hide");
   $("#app").classList.remove("hide");
   await load();
+  refreshLoad();
+  refreshHosting();
   return true;
 }
 
@@ -585,6 +858,8 @@ document.querySelectorAll(".tabs button").forEach((b) => {
       $("#tab-" + k).classList.toggle("hide", k !== b.dataset.tab));
     // Графики пересчитываются после показа: у скрытого блока ширина 0.
     if (state.stats) setTimeout(render, 0);
+    // Показания нагрузки и оплата нужны только на вкладке «Сейчас».
+    if (b.dataset.tab === "now") { refreshLoad(); refreshHosting(); }
   });
 });
 

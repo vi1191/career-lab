@@ -3,7 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Career Lab</title>
+<title>Career Lab — портрет, профессии и космос</title>
+
+<!-- Значок: SVG первым (резкий на любом экране), .ico — запасной для старых
+     браузеров, apple-touch-icon — ярлык на домашнем экране iPhone. -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a0f1c">
+
+<!-- Превью ссылки в Telegram, VK, WhatsApp. Без этих строк мессенджер
+     показывает голый адрес вместо картинки с названием. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Career Lab">
+<meta property="og:title" content="Career Lab — портрет, профессии и космос">
+<meta property="og:description" content="Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.">
+<meta property="og:image" content="__ORIGIN__og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Career Lab — портрет, профессии и космос">
+<meta name="twitter:description" content="Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.">
+<meta name="twitter:image" content="__ORIGIN__og-image.png">
+<meta name="description" content="Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.">
+
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="cosmos.css">
 
@@ -27,7 +51,7 @@
   <div class="who">
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
-    <button id="masterToggle" class="ghost" title="Режим хозяина: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
+    <button id="masterToggle" class="ghost" title="Полный доступ: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
     <span id="account" class="account" hidden>
       <span id="accountEmail"></span>
       <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;">Выйти</button>
@@ -223,6 +247,17 @@
           </div>
 
           <div class="cosmosToolbar">
+            <div class="czDateBar" id="czDateBar">
+              <span class="czDateLabel">День</span>
+              <input type="date" class="czDateInput" id="czDate" aria-label="Дата неба">
+              <input type="time" class="czDateInput" id="czTime" aria-label="Время неба">
+              <button type="button" class="czBtn czBtnGo" id="czDateGo" title="Пересчитать планеты на выбранный день">
+                Показать
+              </button>
+              <button type="button" class="czBtn" id="czDateBirth" title="Вернуться к небу момента рождения">
+                К рождению
+              </button>
+            </div>
             <button type="button" class="czBtn" id="czReset" title="Вернуть камеру в исходное положение и закрыть карточку">
               ⟲ Сброс
             </button>

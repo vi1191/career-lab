@@ -1,9 +1,17 @@
 """Space layer: real ephemerides for the Space tab.
 
 Planets use the JPL "approximate positions" Keplerian elements
-(Standish, 1800-2050, accuracy ~1' for the inner planets and ~few
-arcminutes for the outer ones). The Moon uses Meeus' low-precision
-series (a few arcminutes). The Sun reuses the existing formula.
+(Standish & Williams). Two fitted tables are shipped:
+
+  * table 1 — 1800..2050, accuracy ~1' for the inner planets;
+  * table 2 — 3000 BC..3000 AD, coarser, plus four extra terms for
+    the outer planets.
+
+Table 1 is used whenever the date falls inside its own interval, so
+nothing a user saw before ever changes. Outside it the code silently
+switches to table 2 instead of extrapolating a fit that JPL declares
+invalid. The Moon uses Meeus' low-precision series (a few arcminutes).
+The Sun reuses the existing formula.
 
 Everything is computed locally from the birth date/time/place:
 no network, no external ephemeris files.
@@ -107,6 +115,99 @@ EARTH_EL = (1.00000261, 0.01671123, -0.00001531, 100.46457166,
 EARTH_RATE = (0.00000562, -0.00004392, -0.01294668, 35999.37244981,
               0.32327364, 0.0)
 
+# ---------------------------------------------------------------------------
+# Вторая таблица: тот же JPL, но подогнанный под 3000 г. до н.э. — 3000 г. н.э.
+#
+# Зачем: таблица 1 объявлена годной только на 1800–2050, и за этой границей
+# её нельзя продолжать линейно — ошибка растёт не по дням, а по годам. Здесь
+# лежит готовый набор JPL (их «Table 2a»), который действует на шесть тысяч
+# лет. Он грубее: у Нептуна обещают ошибку до 400 угловых секунд (0,11°)
+# вместо 10. Для нашей задачи — «в каком знаке планета» — это с запасом.
+#
+# Четыре лишних слагаемых (Table 2b) нужны Юпитеру, Сатурну, Урану и Нептуну:
+# у них средняя аномалия плохо описывается прямой, и без поправки внешние
+# планеты уезжают заметно.
+#
+# Формат записи: (a, e, I, L, долгота перигелия, долгота узла),
+# (те же шесть скоростей за век) и (b, c, s, f) — поправка к аномалии.
+# ---------------------------------------------------------------------------
+
+TABLE2 = {
+    "mercury": (
+        (0.38709843, 0.20563661, 7.00559432, 252.25166724,
+         77.45771895, 48.33961819),
+        (0.00000000, 0.00002123, -0.00590158, 149472.67486623,
+         0.15940013, -0.12214182),
+        None,
+    ),
+    "venus": (
+        (0.72332102, 0.00676399, 3.39777545, 181.97970850,
+         131.76755713, 76.67261496),
+        (-0.00000026, -0.00005107, 0.00043494, 58517.81560260,
+         0.05679648, -0.27274174),
+        None,
+    ),
+    "earth": (
+        (1.00000018, 0.01673163, -0.00054346, 100.46691572,
+         102.93005885, -5.11260389),
+        (-0.00000003, -0.00003661, -0.01337178, 35999.37306329,
+         0.31795260, -0.24123856),
+        None,
+    ),
+    "mars": (
+        (1.52371243, 0.09336511, 1.85181869, -4.56813164,
+         -23.91744784, 49.71320984),
+        (0.00000097, 0.00009149, -0.00724757, 19140.29934243,
+         0.45223625, -0.26852431),
+        None,
+    ),
+    "jupiter": (
+        (5.20248019, 0.04853590, 1.29861416, 34.33479152,
+         14.27495244, 100.29282654),
+        (-0.00002864, 0.00018026, -0.00322699, 3034.90371757,
+         0.18199196, 0.13024619),
+        (-0.00012452, 0.06064060, -0.35635438, 38.35125000),
+    ),
+    "saturn": (
+        (9.54149883, 0.05550825, 2.49424102, 50.07571329,
+         92.86136063, 113.63998702),
+        (-0.00003065, -0.00032044, 0.00451969, 1222.11494724,
+         0.54179478, -0.25015002),
+        (0.00025899, -0.13434469, 0.87320147, 38.35125000),
+    ),
+    "uranus": (
+        (19.18797948, 0.04685740, 0.77298127, 314.20276625,
+         172.43404441, 73.96250215),
+        (-0.00020455, -0.00001550, -0.00180155, 428.49512595,
+         0.09266985, 0.05739699),
+        (0.00058331, -0.97731848, 0.17689245, 7.67025000),
+    ),
+    "neptune": (
+        (30.06952752, 0.00895439, 1.77005520, 304.22289287,
+         46.68158724, 131.78635853),
+        (0.00006447, 0.00000818, 0.00022400, 218.46515314,
+         0.01009938, -0.00606302),
+        (-0.00041348, 0.68346318, -0.10162547, 7.67025000),
+    ),
+}
+
+# Границы действия таблицы 1 в веках от J2000: 1800 г. -> -2.0, 2050 г. -> 0.5.
+T1_FROM, T1_TO = -2.0, 0.5
+
+
+def _pick(key: str, el, rate, T: float):
+    """Взять тот набор элементов, который объявлен годным для века T.
+
+    Внутри 1800–2050 остаётся точная таблица 1, и все прежние ответы
+    приложения не меняются ни на угловую секунду. За границей — таблица 2.
+    У Плутона второй таблицы нет: он не входит в набор JPL, его элементы
+    подогнаны отдельно, и там остаётся линейное продолжение.
+    """
+    if T1_FROM <= T <= T1_TO or key not in TABLE2:
+        return el, rate, None
+    el2, rate2, mx = TABLE2[key]
+    return el2, rate2, mx
+
 
 # ------------------------------------------------------------ maths
 
@@ -140,10 +241,19 @@ def _kepler(M: float, e: float) -> float:
     return E
 
 
-def helio_xyz(el, rate, T: float):
-    """Heliocentric ecliptic rectangular coordinates, AU."""
+def helio_xyz(el, rate, T: float, mx=None):
+    """Heliocentric ecliptic rectangular coordinates, AU.
+
+    mx — необязательные поправки (b, c, s, f) к средней аномалии из таблицы 2.
+    Без них формула та же, что была: M = L - перигелий.
+    """
     a, e, inc, L, peri, node = _elements(el, rate, T)
-    M = math.radians(_norm360(L - peri))
+    M = L - peri
+    if mx:
+        b, c, s, f = mx
+        M += b * T * T + c * math.cos(math.radians(f * T)) \
+            + s * math.sin(math.radians(f * T))
+    M = math.radians(_norm360(M))
     w = math.radians(_wrap180(peri - node))
     om = math.radians(node)
     i = math.radians(inc)
@@ -162,11 +272,13 @@ def helio_xyz(el, rate, T: float):
 def _geo(key: str, jd: float):
     """Geocentric ecliptic longitude/latitude/distance of a planet."""
     T = (jd - 2451545.0) / 36525.0
-    ex, ey, ez = helio_xyz(EARTH_EL, EARTH_RATE, T)
+    ee, er, emx = _pick("earth", EARTH_EL, EARTH_RATE, T)
+    ex, ey, ez = helio_xyz(ee, er, T, emx)
     for p in PLANETS:
         if p["key"] != key:
             continue
-        px, py, pz = helio_xyz(p["el"], p["rate"], T)
+        pel, prate, pmx = _pick(key, p["el"], p["rate"], T)
+        px, py, pz = helio_xyz(pel, prate, T, pmx)
         dx, dy, dz = px - ex, py - ey, pz - ez
         dist = math.sqrt(dx * dx + dy * dy + dz * dz)
         lon = _norm360(math.degrees(math.atan2(dy, dx)))
@@ -179,8 +291,9 @@ def _helio_all(jd: float):
     T = (jd - 2451545.0) / 36525.0
     out = []
     for p in PLANETS:
-        x, y, z = helio_xyz(p["el"], p["rate"], T)
-        a, e, inc, L, peri, node = _elements(p["el"], p["rate"], T)
+        el, rate, mx = _pick(p["key"], p["el"], p["rate"], T)
+        x, y, z = helio_xyz(el, rate, T, mx)
+        a, e, inc, L, peri, node = _elements(el, rate, T)
         out.append({
             "key": p["key"], "ru": p["ru"], "symbol": p["symbol"],
             "color": p["color"], "size": p["size"], "period": p["period"],
@@ -188,7 +301,7 @@ def _helio_all(jd: float):
             "a": round(a, 6), "e": round(e, 6), "i": round(inc, 4),
             "lon": round(_norm360(math.degrees(math.atan2(y, x))), 2),
             "dist": round(math.sqrt(x * x + y * y + z * z), 5),
-            "orbit": _orbit_points(p["el"], p["rate"], T),
+            "orbit": _orbit_points(el, rate, T),
         })
     return out
 
@@ -362,8 +475,11 @@ def scene(prof: dict, date_iso: str | None = None,
     moon.update(_sign(moon_lon))
 
     T = (jd - 2451545.0) / 36525.0
-    ex, ey, ez = helio_xyz(EARTH_EL, EARTH_RATE, T)
-    ea, ee, einst, EL, Eperi, Enode = _elements(EARTH_EL, EARTH_RATE, T)
+    # Земля берётся из того же набора, что и планеты: иначе за 2050 годом
+    # геоцентрические долготы считались бы от орбиты из другой эпохи.
+    eel, erate, emx = _pick("earth", EARTH_EL, EARTH_RATE, T)
+    ex, ey, ez = helio_xyz(eel, erate, T, emx)
+    ea, ee, einst, EL, Eperi, Enode = _elements(eel, erate, T)
     earth = {
         "key": "earth", "ru": "Земля", "symbol": "⊕", "color": "#60a5fa",
         "size": 1.0, "period": 1.0,
@@ -371,7 +487,7 @@ def scene(prof: dict, date_iso: str | None = None,
         "a": round(ea, 6), "e": round(ee, 6), "i": round(einst, 4),
         "lon": round(_norm360(math.degrees(math.atan2(ey, ex))), 2),
         "dist": round(math.sqrt(ex * ex + ey * ey + ez * ez), 5),
-        "orbit": _orbit_points(EARTH_EL, EARTH_RATE, T),
+        "orbit": _orbit_points(eel, erate, T),
     }
 
     return {

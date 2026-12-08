@@ -1157,6 +1157,7 @@ async function submitForm(ev) {
     const note = prof.birth.utc_note ? " · " + prof.birth.utc_note : "";
     $("#saved").textContent = "сохранено" + note;
     if (window.Matrix) window.Matrix.onProfile();
+    if (window.Cosmos) window.Cosmos.onProfile();
     switchView("profile");
   } catch (e) {
     alert("Не вышло: " + e.message);
@@ -1204,6 +1205,9 @@ async function selectProfile(id) {
   $("#who").value = id;
   $("#saved").textContent = "профиль " + (prof.saved_at || "").replace("T", " ");
   if (window.Matrix) window.Matrix.onProfile();
+  // Космос тоже привязан к человеку: без этого при смене профиля на сцене
+  // оставалось небо предыдущего — со всеми его планетами и точкой рождения.
+  if (window.Cosmos) window.Cosmos.onProfile();
 }
 
 async function boot() {
@@ -1375,7 +1379,7 @@ $$("#portraitToggle button").forEach((b) => {
   b.classList.toggle("on", (b.dataset.mode === "1") === state.portraitMode);
 });
 
-// ------------------------------------------------- режим хозяина (доступ ко всему)
+// ------------------------------------------------- полный доступ (ко всем тестам)
 
 function paintMasterToggle() {
   const b = $("#masterToggle");
@@ -1384,8 +1388,8 @@ function paintMasterToggle() {
   b.textContent = on ? "🔓 Полный доступ" : "🔒 Обычный";
   b.classList.toggle("on", on);
   b.title = on
-    ? "Режим хозяина включён: все тесты и разделы доступны для любого возраста"
-    : "Включить режим хозяина: все тесты и разделы для любого возраста";
+    ? "Полный доступ включён: все тесты и разделы доступны для любого возраста"
+    : "Включить полный доступ: все тесты и разделы для любого возраста";
 }
 
 const masterBtn = $("#masterToggle");

@@ -1,17 +1,23 @@
 """Does every planet actually get drawn where the sky says it should be?
 
-Takes a screenshot of the solar system in a given view, projects each body to
-screen space through the live camera, then looks for a bright blob at that
-pixel. Catches the two failure modes that a plain screenshot review misses:
-a body hidden behind the Sun at a linear scale, and a body offset by a wrong
-coordinate transform.
+Takes two screenshots of the solar system: one normal, one with every body
+group hidden. Their difference contains only the bodies — stars, constellation
+lines and the Milky Way cancel out. Each body's expected screen position
+(projected through the live camera) must then have a blob of difference on it.
+
+Why the difference and not «brightest pixel near the point»: in the full view
+Neptune and Pluto are faint blue-grey dots, and a random background star inside
+the search window was brighter than the planet. The test then reported «not in
+its position» for a body that was drawn exactly right. Comparing against the
+same frame without bodies removes the background entirely, so a failure now
+means a real coordinate bug, not a bright neighbour.
 
 Run:  python tools/check_planet_positions.py [inner|full]   (server on 8010)
 """
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8010/?show=cosmos"
@@ -35,21 +41,27 @@ PROBE = """() => {
   return rows;
 }"""
 
+HIDE_BODIES = """() => {
+  const S = window.Cosmos.state;
+  for (const o of Object.values(S.objs)) if (o.group) o.group.visible = false;
+}"""
 
-def brightest_near(px, w, h, cx, cy, search):
-    """Peak luminance in a window around (cx, cy) and where it was found."""
+
+def peak_near(px, w, h, cx, cy, search):
+    """Brightest pixel of the difference image near (cx, cy)."""
     best, bx, by = -1.0, None, None
     for y in range(max(0, int(cy - search)), min(h - 1, int(cy + search)) + 1):
         for x in range(max(0, int(cx - search)), min(w - 1, int(cx + search)) + 1):
             r, g, b = px[x, y][:3]
-            v = 0.299 * r + 0.587 * g + 0.114 * b
+            v = max(r, g, b)
             if v > best:
                 best, bx, by = v, x, y
     return best, bx, by
 
 
 def shoot(which: str):
-    png = OUT / f"chk_{which}.png"
+    png_with = OUT / f"chk_{which}_with.png"
+    png_without = OUT / f"chk_{which}_without.png"
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(viewport={"width": 1600, "height": 1000})
@@ -60,22 +72,33 @@ def shoot(which: str):
         if which == "full":
             pg.click('[data-frame="full"]')
             pg.wait_for_timeout(4500)
-        # Labels are DOM text with their own glow; hide them so a bright pixel
-        # can only come from a rendered body.
-        pg.evaluate("() => { window.Cosmos.state.showLabels = false; }")
-        pg.wait_for_timeout(900)
+        # Labels are DOM text with their own glow, and the hint carries
+        # backdrop-filter: blur — a 7 px beacon under it is blurred away. Both
+        # are UI, not the sky, so they are hidden before measuring.
+        pg.evaluate("""() => {
+          window.Cosmos.state.showLabels = false;
+          const h = document.querySelector('#cosmosHint');
+          if (h) h.classList.add('gone');
+        }""")
+        pg.wait_for_timeout(1200)
         rows = pg.evaluate(PROBE)
-        pg.screenshot(path=str(png))
+        pg.screenshot(path=str(png_with))
+        # Тот же кадр, но тел нет: что останется на разнице — только планеты.
+        pg.evaluate(HIDE_BODIES)
+        pg.wait_for_timeout(700)
+        pg.screenshot(path=str(png_without))
         b.close()
-    return png, rows
+
+    with Image.open(png_with) as a, Image.open(png_without) as c:
+        diff = ImageChops.difference(a.convert("RGB"), c.convert("RGB"))
+    return diff, rows
 
 
 def main() -> int:
     which = sys.argv[1] if len(sys.argv) > 1 else "inner"
-    png, rows = shoot(which)
-    img = Image.open(png)
-    px = img.load()
-    w, h = img.size
+    diff, rows = shoot(which)
+    px = diff.load()
+    w, h = diff.size
 
     sun = next((r for r in rows if r["n"] == "sun"), None)
     # In the overview the four inner planets are a few pixels from the Sun and
@@ -83,10 +106,11 @@ def main() -> int:
     # *is* one bright knot. They are not errors, they are the physics.
     knot = 30.0 if (which == "full" and sun) else 0.0
 
-    worst, fails, merged = 0.0, [], []
-    print(f"{png.name}  {w}x{h}  тел в кадре: {len(rows)}\n")
-    print(f'{"тело":10s} {"ожидалось":>13s} {"пик на экране":>15s} '
-          f'{"ярк.":>5s}  результат')
+    worst, fails, merged, offscreen = 0.0, [], [], []
+    print(f"{which}: chk_{which}_with.png минус chk_{which}_without.png  "
+          f"{w}x{h}  тел в кадре: {len(rows)}\n")
+    print(f'{"тело":10s} {"ожидалось":>13s} {"пик сигнала":>15s} '
+          f'{"сигнал":>6s}  результат')
 
     for it in rows:
         cx, cy = it["cx"], it["cy"]
@@ -100,23 +124,31 @@ def main() -> int:
         # A beacon holds a constant ~11 px screen diameter, so allow a window
         # a little wider than that; the planet ball itself can be smaller.
         search = 22
-        bright, bx, by = brightest_near(px, w, h, cx, cy, search)
+        bright, bx, by = peak_near(px, w, h, cx, cy, search)
         if bx is None:
-            fails.append(it["n"])
-            print(f'{it["n"]:10s} {f"{cx:.0f},{cy:.0f}":>13s} {"вне кадра":>15s}')
+            # Тело честно за кадром (во внутреннем виде это Юпитер и Плутон):
+            # проверять нечего, и это не ошибка. Раньше такой случай считался
+            # провалом, и тест краснел на совершенно верной картинке.
+            offscreen.append(it["n"])
+            print(f'{it["n"]:10s} {f"{cx:.0f},{cy:.0f}":>13s} {"вне кадра":>15s}      —  проверять нечего')
             continue
         d = ((bx - cx) ** 2 + (by - cy) ** 2) ** 0.5
         worst = max(worst, d)
-        ok = bright >= 60 and d <= 8.0
+        # Порог 24 из255: тело, которое не нарисовалось вовсе, даёт на разнице
+        # ноль, а слабый маяк Нептуна — около сотни. Между ними запас большой.
+        ok = bright >= 24 and d <= 8.0
         if not ok:
             fails.append(it["n"])
-        why = "" if ok else ("      слишком тускло" if bright < 60 else "      не в своей позиции")
+        why = "" if ok else ("      тело не нарисовано" if bright < 24
+                             else "      не в своей позиции")
         print(f'{it["n"]:10s} {f"{cx:.0f},{cy:.0f}":>13s} {f"{bx},{by}":>15s} '
-              f'{bright:5.0f}  {"ок" if ok else "ОШИБКА"}{why}')
+              f'{bright:6.0f}  {"ок" if ok else "ОШИБКА"}{why}')
 
     print()
     if merged:
         print(f"В ореоле Солнца (верно для линейного масштаба): {', '.join(merged)}")
+    if offscreen:
+        print(f"За кадром в этом виде: {', '.join(offscreen)}")
     if fails:
         print(f"ПРОБЛЕМА: {', '.join(fails)} (макс. отклонение {worst:.1f} px)")
         return 1
