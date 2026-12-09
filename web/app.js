@@ -1169,6 +1169,31 @@ async function submitForm(ev) {
 
 // ------------------------------------------------------------------ views
 
+// Космос тянет за собой three.js (654 КБ) и cosmos.js (153 КБ). Держать их
+// в <script> на каждой странице — значит заставлять телефон скачивать почти
+// мегабайт ради вкладки «Профиль». Грузим при первом открытии вкладки и
+// запоминаем промис: повторные клики не запускают вторую загрузку.
+let cosmosLoading = null;
+
+function ensureCosmos() {
+  if (window.Cosmos) return Promise.resolve(window.Cosmos);
+  if (cosmosLoading) return cosmosLoading;
+  cosmosLoading = new Promise((resolve, reject) => {
+    const load = (src) => new Promise((ok, fail) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = ok;
+      s.onerror = () => fail(new Error("не загрузился " + src));
+      document.body.appendChild(s);
+    });
+    load("vendor/three.min.js")
+      .then(() => load("cosmos.js"))
+      .then(() => resolve(window.Cosmos))
+      .catch((err) => { cosmosLoading = null; reject(err); });
+  });
+  return cosmosLoading;
+}
+
 function switchView(name) {
   // Старые ссылки и сохранённые закладки могут звать удалённую вкладку —
   // на неизвестное имя не реагируем, иначе страница останется пустой.
@@ -1187,9 +1212,18 @@ function switchView(name) {
     if (name === "matrix") window.Matrix.open();
     else window.Matrix.close();
   }
-  if (window.Cosmos) {
-    if (name === "cosmos") window.Cosmos.open();
-    else window.Cosmos.close();
+  if (name === "cosmos") {
+    ensureCosmos()
+      .then((C) => { if (C) { C.open(); C.onProfile(); } })
+      .catch((err) => {
+        const box = $("#view-cosmos");
+        if (box) {
+          box.innerHTML = '<div class="empty">Не удалось загрузить сцену: '
+            + String(err.message || err) + ". Проверьте связь и обновите страницу.</div>";
+        }
+      });
+  } else if (window.Cosmos) {
+    window.Cosmos.close();
   }
 
 }

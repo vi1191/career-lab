@@ -1562,4 +1562,75 @@ label.check input[type="checkbox"] {
 .authHint { margin: 0; font-size: 12.5px; color: var(--muted); }
 .authError { margin: 8px 0 0; font-size: 12.5px; color: #f87171; }
 
+/* ------------------------------------------------------ узкий экран */
+/*
+ * До этого блока вёрстка была рассчитана только на десктоп: сайдбар
+ * фиксированные 320 px рядом с контентом, семь кнопок вкладок в одну строку
+ * без переноса. На iPhone (390 px) суммарная ширина вылезала за экран,
+ * страница уезжала в горизонтальный скролл, а правая часть — «Портрет» и
+ * «Космос» — оставалась за краем. Здесь всё перестраивается в одну колонку.
+ */
+@media (max-width: 860px) {
+  /* Семь вкладок не влезают в 390 px: строка прокручивается пальцем, а не
+     растягивает всю страницу. -webkit-overflow-scrolling — инерция в iOS. */
+  .topbar {
+    flex-wrap: wrap; gap: 8px;
+    padding: 8px 12px;
+  }
+  .tabs {
+    order: 3; width: 100%;
+    overflow-x: auto; overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 3px;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; padding: 6px 11px; font-size: 12.5px; }
+
+  .who { margin-left: auto; gap: 6px; min-width: 0; }
+  .who select { max-width: 130px; font-size: 12px; padding: 5px 7px; }
+  .saved { display: none; }        /* «сохранено 12:34» — на телефоне шум */
+  .brand { font-size: 11.5px; letter-spacing: .1em; }
+
+  /* Одна колонка: панель данных рождения сверху, результат под ней. */
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px; padding: 12px;
+  }
+  .sidebar {
+    position: static;
+    padding: 14px;
+    border-radius: 14px;
+  }
+  /* Форма в две колонки даже на телефоне: полей много, а вертикальный
+     скролл до кнопки «Сохранить» был длиннее экрана. */
+  #form { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  #form > label:first-child,
+  #form > label:nth-child(5),
+  #form > .check,
+  #form > button { grid-column: 1 / -1; }
+  #form > .row { grid-column: 1 / -1; }
+
+  /* iOS Safari зумит страницу при фокусе на поле с шрифтом меньше 16 px.
+     Это не косметика: после зума пользователь остаётся с увеличенной
+     страницей и вынужден отдалять её вручную. */
+  input, select, textarea { font-size: 16px; }
+  .authCard input { font-size: 16px; }
+
+  /* Карточки и сетки — по одной в ряд там, где две колонки были тесными. */
+  .matrix-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .ptNav { grid-template-columns: repeat(2, 1fr); }
+  .spaceInfoMatrix { grid-template-columns: 1fr; }
+  .helpTerm { width: 86px; }
+  .modal { padding: 12px; }
+  .card { padding: 14px; border-radius: 14px; }
+}
+
+/* Совсем узкий экран: форма тоже в одну колонку. */
+@media (max-width: 420px) {
+  #form { grid-template-columns: 1fr; }
+  .layout { padding: 9px; gap: 9px; }
+  .topbar { padding: 7px 9px; }
+}
+
 

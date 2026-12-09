@@ -891,7 +891,7 @@ class Handler(BaseHTTPRequestHandler):
             # Keep the tests and B-ac answers when the same person is saved
             # again: editing the birth form must not wipe measured results.
             pid = storage.slugify(data.get("name") or "Без имени",
-                                  data.get("date") or "1991-04-11")
+                                  data.get("date") or "1970-01-01")
             denied, uid = self._writable(pid)
             if denied:
                 return denied

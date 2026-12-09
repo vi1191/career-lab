@@ -356,7 +356,12 @@ def main() -> int:
                         y: r.top + (-p.y * 0.5 + 0.5) * r.height };
           return { gap: Math.hypot(lb.left + lb.width / 2 - dot.x,
                                    lb.top + lb.height / 2 - dot.y),
-                   lead: lead.getBoundingClientRect().width };
+                   // offsetWidth — длина полоски до поворота. getBoundingClientRect
+                   // даёт bbox уже повёрнутой линии: при почти вертикальной
+                   // выноске он сжимается до пары пикселей, и проверка падала
+                   // не из-за картинки, а из-за способа измерения.
+                   lead: lead.offsetWidth,
+                   angle: lead.style.transform };
         }""")
         if callout:
             check("the label stands aside from the dot, not on it",

@@ -740,7 +740,7 @@ def _hh_mm(value) -> float:
 
 if __name__ == "__main__":
     demo = {"id": "demo", "birth": {
-        "name": "Тест", "date": "1991-04-11", "time": "14:00",
+        "name": "Тест", "date": "1995-03-15", "time": "12:30",
         "place": "Москва", "lat": 55.7558, "lon": 37.6173, "utc": 3}}
     payload = cosmos(demo)
     payload_small = cosmos(demo, include_sky=False)

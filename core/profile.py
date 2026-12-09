@@ -99,18 +99,25 @@ def validate(data: dict) -> list[str]:
 
 
 def _default_profile() -> dict:
+    """Демонстрационная анкета для пустого локального режима.
+
+    Данные вымышленные намеренно. Раньше здесь стояли настоящие имя, дата и
+    место рождения владельца проекта — они лежали в открытом репозитории и
+    показывались на экране входа как «чужой профиль без пароля». Никакая
+    анкета из кода не должна выглядеть как чья-то личная.
+    """
     return {
-        "name": "Валерий",
-        "date": "1991-04-11",
-        "time": "14:00",
+        "name": "Анна",
+        "date": "1995-03-15",
+        "time": "12:30",
         "place": "Москва",
         "lat": 55.7558,
         "lon": 37.6173,
         "utc": 3,
         "bac": {
-            "red_leader": 31.69,
-            "blue_analyst": 32.24,
-            "green_partner": 36.07,
+            "red_leader": 34.0,
+            "blue_analyst": 33.0,
+            "green_partner": 33.0,
         },
     }
 
@@ -122,9 +129,9 @@ def build(data: dict) -> dict:
     on the birth date are resolved through core.place (local table ->
     Nominatim -> Moscow fallback).
     """
-    name = data.get("name") or "Валерий"
-    d = date.fromisoformat(data.get("date") or "1991-04-11")
-    hh, mm = _parse_time(data.get("time") or "14:00")
+    name = data.get("name") or "Анна"
+    d = date.fromisoformat(data.get("date") or "1995-03-15")
+    hh, mm = _parse_time(data.get("time") or "12:30")
     place = data.get("place") or "Москва"
 
     # Resolve coordinates + today's offset for the city.
