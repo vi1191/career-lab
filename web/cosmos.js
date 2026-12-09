@@ -869,11 +869,19 @@
   const DRIFT_AU_PER_YEAR = SUN_SPEED_KMS * YEAR_S / AU_KM;
 
   // За какой срок назад рисуем след. Срок ОДИН для всех планет — иначе каждая
-  // жила бы в своём времени. За 12 лет Меркурий наматывает 50 витков, Земля
-  // 12, а Нептун проходит 7 % орбиты: разница пружинек не приём рисовки, а
-  // настоящий закон Кеплера, видимый глазом. Три года назад окно было 4 года
-  // — пружинок не хватало, чтобы глаз успевал прочитать спираль.
-  const FLOW_WINDOW_YEARS = 12;
+  // жила бы в своём времени. За 18 лет Меркурий наматывает 75 витков, Земля
+  // 18, а Нептун проходит 11 % орбиты: разница пружинек не приём рисовки, а
+  // настоящий закон Кеплера, видимый глазом. Окно росло по просьбе владельца
+  // (было 4 года, потом 12): чем длиннее след, тем яснее видно, что спираль
+  // не украшение, а настоящая траектория.
+  const FLOW_WINDOW_YEARS = 18;
+  // Числа в карточке «Движение» считаются из окна, а не вписаны руками: при
+  // смене окна текст не должен разъезжаться с картинкой.
+  const FLOW_MERCURY_TURNS = Math.round(FLOW_WINDOW_YEARS * 365.2422 / 87.969);
+  const FLOW_EARTH_TURNS = FLOW_WINDOW_YEARS;
+  const FLOW_NEPTUNE_PCT = Math.round(FLOW_WINDOW_YEARS / 164.79 * 100);
+  const FLOW_TOTAL_AU = (DRIFT_AU_PER_YEAR * FLOW_WINDOW_YEARS)
+    .toFixed(1).replace(".", ",");
   // «12 лет», а не «12 года»: подписи собираются из константы, и при смене
   // окна согласование должно остаться верным без правки текста.
   const flowYearsRu = (n) => {
@@ -979,21 +987,24 @@
 
       const isEarth = key === "earth";
       const col = new THREE.Color((b && b.color) || "#7dd3fc");
-      if (isEarth) {
-        // Земля — единственная «трубой»: одна яркая спираль читается лучше,
-        // чем восемь одинаковых нитей, по которым глаз не понимает масштаб.
-        const curve = new THREE.CatmullRomCurve3(line);
-        group.add(new THREE.Mesh(
-          new THREE.TubeGeometry(curve, Math.min(900, N * 2), 78, 6, false),
-          new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true,
-            opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })));
-        S.flowEarthPts = line;
-      } else {
-        group.add(new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(line),
-          new THREE.LineBasicMaterial({ color: col, transparent: true,
-            opacity: 0.22, depthWrite: false })));
-      }
+      // Все планеты, включая Землю, рисуются одинаковой тонкой линией: широкая
+      // «труба» у Земли перетягивала на себя взгляд с остальных спиралей и
+      // читалась как отдельный объект, а не как след.
+      //
+      // Яркость следа не должна зависеть от того, что за ним: обычное
+      // альфа-смешивание поверх звёздного неба давало то бледную, то яркую
+      // линию при повороте камеры (менялся фон под ней). Аддитивное смешение
+      // складывает свет линии с фоном, поэтому яркость постоянная; depthTest
+      // выключен, чтобы линия не мерцала от пересечения с кольцами орбит,
+      // которые лежат почти в той же плоскости.
+      const trail = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(line),
+        new THREE.LineBasicMaterial({ color: col, transparent: true,
+          opacity: 0.55, blending: THREE.AdditiveBlending,
+          depthWrite: false, depthTest: false }));
+      trail.renderOrder = 15;   // после звёзд и созвездий, до огня-метки
+      group.add(trail);
+      if (isEarth) S.flowEarthPts = line;
 
       // Засечки раз в год на следе Земли: по ним сразу видно, в какую сторону
       // идёт время, и не нужно объяснять словами «линия ведёт в прошлое».
@@ -2933,13 +2944,13 @@
         По третьему закону Кеплера период растёт как a<sup>3/2</sup>, поэтому
         у Меркурия смещение около 1 а.е., а у Нептуна — 685 а.е.: чем дальше
         планета, тем меньше она похожа на пружинку и больше — на прямую. За
-        ${flowYearsRu(FLOW_WINDOW_YEARS)} Меркурий наматывает 50 витков, Земля — 12,
-        а Нептун проходит всего 7 % своей орбиты.</p>
+        ${flowYearsRu(FLOW_WINDOW_YEARS)} Меркурий наматывает ${FLOW_MERCURY_TURNS} витков,
+        Земля — ${FLOW_EARTH_TURNS}, а Нептун проходит всего ${FLOW_NEPTUNE_PCT} % своей орбиты.</p>
       </div>
       <div class="czCardGrid">
         <div><span>Скорость</span><b>19,7 км/с</b></div>
         <div><span>За год</span><b>4,15 а.е.</b></div>
-        <div><span>За ${flowYearsRu(FLOW_WINDOW_YEARS)}</span><b>49,9 а.е.</b></div>
+        <div><span>За ${flowYearsRu(FLOW_WINDOW_YEARS)}</span><b>${FLOW_TOTAL_AU} а.е.</b></div>
         <div><span>Направление</span><b>Геркулес</b></div>
         <div><span>Апекс</span><b>RA 270°, Dec +30°</b></div>
         <div><span>Над эклиптикой</span><b>+53°</b></div>
@@ -3228,15 +3239,18 @@ $("#cosmosLoading").style.display = "none";
         if (S.flowGroup) S.flowGroup.visible = S.showFlow && S.mode === "system";
         $("#czFlow").classList.toggle("on", S.showFlow);
         if (S.showFlow) {
-          // След за 12 лет уходит назад на 49,9 а.е. — это 17 000 единиц сцены,
-          // впятеро больше прежнего. Вписать его целиком можно только отодвинув
-          // камеру до 21 000, но тогда планеты превращаются в пылинки, а сама
+          // След за 18 лет уходит назад на 74,7 а.е. — это 25 400 единиц сцены
+          // (1 а.е. = 340 единиц). Вписать его целиком можно только отодвинув
+          // камеру за 25 000, но тогда планеты превращаются в пылинки, а сама
           // спираль — в тонкую нить (проверено скриншотом). Поэтому камера
-          // отходит умеренно: ближняя половина спирали читается крупно, дальняя
+          // отходит умеренно: ближняя часть спирали читается крупно, дальняя
           // уходит за кадр — так и должно быть, линия ведёт в прошлое.
-          if (S.mode === "system" && !S.focus && cam.dist < 12000) {
+          // 16 000, а не 12 000: при удлинении следа на половину старая
+          // дистанция показала бы ровно ту же картинку, только с обрезанным
+          // хвостом.
+          if (S.mode === "system" && !S.focus && cam.dist < 16000) {
             cam.target.set(0, 0, 0);
-            cam.dist = 12000;
+            cam.dist = 16000;
             S.fitDist = false;
           }
           openFlowCard();
