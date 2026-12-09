@@ -30,8 +30,17 @@ USER=careerlab
 
 echo "== 1/7 пакеты =="
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq python3 nginx certbot python3-certbot-nginx ufw git rsync
+# Зеркало Ubuntu иногда отдаёт недокачанный индекс («Mirror sync in progress»).
+# На обновлении это не должно валить всю установку: если пакеты уже стоят,
+# работаем с тем, что есть, и ставим только недостающее.
+apt-get update -qq || echo "  списки пакетов не обновились, беру имеющиеся"
+missing=()
+for p in python3 nginx certbot python3-certbot-nginx ufw git rsync; do
+  dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+  apt-get install -y -qq "${missing[@]}"
+fi
 
 # Часовой пояс: статистика «заходы сегодня», дата платежа и графики в консоли
 # считаются по локальному времени процесса. На UTC «сегодня» начиналось бы
