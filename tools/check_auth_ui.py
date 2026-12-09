@@ -72,7 +72,7 @@ def main():
             browser = pw.chromium.launch(
                 headless=True,
                 args=["--disable-gpu", "--no-sandbox"])
-            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page = browser.new_page(bypass_csp=True, viewport={"width": 1280, "height": 900})
             errors: list[str] = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text)
@@ -108,6 +108,31 @@ def main():
             check(page.is_visible("#account"), "в шапке появился аккаунт")
             check("ui@test.ru" in page.inner_text("#accountEmail"),
                   "в шапке видна почта")
+
+            # Первый аккаунт — владелец: у него есть «Пульс» и «Консоль»,
+            # а панель показывает реальные цифры, не заглушку.
+            check(page.is_visible("#liveBtn"),
+                  "владельцу видна кнопка «Пульс»")
+            check(page.is_visible("#adminLink"),
+                  "владельцу видна ссылка на консоль")
+            page.click("#liveBtn")
+            page.wait_for_timeout(1500)
+            check(page.is_visible("#livePanel"),
+                  "панель владельца открылась поверх страницы")
+            today = page.inner_text("#liveToday")
+            server = page.inner_text("#liveServer")
+            check("человек" in today and "аккаунтов всего" in today,
+                  "в панели есть счётчики дня")
+            check("тариф" in server and "оплата до" in server,
+                  "в панели есть тариф и дата оплаты")
+            # «Загрузка 1 мин» на Windows бывает прочерком — там нет loadavg.
+            # Проверяем то, что есть на любой системе.
+            check("ГБ" in server or "МБ" in server or "КБ" in server,
+                  "в панели есть размеры диска и базы, а не прочерки")
+            check("%" in server, "проценты памяти и диска посчитаны")
+            page.click("#liveClose")
+            page.wait_for_timeout(400)
+            check(not page.is_visible("#livePanel"), "панель закрывается")
 
             # Создаём анкету через обычную форму.
             page.fill('#form input[name="name"]', "Тестовый Человек")

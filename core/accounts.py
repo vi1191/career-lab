@@ -76,6 +76,7 @@ def _row_user(row) -> dict:
         "plan": row["plan"],
         "plan_until": row["plan_until"],
         "created_at": row["created_at"],
+        "role": (row["role"] if "role" in row.keys() else "user") or "user",
     }
 
 
@@ -97,6 +98,36 @@ def count_users() -> int:
     return int(row["n"]) if row else 0
 
 
+# ------------------------------------------------------------------- роли
+#
+# Роль меняется только скриптом на сервере (tools/set_owner.py), не через
+# API. Иначе угнанная сессия владельца могла бы назначить сообщника.
+
+def role_of(user_id: int) -> str:
+    row = db._connect().execute(
+        "SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
+    return (row["role"] if row else "user") or "user"
+
+
+def is_owner(user: dict | None) -> bool:
+    return bool(user) and (user.get("role") or "user") == "owner"
+
+
+def set_role(email: str, role: str) -> bool:
+    """Назначить роль по почте. True — если аккаунт найден."""
+    if role not in ("user", "owner"):
+        raise ValueError("роль бывает только user или owner")
+    cur = db._connect().execute(
+        "UPDATE users SET role=? WHERE email=?", (role, (email or "").strip().lower()))
+    return cur.rowcount > 0
+
+
+def owners() -> list[dict]:
+    rows = db._connect().execute(
+        "SELECT * FROM users WHERE role='owner' ORDER BY id").fetchall()
+    return [_row_user(r) for r in rows]
+
+
 def register(email: str, password: str, name: str = "") -> tuple[dict | None, str | None]:
     """Создать аккаунт. Возвращает (пользователь, ошибка)."""
     email = (email or "").strip().lower()
@@ -112,10 +143,10 @@ def register(email: str, password: str, name: str = "") -> tuple[dict | None, st
     conn.execute("BEGIN IMMEDIATE")
     try:
         cur = conn.execute(
-            """INSERT INTO users (email, pass_hash, salt, name, plan, created_at)
-               VALUES (?,?,?,?,'free',?)""",
+            """INSERT INTO users (email, pass_hash, salt, name, plan, created_at, role)
+               VALUES (?,?,?,?,'free',?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
-             _now()))
+             _now(), "owner" if first else "user"))
         user_id = cur.lastrowid
         # Первый зарегистрированный — владелец. Профили, созданные до
         # появления аккаунтов, достаются ему: иначе на сервере они станут
@@ -162,28 +193,58 @@ def set_password(user_id: int, password: str) -> str | None:
 
 # ------------------------------------------------------------------ сессии
 
+def _token_hash(token: str) -> str:
+    """Отпечаток токена сессии.
+
+    Сам токен в базу не пишется: если кто-то прочитает файл базы (бэкап,
+    чужая служба, случайный снапшот), он получит список активных сессий, и
+    каждая из них — готовый ключ к чужому аккаунту. Хранится только SHA-256
+    токена; подобрать по нему исходный строку из 256 случайных бит нельзя.
+    PBKDF2 здесь не нужен: токен случайный и перебору не поддаётся, ему
+    нужна именно необратимость, а не замедление.
+    """
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
 def new_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
     until = (datetime.now() + timedelta(days=SESSION_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     db._connect().execute(
         "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?,?,?,?)",
-        (token, user_id, _now(), until))
+        (_token_hash(token), user_id, _now(), until))
     return token
 
 
 def drop_session(token: str):
-    if token:
-        db._connect().execute("DELETE FROM sessions WHERE token=?", (token,))
+    if not token:
+        return
+    conn = db._connect()
+    conn.execute("DELETE FROM sessions WHERE token=?", (_token_hash(token),))
+    # Старые сессии, заведённые до перехода на хэши, лежат открытым текстом.
+    conn.execute("DELETE FROM sessions WHERE token=?", (token,))
 
 
 def user_by_token(token: str) -> dict | None:
     if not token or len(token) > 100:
         return None
-    row = db._connect().execute(
-        """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+    conn = db._connect()
+    row = conn.execute(
+        """SELECT u.*, s.token AS _tok FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token=? AND s.expires_at > ?""",
-        (token, _now())).fetchone()
-    return _row_user(row) if row else None
+        (_token_hash(token), _now())).fetchone()
+    if not row:
+        # Сессия, заведённая до перехода на хэши. Принимаем её и сразу
+        # перезаписываем отпечатком, чтобы открытых токенов в базе
+        # оставалось всё меньше.
+        row = conn.execute(
+            """SELECT u.*, s.token AS _tok FROM sessions s JOIN users u ON u.id = s.user_id
+               WHERE s.token=? AND s.expires_at > ?""",
+            (token, _now())).fetchone()
+        if not row:
+            return None
+        conn.execute("UPDATE sessions SET token=? WHERE token=?",
+                     (_token_hash(token), token))
+    return _row_user(row)
 
 
 def purge_expired() -> int:

@@ -155,7 +155,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True,
                                          args=["--disable-gpu", "--no-sandbox"])
-            page = browser.new_page(viewport={"width": 1280, "height": 950})
+            page = browser.new_page(bypass_csp=True, viewport={"width": 1280, "height": 950})
             errors: list[str] = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text)

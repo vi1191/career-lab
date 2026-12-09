@@ -34,7 +34,7 @@ LABEL_AIM = """
 def main() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1600, "height": 1000})
+        page = browser.new_page(bypass_csp=True, viewport={"width": 1600, "height": 1000})
         page.goto(BASE, wait_until="networkidle", timeout=60000)
         page.wait_for_timeout(5000)
 

@@ -49,25 +49,27 @@ def check(cond: bool, msg: str):
 # ------------------------------------------------------------------ клиент
 
 def call(path: str, data=None, cookie: str = "", method: str = "",
-         forwarded: str = ""):
-    """Запрос к серверу. Возвращает (код, json, cookie-строка)."""
+         forwarded: str = "", headers_extra: dict | None = None,
+         raw: bool = False):
+    """Запрос к серверу. Возвращает (код, json, cookie-строка, заголовки)."""
     headers = {"Content-Type": "application/json"}
     if cookie:
         headers["Cookie"] = cookie
     if forwarded:
         # Так nginx передаёт адрес настоящего посетителя.
         headers["X-Forwarded-For"] = forwarded
+    headers.update(headers_extra or {})
     body = json.dumps(data).encode("utf-8") if data is not None else None
     verb = method or ("POST" if body is not None else "GET")
     req = urllib.request.Request(BASE + path, data=body, headers=headers,
                                  method=verb)
     try:
         resp = urllib.request.urlopen(req, timeout=15)
-        code, raw, hdrs = resp.status, resp.read(), resp.headers
+        code, raw_body, hdrs = resp.status, resp.read(), resp.headers
     except urllib.error.HTTPError as exc:
-        code, raw, hdrs = exc.code, exc.read(), exc.headers
+        code, raw_body, hdrs = exc.code, exc.read(), exc.headers
     try:
-        payload = json.loads(raw)
+        payload = json.loads(raw_body)
     except ValueError:
         payload = {}
     # Собираем куки в одну строку для следующих запросов.
@@ -78,6 +80,8 @@ def call(path: str, data=None, cookie: str = "", method: str = "",
             jar[name.strip()] = value.strip()
         else:
             jar.pop(name.strip(), None)
+    if raw:
+        return code, payload, "; ".join(f"{k}={v}" for k, v in jar.items()), hdrs
     return code, payload, "; ".join(f"{k}={v}" for k, v in jar.items())
 
 
@@ -283,6 +287,84 @@ def test_forwarded_for():
     check(code == 200 and bool(ck), "другой посетитель может войти")
 
 
+def test_headers():
+    """Заголовки безопасности и HEAD.
+
+    Без них браузер может угадать тип файла и выполнить картинку как
+    скрипт, встроить сайт в чужую рамку и отправить адрес страницы
+    наружу. Это не абстракция: проверяется то, что реально уходит в сеть.
+    """
+    code, _, _, h = call("/", raw=True)
+    check(code == 200, "главная отдаётся")
+    check((h.get("X-Content-Type-Options") or "").lower() == "nosniff",
+          "X-Content-Type-Options: nosniff")
+    check((h.get("X-Frame-Options") or "").upper() == "DENY",
+          "X-Frame-Options: DENY — сайт нельзя встроить в чужую рамку")
+    check("Content-Security-Policy" in h, "Content-Security-Policy на месте")
+    csp = h.get("Content-Security-Policy") or ""
+    check("script-src 'self'" in csp and "unsafe-eval" not in csp,
+          "CSP: скрипты только свои, без unsafe-eval")
+    check((h.get("Referrer-Policy") or "").startswith("strict-origin"),
+          "Referrer-Policy не пускает адрес страницы наружу")
+
+    code, _, _, h = call("/", method="HEAD", raw=True)
+    check(code == 200, "HEAD отвечает 200, а не 501")
+
+
+def test_csrf():
+    """Запрос с чужого сайта не должен менять данные."""
+    code, _, _ = call("/api/auth/login",
+                      {"email": "pervaya@test.ru", "password": PASSWORD},
+                      headers_extra={"Origin": "https://evil.example"})
+    check(code == 403, "вход с чужого Origin отклонён")
+
+    code, _, _ = call("/api/auth/login",
+                      {"email": "pervaya@test.ru", "password": PASSWORD},
+                      headers_extra={"Origin": BASE})
+    check(code in (200, 429), "вход со своего Origin проходит")
+
+
+def test_owner_role():
+    """Первый аккаунт — владелец; консоль ему открыта без второго пароля."""
+    _, j, c = call("/api/auth/login",
+                   {"email": "pervaya@test.ru", "password": PASSWORD})
+    check((j.get("user") or {}).get("role") == "owner",
+          "первый аккаунт получил роль owner")
+    code, j, _ = call("/api/admin/live", cookie=c)
+    check(code == 200 and "today" in j,
+          "владелец видит живые цифры без пароля консоли")
+
+    _, j2, c2 = call("/api/auth/login",
+                     {"email": "vtoraya@test.ru", "password": PASSWORD})
+    check((j2.get("user") or {}).get("role") == "user",
+          "второй аккаунт — обычный пользователь")
+    code, _, _ = call("/api/admin/live", cookie=c2)
+    check(code == 403, "обычному пользователю консоль закрыта")
+    code, _, _ = call("/api/admin/stats", cookie=c2)
+    check(code == 403, "обычному пользователю статистика закрыта")
+
+
+def test_session_token_not_plain(data_dir: str):
+    """В базе лежит отпечаток токена, а не сам токен.
+
+    Иначе любой, кто получит файл базы (бэкап, чужая служба), получит и
+    все активные сессии — готовые ключи к аккаунтам.
+    """
+    import sqlite3
+    db_path = os.path.join(data_dir, "careerlab.db")
+    if not os.path.isfile(db_path):
+        check(False, "база не найдена для проверки токенов")
+        return
+    con = sqlite3.connect(db_path)
+    try:
+        rows = con.execute("SELECT token FROM sessions").fetchall()
+    finally:
+        con.close()
+    check(bool(rows), "сессии в базе есть")
+    check(all(len(r[0]) == 64 for r in rows),
+          "токены в базе — 64-символьные отпечатки SHA-256, не сами токены")
+
+
 # ------------------------------------------------------------------ запуск
 
 def main():
@@ -307,6 +389,10 @@ def main():
         if c1 and c2:
             test_isolation(c1, c2)
             test_logout(c1)
+        test_headers()
+        test_csrf()
+        test_owner_role()
+        test_session_token_not_plain(data_dir)
         test_password_change()
         test_bruteforce()
         test_forwarded_for()

@@ -53,6 +53,11 @@
     <span id="saved" class="saved"></span>
     <button id="masterToggle" class="ghost" title="Полный доступ: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
     <span id="account" class="account" hidden>
+      <button id="liveBtn" class="ghost" title="Живые показатели сайта: нагрузка, посещения, оплата" hidden
+              style="font-size:11px;padding:3px 8px;">Пульс</button>
+      <a id="adminLink" class="ghost" href="/admin" target="_blank" rel="noopener"
+         title="Консоль управления: нагрузка, статистика, оплата" hidden
+         style="font-size:11px;padding:3px 8px;text-decoration:none;">Консоль</a>
       <span id="accountEmail"></span>
       <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;">Выйти</button>
     </span>
@@ -367,6 +372,25 @@
     </div>
   </form>
 </div>
+
+<!-- ------------------------------------------------- панель владельца -->
+<!-- Показывается только аккаунту с ролью owner. висит поверх любой вкладки,
+     поэтому владелец видит, как работает сайт, и одновременно следит за
+     цифрами: переключаться на консоль не нужно. -->
+<aside id="livePanel" class="live hidden" aria-label="Показатели сайта">
+  <div class="liveHead">
+    <b>Пульс сайта</b>
+    <span id="liveAt" class="liveAt"></span>
+    <button type="button" class="modalClose" id="liveClose" aria-label="Закрыть">×</button>
+  </div>
+  <div class="liveBody" id="liveBody">
+    <div class="liveGrid" id="liveToday"></div>
+    <div class="liveGrid" id="liveServer"></div>
+    <p class="liveVerdict" id="liveVerdict"></p>
+    <a class="liveMore" href="/admin" target="_blank" rel="noopener">
+      Полная консоль: графики, деньги, копии →</a>
+  </div>
+</aside>
 
 <!-- three.js (654 КБ) и cosmos.js (153 КБ) грузятся лениво, только когда
      открыта вкладка «Космос»: на «Профиле» они не нужны, а по мобильному

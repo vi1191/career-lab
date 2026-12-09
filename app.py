@@ -31,6 +31,7 @@ from core import accounts                                          # noqa: E402
 from core import backup                                            # noqa: E402
 from core import load                                              # noqa: E402
 from core import hosting                                           # noqa: E402
+from core import live                                              # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -166,6 +167,46 @@ def _visitor_ip(headers, remote: str) -> str:
     return remote
 
 
+def _is_https(headers) -> bool:
+    """Пришёл ли запрос по HTTPS.
+
+    Приложение всегда стоит за nginx, поэтому схему сообщает заголовок
+    X-Forwarded-Proto. Локальный запуск идёт по HTTP, и там Secure-куку
+    браузер молча выбросил бы — вход перестал бы работать. Поэтому флаг
+    включается только когда HTTPS действительно есть.
+    """
+    proto = (headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    return proto == "https"
+
+
+# Заголовки безопасности. Отдаются на каждый ответ, включая ошибки:
+# без них браузер может угадывать тип файла, встраивать сайт в чужой
+# iframe и отправлять адрес страницы наружу по Referer.
+def _security_headers(headers) -> list[tuple[str, str]]:
+    out = [
+        # Запрет угадывать MIME: иначе .json можно выдать за HTML и выполнить.
+        ("X-Content-Type-Options", "nosniff"),
+        # Сайт нельзя встроить в чужую рамку — защита от кликджекинга.
+        ("X-Frame-Options", "DENY"),
+        ("Referrer-Policy", "strict-origin-when-cross-origin"),
+        # Геолокация, камера и микрофон приложению не нужны вовсе.
+        ("Permissions-Policy", "geolocation=(), microphone=(), camera=()"),
+        # Строгий CSP: скрипты только свои, кадров нет, форма уходит только
+        # на свой адрес. 'unsafe-inline' оставлен для стилей — их в проекте
+        # много и они задаются из JS через атрибут style.
+        ("Content-Security-Policy",
+         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+         "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
+         "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
+         "form-action 'self'"),
+    ]
+    if _is_https(headers):
+        # Браузер год не будет пробовать http для этого домена.
+        out.append(("Strict-Transport-Security",
+                    "max-age=31536000; includeSubDomains"))
+    return out
+
+
 
 RE_PROFILE = re.compile(r"^/api/profiles/([^/]+)$")
 RE_PORTRAIT = re.compile(r"^/api/profiles/([^/]+)/portrait$")
@@ -219,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Accept-Encoding")
         if encoding:
             self.send_header("Content-Encoding", encoding)
+        for key, value in _security_headers(self.headers):
+            self.send_header(key, value)
         for key, value in (extra or []):
             self.send_header(key, value)
         self.end_headers()
@@ -313,21 +356,34 @@ class Handler(BaseHTTPRequestHandler):
     def _session_cookie(self, token: str, max_age: int | None = None) -> str:
         # HttpOnly — скрипт на странице токен не прочитает. SameSite=Lax
         # не отдаёт куку при переходе с чужого сайта (защита от CSRF).
-        # Secure добавим, когда включим HTTPS: по HTTP браузер её отбросит.
+        # Secure ставится только на HTTPS: по HTTP браузер такую куку
+        # молча выбросит, и локальный запуск потеряет вход.
         age = max_age if max_age is not None else accounts.SESSION_DAYS * 86400
+        secure = "; Secure" if _is_https(self.headers) else ""
         return (f"{accounts.COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; "
-                f"Max-Age={age}")
+                f"Max-Age={age}{secure}")
 
     def _auth_routes(self, path: str, data: dict):
         """POST-маршруты входа и регистрации."""
         if path == "/api/auth/register":
             if not MULTIUSER:
                 return self._error("здесь не нужна регистрация", 400)
+            # Регистрация стоит дороже входа: бот, который пройдёт её,
+            # оставит запись в базе навсегда. Поэтому лимит отдельный и
+            # жёстче, чем для подбора пароля.
+            key = "reg:" + _visitor_ip(self.headers, self.client_address[0])
+            wait = accounts.locked_out(key)
+            if wait:
+                return self._json(
+                    {"ok": False,
+                     "error": f"слишком много регистраций, подождите {wait // 60 + 1} мин"}, 429)
             user, err = accounts.register(str(data.get("email") or ""),
                                           str(data.get("password") or ""),
                                           str(data.get("name") or ""))
             if err:
+                accounts.note_attempt(key, failed=True)
                 return self._json({"ok": False, "error": err}, 400)
+            accounts.note_attempt(key, failed=False)
             return self._json({"ok": True, "user": user},
                               extra=[("Set-Cookie",
                                       self._session_cookie(accounts.new_session(user["id"])))])
@@ -387,6 +443,32 @@ class Handler(BaseHTTPRequestHandler):
         scheme = proto if proto in ("http", "https") else "http"
         return f"{scheme}://{host}/"
 
+    def _same_origin(self) -> bool:
+        """Разрешён ли этот изменяющий запрос.
+
+        Браузер при POST с чужой страницы всегда ставит Origin (а старые
+        версии — хотя бы Referer) с адресом той страницы. Если адрес чужой,
+        запрос пришёл не с нашего сайта: например, форма на стороннем ресурсе
+        пытается войти или удалить анкету от имени вошедшего человека.
+
+        Отсутствие обоих заголовков не считается отказом: их не шлют
+        консольные клиенты и часть тестов, а подделать отсутствие проще, чем
+        подделать совпадение. Решающую роль играет кука SameSite=Lax,
+        которая при межсайтовом POST вообще не уходит.
+        """
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return True
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        referer = (self.headers.get("Referer") or "").strip().lower()
+        for raw in (origin, referer):
+            if not raw:
+                continue
+            got = (urlparse(raw).netloc or "").lower()
+            if got and got != host:
+                return False
+        return True
+
     def _visitor(self, query: dict) -> tuple[str, str | None]:
         """cid посетителя + кука, если его ещё нет. Пишет визит один раз.
 
@@ -404,8 +486,14 @@ class Handler(BaseHTTPRequestHandler):
         cookie = None
         if not cid or not analytics.valid_cid(cid):
             cid = analytics.new_cid()
-            cookie = f"kl_cid={cid}; Path=/; Max-Age=31536000; SameSite=Lax"
-        analytics.record("visit", cid, src=src, dev=dev)
+            # HttpOnly: счётчик читает только сервер, скрипту на странице он
+            # не нужен — код посетителя не должен уметь подменять чужую
+            # статистику.
+            secure = "; Secure" if _is_https(self.headers) else ""
+            cookie = (f"kl_cid={cid}; Path=/; HttpOnly; Max-Age=31536000; "
+                      f"SameSite=Lax{secure}")
+        if self.command != "HEAD":
+            analytics.record("visit", cid, src=src, dev=dev)
         self._cid = cid
         return cid, cookie
 
@@ -425,6 +513,19 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             # Ответ мог оборваться на середине: соединение закрываем,
             # чтобы хвост не прочитался как начало следующего запроса.
+            self.close_connection = True
+
+    def do_HEAD(self):
+        """HEAD как GET без тела.
+
+        Без этого метода сервер отвечал 501 на любой HEAD, а так проверяют
+        доступность сайта мониторинги и часть поисковых краулеров: для них
+        «сайт лежит» выглядело как правда. Тело не отправляет _send, а
+        события посещений HEAD не порождает: это не человек.
+        """
+        try:
+            self._get()
+        except Exception:
             self.close_connection = True
 
     def _get(self):
@@ -701,13 +802,24 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------- admin helpers
     def _admin_ok(self) -> bool:
-        return adminauth.from_cookie(self.headers.get("Cookie"))
+        """Есть ли доступ к консоли.
+
+        Два пути. Первый — пароль администратора (кука kl_admin): так заходят
+        с чистого браузера, без аккаунта. Второй — вход под аккаунтом
+        владельца: роль owner выдаётся один раз скриптом на сервере, и тогда
+        не нужно помнить второй пароль и можно смотреть статистику, не
+        выходя из приложения.
+        """
+        if adminauth.from_cookie(self.headers.get("Cookie")):
+            return True
+        return accounts.is_owner(self._user())
 
     def _admin_get(self, path: str, query: dict):
         if path == "/api/admin/session":
             # Не 403: страница входа проверяет сессию при загрузке, и красная
             # ошибка в консоли браузера сбивала бы с толку.
-            return self._json({"ok": self._admin_ok()})
+            return self._json({"ok": self._admin_ok(),
+                               "owner": accounts.is_owner(self._user())})
         if not self._admin_ok():
             return self._error("нужен вход", 403)
         if path == "/api/admin/stats":
@@ -731,6 +843,10 @@ class Handler(BaseHTTPRequestHandler):
             # Тариф сервера и его оплата. Отдельно от /load: там числа,
             # здесь — деньги и календарь.
             return self._json(hosting.summary())
+        if path == "/api/admin/live":
+            # Живая панель владельца: маленький словарь, который приложение
+            # обновляет раз в несколько секунд, не перезагружая страницу.
+            return self._json(live.snapshot())
         return self._error("неизвестный запрос", 404)
 
     def _admin_post(self, path: str, data: dict):
@@ -749,8 +865,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "неверный пароль"}, 403)
             adminauth.note_attempt(key, failed=False)
             token = adminauth.issue_token()
+            secure = "; Secure" if _is_https(self.headers) else ""
             cookie = (f"{adminauth.COOKIE}={token}; Path=/; HttpOnly; "
-                      f"Max-Age={adminauth.SESSION_DAYS * 86400}; SameSite=Lax")
+                      f"Max-Age={adminauth.SESSION_DAYS * 86400}; SameSite=Lax{secure}")
             return self._json({"ok": True}, extra=[("Set-Cookie", cookie)])
 
         if not self._admin_ok():
@@ -835,6 +952,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self):
         path = unquote(urlparse(self.path).path)
+        if not self._same_origin():
+            return self._error("запрос с чужого сайта отклонён", 403)
 
         try:
             data = self._body()
@@ -979,6 +1098,8 @@ class Handler(BaseHTTPRequestHandler):
     def _delete(self):
         if DEMO:
             return self._error("демонстрационный режим: изменения выключены", 403)
+        if not self._same_origin():
+            return self._error("запрос с чужого сайта отклонён", 403)
         path = unquote(urlparse(self.path).path)
         m = RE_PROFILE.match(path)
         if not m:

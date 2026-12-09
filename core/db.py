@@ -57,7 +57,10 @@ CREATE TABLE IF NOT EXISTS users (
     plan        TEXT NOT NULL DEFAULT 'free',
     plan_until  TEXT,
     created_at  TEXT NOT NULL,
-    last_seen   TEXT
+    last_seen   TEXT,
+    -- 'user' или 'owner'. Владелец видит консоль управления и статистику.
+    -- Роль меняется только скриптом на сервере, не через API.
+    role        TEXT NOT NULL DEFAULT 'user'
 );
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
@@ -105,6 +108,26 @@ def init():
     """Создать схему. Вызывается при старте, повторный вызов безопасен."""
     conn = _connect()
     conn.executescript(SCHEMA)
+    _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Довести старую базу до текущей схемы, не теряя данные.
+
+    CREATE TABLE IF NOT EXISTS не добавляет новые колонки в уже
+    существующую таблицу, поэтому каждая такая колонка проверяется
+    отдельно. Всё, что здесь делается, — безопасно повторять.
+    """
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "role" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+        # Первый зарегистрированный — владелец: на сервере это аккаунт
+        # хозяина, он и должен получить консоль.
+        row = conn.execute(
+            "SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
+        if row:
+            conn.execute("UPDATE users SET role='owner' WHERE id=?", (row["id"],))
 
 
 def close_thread() -> None:

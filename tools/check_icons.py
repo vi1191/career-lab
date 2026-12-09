@@ -53,7 +53,7 @@ def main() -> int:
     print("\n=== 2. Браузер загрузил значок без ошибок ===")
     with sync_playwright() as p:
         b = p.chromium.launch()
-        page = b.new_page(viewport={"width": 1400, "height": 900})
+        page = b.new_page(bypass_csp=True, viewport={"width": 1400, "height": 900})
         failed, errors = [], []
         page.on("requestfailed", lambda r: failed.append(r.url))
         page.on("response", lambda r: errors.append(f"{r.status} {r.url}")

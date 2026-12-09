@@ -1562,6 +1562,68 @@ label.check input[type="checkbox"] {
 .authHint { margin: 0; font-size: 12.5px; color: var(--muted); }
 .authError { margin: 8px 0 0; font-size: 12.5px; color: #f87171; }
 
+/* ------------------------------------------------- панель владельца */
+/*
+ * Висит поверх страницы справа, не сдвигая ни одну вкладку: владелец
+ * смотрит, как выглядит сайт, и одновременно видит цифры. Ширина
+ * ограничена, на телефоне панель разворачивается на весь экран.
+ */
+.live {
+  position: fixed; z-index: 60;
+  top: 64px; right: 16px;
+  width: 340px; max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 84px);
+  display: flex; flex-direction: column;
+  background: rgba(13, 20, 34, .97);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+}
+.live.hidden { display: none; }
+.liveHead {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 12px; border-bottom: 1px solid var(--line);
+}
+.liveHead b { font-size: 13px; letter-spacing: .02em; }
+.liveAt { margin-left: auto; font-size: 11px; color: var(--muted); }
+.liveHead .modalClose {
+  position: static; margin: 0; width: 26px; height: 26px;
+  display: grid; place-items: center; font-size: 18px;
+  background: transparent; border: 0; color: var(--muted); cursor: pointer;
+}
+.liveHead .modalClose:hover { color: var(--text); }
+.liveBody { padding: 11px 12px 13px; overflow-y: auto; }
+.liveGrid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px; margin-bottom: 9px;
+}
+.liveCell {
+  background: rgba(4, 8, 16, .55);
+  border: 1px solid var(--line); border-radius: 9px;
+  padding: 7px 9px; min-width: 0;
+}
+.liveCell b {
+  display: block; font-size: 15px; line-height: 1.15;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.liveCell span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.liveCell.warn b { color: var(--warn); }
+.liveCell.bad b { color: var(--bad); }
+.liveVerdict {
+  margin: 0 0 9px; font-size: 11.5px; line-height: 1.4;
+  padding: 7px 9px; border-radius: 8px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.liveVerdict.ok { color: var(--ok); border-color: rgba(52, 211, 153, .35); }
+.liveVerdict.warn { color: var(--warn); border-color: rgba(251, 191, 36, .35); }
+.liveVerdict.bad { color: var(--bad); border-color: rgba(248, 113, 113, .4); }
+.liveMore {
+  display: block; font-size: 11.5px; color: var(--accent);
+  text-decoration: none; padding-top: 2px;
+}
+.liveMore:hover { text-decoration: underline; }
+
 /* ------------------------------------------------------ узкий экран */
 /*
  * До этого блока вёрстка была рассчитана только на десктоп: сайдбар
@@ -1624,6 +1686,11 @@ label.check input[type="checkbox"] {
   .helpTerm { width: 86px; }
   .modal { padding: 12px; }
   .card { padding: 14px; border-radius: 14px; }
+
+  /* Панель владельца на телефоне — на всю ширину, иначе 340 px не влезают
+     между краем экрана и шапкой. */
+  .live { top: 56px; right: 8px; left: 8px; width: auto;
+          max-height: calc(100vh - 68px); }
 }
 
 /* Совсем узкий экран: форма тоже в одну колонку. */

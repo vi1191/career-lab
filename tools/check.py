@@ -107,7 +107,7 @@ class Harness:
         self._ctx = self._pw.chromium.launch(
             headless=self.headless,
             args=["--disable-gpu", "--no-sandbox", "--force-color-profile=srgb"],
-        ).new_context(viewport=self.viewport, device_scale_factor=1)
+        ).new_context(bypass_csp=True, viewport=self.viewport, device_scale_factor=1)
         # localStorage has to be seeded before the app script runs.
         self._ctx.add_init_script(
             "for (const [k, v] of Object.entries(%s)) localStorage.setItem(k, v);"

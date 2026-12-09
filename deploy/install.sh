@@ -28,7 +28,7 @@ APP=/opt/careerlab
 DATA=/var/lib/careerlab
 USER=careerlab
 
-echo "== 1/7 пакеты =="
+echo "== 1/8 пакеты =="
 export DEBIAN_FRONTEND=noninteractive
 # Зеркало Ubuntu иногда отдаёт недокачанный индекс («Mirror sync in progress»).
 # На обновлении это не должно валить всю установку: если пакеты уже стоят,
@@ -49,13 +49,13 @@ if [ "$(timedatectl show -p Timezone --value 2>/dev/null)" != "Europe/Moscow" ];
   timedatectl set-timezone Europe/Moscow || true
 fi
 
-echo "== 2/7 пользователь $USER =="
+echo "== 2/8 пользователь $USER =="
 if ! id "$USER" >/dev/null 2>&1; then
   # Своя группа: база не должна быть доступна даже на чтение чужим службам.
   useradd --system --user-group --home "$APP" --shell /usr/sbin/nologin "$USER"
 fi
 
-echo "== 3/7 файлы приложения =="
+echo "== 3/8 файлы приложения =="
 mkdir -p "$APP"
 # Копируем всё, кроме пользовательских данных и служебного мусора.
 rsync -a --delete \
@@ -74,20 +74,20 @@ done
 chown -R root:root "$APP"
 chmod -R a+rX "$APP"
 
-echo "== 4/7 данные в $DATA =="
+echo "== 4/8 данные в $DATA =="
 mkdir -p "$DATA"
 # База и копии доступны только самому приложению: ни nginx, ни другие
 # службы их не читают.
 chown -R "$USER":"$USER" "$DATA"
 chmod 750 "$DATA"
 
-echo "== 5/7 служба =="
+echo "== 5/8 служба =="
 install -m 644 "$APP/deploy/careerlab.service" /etc/systemd/system/careerlab.service
 systemctl daemon-reload
 systemctl enable careerlab
 systemctl restart careerlab
 
-echo "== 6/7 nginx и файрвол =="
+echo "== 6/8 nginx и файрвол =="
 sed "s/example\.ru/$DOMAIN/g" "$APP/deploy/nginx.conf" \
   > /etc/nginx/sites-available/careerlab
 ln -sf /etc/nginx/sites-available/careerlab /etc/nginx/sites-enabled/careerlab
@@ -99,7 +99,7 @@ ufw allow OpenSSH >/dev/null
 ufw allow 'Nginx Full' >/dev/null
 ufw --force enable >/dev/null
 
-echo "== 7/7 HTTPS =="
+echo "== 7/8 HTTPS =="
 # Если DNS ещё не указывает на этот сервер, certbot не сможет проверить
 # домен. Это не повод валить установку: сайт уже работает по http.
 if certbot --nginx -d "$DOMAIN" -d "www.$DOMAIN" \
@@ -110,6 +110,58 @@ else
   echo "Сертификат пока не выпущен — обычно потому, что домен ещё не"
   echo "указывает на этот сервер. Повторите позже:"
   echo "  sudo certbot --nginx -d $DOMAIN -d www.$DOMAIN"
+fi
+
+echo "== 8/8 доступ на сервер =="
+# Публичный сервер сканируют непрерывно: подбор по паролю идёт сутками.
+# Ключ SSH надёжнее пароля, поэтому вход по паролю отключаем — НО только
+# когда ключ уже добавлен, иначе эта же команда закроет вам вход.
+if [ -s /root/.ssh/authorized_keys ]; then
+  mkdir -p /etc/ssh/sshd_config.d
+  cat > /etc/ssh/sshd_config.d/99-careerlab.conf <<'SSHCONF'
+# Включено install.sh Career Lab. Вход только по ключу.
+# Вернуть пароль: удалить этот файл и systemctl restart ssh.
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MaxAuthTries 4
+LoginGraceTime 30
+SSHCONF
+  # Проверка конфигурации до перезапуска: с битым sshd легко остаться
+  # без доступа к серверу.
+  if sshd -t; then
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd
+    echo "SSH: вход по паролю отключён, только ключ."
+  else
+    rm -f /etc/ssh/sshd_config.d/99-careerlab.conf
+    echo "Конфигурация sshd после правки не прошла проверку — откатились."
+  fi
+else
+  echo "Ключей в /root/.ssh/authorized_keys нет — SSH не трогаем."
+  echo "Иначе отключение пароля осталось бы без запасного входа."
+fi
+
+# Блокировка повторных неудачных входов по всей системе.
+if command -v fail2ban-client >/dev/null 2>&1 || apt-get install -y -qq fail2ban; then
+  cat > /etc/fail2ban/jail.d/careerlab.conf <<'F2B'
+[sshd]
+enabled = true
+port = 22
+maxretry = 5
+findtime = 10m
+bantime = 2h
+backend = systemd
+F2B
+  systemctl enable fail2ban >/dev/null 2>&1
+  systemctl restart fail2ban 2>/dev/null \
+    && echo "fail2ban: 5 неудачных входов за 10 минут — бан на 2 часа." \
+    || echo "fail2ban установлен, но не запустился — проверьте journalctl -u fail2ban."
+fi
+
+# Копии базы лежат рядом с самой базой и содержат анкеты людей.
+if [ -d "$DATA/backups" ]; then
+  chmod 750 "$DATA/backups"
+  chmod 600 "$DATA/backups"/* 2>/dev/null || true
 fi
 
 echo

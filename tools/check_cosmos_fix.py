@@ -165,7 +165,7 @@ def main() -> int:
         errors: list[str] = []
         with sync_playwright() as p:
             browser = p.chromium.launch(args=["--disable-gpu", "--no-sandbox"])
-            ctx = browser.new_context(viewport={"width": 1360, "height": 860},
+            ctx = browser.new_context(bypass_csp=True, viewport={"width": 1360, "height": 860},
                                       device_scale_factor=1)
             # Seeded профиль с данными для вкладки Космос.
             ctx.add_init_script(

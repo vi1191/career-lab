@@ -1321,7 +1321,98 @@ function renderAccount() {
   if (!box) return;
   const show = auth.multiuser && auth.user;
   box.hidden = !show;
-  if (show) $("#accountEmail").textContent = auth.user.email;
+  if (!show) return;
+  $("#accountEmail").textContent = auth.user.email;
+  // Роль owner выдаётся на сервере (tools/set_owner.py). Кнопки чужому
+  // человеку не показываются: доступ всё равно проверяет сервер, но
+  // лишний вход в консоль не должен даже мелькать в интерфейсе.
+  const owner = (auth.user.role || "user") === "owner";
+  const admin = $("#adminLink");
+  if (admin) admin.hidden = !owner;
+  const pulse = $("#liveBtn");
+  if (pulse) pulse.hidden = !owner;
+  if (owner) startLive();
+}
+
+// ------------------------------------------------------- панель владельца
+//
+// Владельцу нужно одновременно смотреть, как выглядит сайт для человека,
+// и видеть, что на нём происходит. Отдельная страница консоли для этого
+// не годится: переключение туда-сюда сбивает. Поэтому панель живёт поверх
+// любого экрана и опрашивает сервер, пока открыта. Закрытая — не опрашивает
+// вовсе, чтобы не создавать нагрузку, которую сама консоль и показывает.
+
+let liveTimer = null;
+
+function startLive() {
+  const btn = $("#liveBtn");
+  if (!btn || btn.dataset.bound === "1") return;
+  btn.dataset.bound = "1";
+  btn.onclick = () => {
+    const panel = $("#livePanel");
+    if (panel.classList.contains("hidden")) {
+      panel.classList.remove("hidden");
+      refreshLive();
+      liveTimer = setInterval(refreshLive, 10000);
+    } else {
+      panel.classList.add("hidden");
+      clearInterval(liveTimer);
+      liveTimer = null;
+    }
+  };
+  const close = $("#liveClose");
+  if (close) close.onclick = () => $("#liveBtn").click();
+}
+
+const liveCell = (label, value, cls) =>
+  `<div class="liveCell${cls ? " " + cls : ""}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+
+async function refreshLive() {
+  let d;
+  try { d = await api.get("/api/admin/live"); }
+  catch (e) {
+    const box = $("#liveBody");
+    if (box) box.innerHTML = '<p class="liveVerdict">Нет доступа к цифрам: '
+      + esc(e.message) + "</p>";
+    return;
+  }
+  const t = d.today || {};
+  $("#liveAt").textContent = "обновлено в " + (d.at || "");
+  $("#liveToday").innerHTML = [
+    liveCell("зашли сегодня", t.visits ?? 0),
+    liveCell("человек", t.people ?? 0),
+    liveCell("открыли вкладку", t.tabs ?? 0),
+    liveCell("прошли тест", t.tests ?? 0),
+    liveCell("регистраций", t.signups ?? 0),
+    liveCell("аккаунтов всего", d.users ?? 0),
+  ].join("");
+  const mem = d.mem_used_pct;
+  const disk = d.disk_used_pct;
+  $("#liveServer").innerHTML = [
+    liveCell("запросов/мин", d.rps ?? 0),
+    liveCell("пик за сессию", d.rps_peak ?? 0),
+    liveCell("память", mem == null ? "—" : mem + " %",
+             mem > 88 ? "bad" : mem > 70 ? "warn" : ""),
+    liveCell("диск занят", disk == null ? "—" : disk + " %",
+             disk > 90 ? "bad" : disk > 75 ? "warn" : ""),
+    liveCell("свободно на диске", d.disk_free_human || "—"),
+    liveCell("загрузка 1 мин", d.load1 == null ? "—" : d.load1),
+    liveCell("анкет", d.profiles ?? 0),
+    liveCell("сессий", d.sessions ?? 0),
+    liveCell("база", d.db_human || "—"),
+    liveCell("работает без перезапуска", d.uptime_human || "—"),
+    liveCell("тариф", d.plan || "—"),
+    liveCell("оплата до", (d.plan_until || "—") + " (" + (d.days_left ?? "?") + " дн.)",
+             (d.days_left ?? 99) < 5 ? "warn" : ""),
+  ].join("");
+  const v = d.verdict || {};
+  const level = v.level || "ok";
+  const parts = [];
+  if (v.title) parts.push(v.title);
+  if ((v.reasons || []).length) parts.push(v.reasons.join(" · "));
+  else if ((v.attn || []).length && level === "ok") parts.push(v.attn[0]);
+  $("#liveVerdict").textContent = parts.join(" — ");
+  $("#liveVerdict").className = "liveVerdict " + level;
 }
 
 if ($("#authForm")) {
