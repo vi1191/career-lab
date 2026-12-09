@@ -365,6 +365,46 @@ def test_session_token_not_plain(data_dir: str):
           "токены в базе — 64-символьные отпечатки SHA-256, не сами токены")
 
 
+def test_live_counts_stable(data_dir: str):
+    """Повторный замер нагрузки не обнуляет анкеты и сессии.
+
+    Соединение SQLite живёт в потоке и переиспользуется. Если закрыть его
+    после одного чтения (так и было в core/load.py), следующий замер получает
+    закрытое соединение, падает в except и отдаёт нули — панель «Пульс»
+    показывает «анкет: 0» до самой перезагрузки службы.
+    """
+    import sqlite3
+    py = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+    if not os.path.exists(py):
+        py = sys.executable
+    env = dict(os.environ, KL_DATA_DIR=data_dir, KL_MULTIUSER="1")
+    code = ("from core import load\n"
+            "a = load.snapshot(); load.invalidate()\n"
+            "b = load.snapshot(); load.invalidate()\n"
+            "c = load.snapshot()\n"
+            "print(a['profiles'], a['sessions'], b['profiles'], b['sessions'], "
+            "c['profiles'], c['sessions'])\n")
+    try:
+        r = subprocess.run([py, "-c", code], cwd=ROOT, env=env,
+                           capture_output=True, text=True, timeout=90)
+        got = [int(x) for x in r.stdout.split()]
+    except Exception as e:
+        check(False, f"замер нагрузки не получился: {e}")
+        return
+    con = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
+    try:
+        real = (con.execute("SELECT COUNT(*) FROM profiles").fetchone()[0],
+                con.execute("SELECT COUNT(*) FROM sessions WHERE expires_at > ?",
+                            (time.strftime("%Y-%m-%dT%H:%M:%S"),)).fetchone()[0])
+    finally:
+        con.close()
+    check(len(got) == 6, f"замер вернул шесть чисел ({got})")
+    check(got[0] == got[2] == got[4] == real[0],
+          f"анкеты видны во всех трёх замерах ({real[0]}, {got[::2]})")
+    check(got[1] == got[3] == got[5] == real[1],
+          f"сессии видны во всех трёх замерах ({real[1]}, {got[1::2]})")
+
+
 # ------------------------------------------------------------------ запуск
 
 def main():
@@ -393,6 +433,7 @@ def main():
         test_csrf()
         test_owner_role()
         test_session_token_not_plain(data_dir)
+        test_live_counts_stable(data_dir)
         test_password_change()
         test_bruteforce()
         test_forwarded_for()

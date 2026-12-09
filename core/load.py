@@ -168,14 +168,14 @@ def _db_stats() -> tuple[int, int, int]:
     profiles = 0
     sessions = 0
     try:
+        # Соединение не закрываем: оно живёт в потоке и переиспользуется.
+        # Закрыть его здесь — значит оставить в потоке ссылку на закрытую
+        # базу, и следующий замер молча получил бы нули.
         conn = db._connect()
-        try:
-            profiles = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
-            sessions = conn.execute(
-                "SELECT COUNT(*) FROM sessions WHERE expires_at > ?",
-                (db.now(),)).fetchone()[0]
-        finally:
-            conn.close()
+        profiles = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
+        sessions = conn.execute(
+            "SELECT COUNT(*) FROM sessions WHERE expires_at > ?",
+            (db.now(),)).fetchone()[0]
     except Exception:
         # Базы ещё нет или схема другая — это не повод ронять консоль.
         pass
