@@ -1390,7 +1390,7 @@ async function refreshLive() {
   const disk = d.disk_used_pct;
   $("#liveServer").innerHTML = [
     liveCell("запросов/мин", d.rps ?? 0),
-    liveCell("пик за сессию", d.rps_peak ?? 0),
+    liveCell("пик запросов/мин", d.rps_peak ?? 0),
     liveCell("память", mem == null ? "—" : mem + " %",
              mem > 88 ? "bad" : mem > 70 ? "warn" : ""),
     liveCell("диск занят", disk == null ? "—" : disk + " %",
@@ -1402,7 +1402,9 @@ async function refreshLive() {
     liveCell("база", d.db_human || "—"),
     liveCell("работает без перезапуска", d.uptime_human || "—"),
     liveCell("тариф", d.plan || "—"),
-    liveCell("оплата до", (d.plan_until || "—") + " (" + (d.days_left ?? "?") + " дн.)",
+    liveCell("оплата до", d.plan_until || "—",
+             (d.days_left ?? 99) < 5 ? "warn" : ""),
+    liveCell("осталось дней", d.days_left ?? "—",
              (d.days_left ?? 99) < 5 ? "warn" : ""),
   ].join("");
   const v = d.verdict || {};

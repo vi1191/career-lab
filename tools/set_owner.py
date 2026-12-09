@@ -6,8 +6,9 @@
 
 Запуск на сервере (от пользователя careerlab, у которого есть доступ к базе):
 
-    sudo -u careerlab /opt/careerlab/.venv/bin/python tools/set_owner.py
-    sudo -u careerlab /opt/careerlab/.venv/bin/python tools/set_owner.py --email a@b.ru
+    cd /opt/careerlab
+    sudo -u careerlab KL_DATA_DIR=/var/lib/careerlab python3 tools/set_owner.py
+    sudo -u careerlab KL_DATA_DIR=/var/lib/careerlab python3 tools/set_owner.py --email a@b.ru
 
 Без аргументов печатает, кто сейчас владелец и какие есть аккаунты.
 """

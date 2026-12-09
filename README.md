@@ -529,7 +529,7 @@ JSON-файлы, но при двух одновременных сохране�
 диск, нагрузка) и вердикт «всё хорошо / внимание / плохо». Обновляется раз в
 10 секунд, пока панель открыта, и не мешает работать: статистику и приложение
 видно одновременно, ничего не переключая. Данные отдаёт `GET /api/admin/live`;
-обычному пользователю он отвечает 404.
+обычному пользователю он отвечает 403.
 
 Строгая политика безопасности (CSP) запрещает встроенные скрипты, поэтому
 скрипт консоли вынесен в отдельный файл `web/admin.js` — внутри `admin.html`
@@ -602,9 +602,10 @@ JSON-файлы, но при двух одновременных сохране�
 снять роль можно только на сервере, из командной строки:
 
 ```bash
-sudo -u careerlab /opt/careerlab/.venv/bin/python tools/set_owner.py --list
-sudo -u careerlab /opt/careerlab/.venv/bin/python tools/set_owner.py --email я@почта.ру
-sudo -u careerlab /opt/careerlab/.venv/bin/python tools/set_owner.py --email я@почта.ру --revoke
+cd /opt/careerlab
+sudo -u careerlab KL_DATA_DIR=/var/lib/careerlab python3 tools/set_owner.py --list
+sudo -u careerlab KL_DATA_DIR=/var/lib/careerlab python3 tools/set_owner.py --email я@почта.ру
+sudo -u careerlab KL_DATA_DIR=/var/lib/careerlab python3 tools/set_owner.py --email я@почта.ру --revoke
 ```
 
 Сессии хранятся в базе не открытым токеном, а его отпечатком SHA-256: утечка

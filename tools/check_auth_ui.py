@@ -130,6 +130,17 @@ def main():
             check("ГБ" in server or "МБ" in server or "КБ" in server,
                   "в панели есть размеры диска и базы, а не прочерки")
             check("%" in server, "проценты памяти и диска посчитаны")
+
+            # На телефоне панель встаёт на всю ширину и не растягивает
+            # страницу вбок: иначе её пришлось бы сдвигать пальцем.
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_timeout(600)
+            width = page.evaluate("document.documentElement.scrollWidth")
+            check(width <= 390, f"на телефоне страница не шире экрана ({width} px)")
+            check(page.is_visible("#livePanel"), "на телефоне панель по-прежнему видна")
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.wait_for_timeout(400)
+
             page.click("#liveClose")
             page.wait_for_timeout(400)
             check(not page.is_visible("#livePanel"), "панель закрывается")
