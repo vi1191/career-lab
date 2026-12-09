@@ -33,6 +33,13 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq python3 nginx certbot python3-certbot-nginx ufw git rsync
 
+# Часовой пояс: статистика «заходы сегодня», дата платежа и графики в консоли
+# считаются по локальному времени процесса. На UTC «сегодня» начиналось бы
+# в 3 часа ночи по Москве, и сутки в отчёте не совпадали бы с календарём.
+if [ "$(timedatectl show -p Timezone --value 2>/dev/null)" != "Europe/Moscow" ]; then
+  timedatectl set-timezone Europe/Moscow || true
+fi
+
 echo "== 2/7 пользователь $USER =="
 if ! id "$USER" >/dev/null 2>&1; then
   # Своя группа: база не должна быть доступна даже на чтение чужим службам.
