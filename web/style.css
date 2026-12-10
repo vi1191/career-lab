@@ -715,18 +715,82 @@ table.sens td:first-child { color: inherit; width: auto; }
 
 .fileBtn:hover { color: var(--text); border-color: var(--accent); }
 
-.person {
-  display: flex; align-items: center; gap: 12px;
-  padding: 11px 13px; border-radius: 11px;
-  background: var(--panel-2); border: 1px solid var(--line);
-  margin-bottom: 8px;
+/* Анкеты: карточки, а не строки таблицы. У человека есть лицо (инициалы),
+   возраст и видимая согласованность — по ним карточку узнают с одного
+   взгляда, не читая мелкий текст. */
+#peopleList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
 }
 
-.person.active { border-color: var(--accent); background: rgba(56, 189, 248, .07); }
-.person .pname { font-weight: 800; font-size: 14px; }
-.person .pmeta { font-size: 11.5px; color: var(--muted); }
-.person .pacts { margin-left: auto; display: flex; gap: 6px; }
-.person .pacts button { font-size: 11.5px; padding: 6px 10px; }
+.person {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 13px 14px 11px; border-radius: 13px;
+  background: linear-gradient(160deg, rgba(30, 45, 70, .55), rgba(16, 24, 38, .65));
+  border: 1px solid var(--line);
+  transition: border-color .15s, transform .15s;
+}
+.person:hover { border-color: rgba(120, 180, 255, .45); transform: translateY(-1px); }
+.person.active { border-color: var(--accent); background: rgba(56, 189, 248, .09); }
+
+.pTop { display: flex; align-items: center; gap: 11px; }
+/* Кружок с инициалами. Цвет берётся из data-i — шесть оттенков, чтобы
+   соседние карточки не сливались, но палитра оставалась спокойной. */
+.pAvatar {
+  width: 42px; height: 42px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  font-weight: 800; font-size: 15px; letter-spacing: .02em;
+  color: #04121f;
+  background: linear-gradient(140deg, #67e8f9, #38bdf8);
+  box-shadow: inset 0 -2px 6px rgba(0, 0, 0, .18);
+}
+.person[data-i="1"] .pAvatar { background: linear-gradient(140deg, #a78bfa, #818cf8); }
+.person[data-i="2"] .pAvatar { background: linear-gradient(140deg, #fbbf24, #f59e0b); }
+.person[data-i="3"] .pAvatar { background: linear-gradient(140deg, #34d399, #10b981); }
+.person[data-i="4"] .pAvatar { background: linear-gradient(140deg, #f472b6, #ec4899); }
+.person[data-i="5"] .pAvatar { background: linear-gradient(140deg, #60a5fa, #3b82f6); }
+
+.pHead { min-width: 0; }
+.person .pname {
+  font-weight: 800; font-size: 14.5px;
+  display: flex; align-items: center; gap: 7px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.person .pNow {
+  font-size: 9.5px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: #04121f;
+  background: var(--accent); border-radius: 20px; padding: 2px 7px;
+}
+.person .pmeta { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+/* Согласованность — тонкая полоса с подписью: цифра без шкалы не говорит,
+   много это или мало. */
+.pConf { position: relative; height: 5px; border-radius: 4px; background: rgba(90, 130, 190, .18); }
+.pConf i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: linear-gradient(90deg, #38bdf8, #34d399); }
+.pConf span { display: block; margin-top: 5px; font-size: 10.5px; color: var(--muted); }
+
+.pTags { display: flex; flex-wrap: wrap; gap: 5px; }
+.pTag {
+  font-size: 10.5px; padding: 3px 8px; border-radius: 20px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.pTag.ok { color: #6ee7b7; border-color: rgba(52, 211, 153, .45); background: rgba(16, 185, 129, .1); }
+
+.person .pacts { margin-top: auto; display: flex; gap: 6px; }
+.person .pacts button { font-size: 11.5px; padding: 6px 10px; flex: 1; }
+.person .pacts button.danger { flex: 0 0 auto; }
+
+.peopleEmpty {
+  grid-column: 1 / -1;
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 26px 18px; border-radius: 12px;
+  border: 1px dashed rgba(90, 130, 190, .35);
+  text-align: center; color: var(--muted); font-size: 12.5px;
+}
+.peopleEmpty b { color: var(--text); font-size: 14px; }
 
 .note { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .note b { color: var(--text); }
