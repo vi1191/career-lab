@@ -1331,7 +1331,7 @@ async function boot() {
 }
 
 async function startCheckout(plan) {
-  const names = { adult: "Взрослый", family: "Семья", class: "Класс", school: "Школьный" };
+  const names = { adult: "Взрослый", family: "Семья", school: "Школьный" };
   const name = names[plan] || plan;
   let order;
   try {

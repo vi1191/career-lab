@@ -125,6 +125,21 @@ def main():
         code, _, _ = get("/offer.html")
         check(code == 200, "/offer.html тоже открывается (старые ссылки)")
 
+        # Тариф «Класс» убран: сводки по классу нет, школьный доступ
+        # бесплатный — продавали пустоту.
+        _, _, prices_html = get("/prices")
+        check("9 900" not in prices_html, "тарифа «Класс» на витрине нет")
+        check("Возврат" in prices_html and "7 дней" in prices_html,
+              "условия возврата описаны")
+        check("14 дней" not in prices_html,
+              "старого возврата «14 дней без вопросов» нет")
+        sys.path.insert(0, ROOT)
+        from core import billing
+        check("class" not in billing.PLANS, "тарифа class нет в billing.PLANS")
+        check(set(billing.PLANS) == {"school", "adult", "family"},
+              f"тарифа ровно три: {sorted(billing.PLANS)}")
+        check(billing.price("school") == 0, "школьный доступ бесплатный")
+
         # Подвал главной: реквизиты видны до оплаты, на любой вкладке.
         _, _, home = get("/")
         check("siteFoot" in home, "на главной есть подвал с реквизитами")
