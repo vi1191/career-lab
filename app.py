@@ -32,6 +32,7 @@ from core import backup                                            # noqa: E402
 from core import load                                              # noqa: E402
 from core import hosting                                           # noqa: E402
 from core import live                                              # noqa: E402
+from core import audit                                             # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -79,6 +80,8 @@ MIME = {
     ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".webp": "image/webp",
+    # robots.txt: без своего типа браузеры и краулеры считают его двоичным.
+    ".txt": "text/plain; charset=utf-8",
 }
 
 # ------------------------------------------------------------------ caching
@@ -98,7 +101,9 @@ GZIP_TYPES = {"application/json", "text/html", "text/css",
 
 
 def _cache_for(ext: str) -> str:
-    if ext in (".html", "", ".js", ".css"):
+    # robots.txt правится руками и должен подхватываться сразу, а не через
+    # год: кэш «навсегда» тут только помешал бы.
+    if ext in (".html", "", ".js", ".css", ".txt"):
         return CACHE_REVALIDATE
     return CACHE_IMMUTABLE
 
@@ -814,6 +819,22 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return accounts.is_owner(self._user())
 
+    def _who(self) -> str:
+        """Кто совершает действие — для журнала администратора.
+
+        кука kl_admin → «console»; аккаунт с ролью owner → его почта.
+        """
+        user = self._user()
+        if user and accounts.is_owner(user):
+            return str(user.get("email") or "owner")
+        if adminauth.from_cookie(self.headers.get("Cookie")):
+            return "console"
+        return str((user or {}).get("email") or "—")
+
+    def _ip(self) -> str:
+        return _visitor_ip(self.headers, self.client_address[0])
+
+
     def _admin_get(self, path: str, query: dict):
         if path == "/api/admin/session":
             # Не 403: страница входа проверяет сессию при загрузке, и красная
@@ -847,6 +868,10 @@ class Handler(BaseHTTPRequestHandler):
             # Живая панель владельца: маленький словарь, который приложение
             # обновляет раз в несколько секунд, не перезагружая страницу.
             return self._json(live.snapshot())
+        if path == "/api/admin/audit":
+            # Журнал действий: кто входил в консоль и что менял. Читают его
+            # только те, кому открыта консоль, — отдельного пароля нет.
+            return self._json({"items": audit.recent(200)})
         return self._error("неизвестный запрос", 404)
 
     def _admin_post(self, path: str, data: dict):
@@ -862,8 +887,10 @@ class Handler(BaseHTTPRequestHandler):
             pw = str(data.get("password") or "")
             if not adminauth.check_password(pw):
                 adminauth.note_attempt(key, failed=True)
+                audit.log("admin_login_fail", who="console", ip=key)
                 return self._json({"ok": False, "error": "неверный пароль"}, 403)
             adminauth.note_attempt(key, failed=False)
+            audit.log("admin_login", who="console", ip=key)
             token = adminauth.issue_token()
             secure = "; Secure" if _is_https(self.headers) else ""
             cookie = (f"{adminauth.COOKIE}={token}; Path=/; HttpOnly; "
@@ -882,6 +909,7 @@ class Handler(BaseHTTPRequestHandler):
                 adminauth.set_password(str(data.get("password") or ""))
             except ValueError as exc:
                 return self._error(str(exc))
+            audit.log("admin_password", who=self._who(), ip=self._ip())
             return self._json({"ok": True})
 
         if path == "/api/admin/backup":
@@ -890,6 +918,8 @@ class Handler(BaseHTTPRequestHandler):
                 item = backup.make(note="из консоли")
             except Exception as exc:
                 return self._error(f"{type(exc).__name__}: {exc}", 500)
+            audit.log("backup", who=self._who(), ip=self._ip(),
+                      size=item.get("size_human") or item.get("size"))
             return self._json({"ok": True,
                                "item": {k: v for k, v in item.items()
                                         if k != "path"}})
@@ -927,6 +957,11 @@ class Handler(BaseHTTPRequestHandler):
                 hosting.save(st)
             else:
                 return self._error("неизвестное действие")
+            # Действие меняет деньги или тариф — фиксируем в журнале.
+            audit.log("hosting_" + action, who=self._who(), ip=self._ip(),
+                      plan=str(data.get("plan_id") or ""),
+                      day=str(data.get("paid_at") or ""),
+                      price=str(data.get("price_rub") or ""))
             # Пороги пересчитываются из тарифа, а показания закэшированы.
             load.invalidate()
             return self._json(hosting.summary())

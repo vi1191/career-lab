@@ -24,6 +24,10 @@ const api = {
 const fmt = (n) => (n ?? 0).toLocaleString("ru-RU");
 const rub = (n) => fmt(n) + " ₽";
 const pct = (n) => (n ?? 0).toFixed(1).replace(".", ",") + "%";
+// Экранирование текста из журнала: адрес и почта приходят снаружи, вставлять
+// их в разметку «как есть» нельзя.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const SRC_NAMES = { vk: "ВКонтакте", tg: "Telegram", yandex: "Яндекс",
   google: "Google", direct: "Прямой заход", other: "Другие сайты",
@@ -133,17 +137,19 @@ function cards(el, list) {
 }
 
 // ---------------------------------------------------------------- данные
-let state = { days: 30, stats: null, orders: null, backups: null };
+let state = { days: 30, stats: null, orders: null, backups: null, audit: [] };
 
 async function load() {
-  const [stats, orders, backups] = await Promise.all([
+  const [stats, orders, backups, audit] = await Promise.all([
     api.get(`/api/admin/stats?days=${state.days}`),
     api.get(`/api/admin/orders?days=${state.days}`),
     api.get("/api/admin/backups").catch(() => ({ items: [], keep: 30, hours: 24 })),
+    api.get("/api/admin/audit").catch(() => ({ items: [] })),
   ]);
   state.stats = stats;
   state.orders = orders;
   state.backups = backups;
+  state.audit = audit.items || [];
   render();
 }
 
@@ -265,6 +271,54 @@ function render() {
         <span class="num">${b.items.length}</span>
       </div>`;
   }
+
+  // ------------------------------------------------- журнал действий
+  renderAudit();
+}
+
+// Действия владельца по-русски: код события в журнале короткий, но читать
+// его должен человек, а не программист.
+const AUDIT_NAMES = {
+  admin_login: "вход в консоль",
+  admin_login_fail: "неверный пароль при входе",
+  admin_logout: "выход из консоли",
+  admin_password: "смена пароля консоли",
+  backup: "создание резервной копии",
+  hosting_plan: "смена тарифа",
+  hosting_paid: "отметка об оплате",
+  hosting_price: "изменение цены",
+  hosting_note: "заметка к тарифу",
+  role_grant: "выдана роль владельца",
+  role_revoke: "роль владельца снята",
+  pay_ok: "оплата подтверждена",
+  restore: "восстановление из копии",
+};
+
+function renderAudit() {
+  const el = $("#auditLog");
+  if (!el) return;
+  const items = state.audit || [];
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">Записей пока нет</div>`;
+    return;
+  }
+  el.innerHTML = items.slice(0, 30).map((r) => {
+    const when = (r.t || "").replace("T", " ").slice(5, 16);
+    const what = AUDIT_NAMES[r.act] || r.act;
+    const bits = [];
+    if (r.who) bits.push(r.who);
+    if (r.ip) bits.push(r.ip);
+    if (r.plan) bits.push("тариф " + r.plan);
+    if (r.day) bits.push("дата " + r.day);
+    if (r.email) bits.push(r.email);
+    if (r.size) bits.push(r.size);
+    // Неудачный вход помечается: это то, на что смотрят в первую очередь.
+    const bad = r.act === "admin_login_fail";
+    return `<div class="row">
+      <span class="name">${esc(when)} · ${esc(what)}${bad ? " ⚠" : ""}</span>
+      <span class="num">${esc(bits.join(" · "))}</span>
+    </div>`;
+  }).join("");
 }
 
 // ---------------------------------------------------------------- нагрузка
@@ -507,6 +561,7 @@ $("#backupNow").addEventListener("click", async (e) => {
   try {
     const r = await api.post("/api/admin/backup");
     state.backups = await api.get("/api/admin/backups");
+    state.audit = (await api.get("/api/admin/audit").catch(() => ({ items: [] }))).items || [];
     render();
     alert(`Копия готова: ${r.item.file} (${r.item.size_human})`);
   } catch (err) {

@@ -124,6 +124,15 @@ def main():
             check("Последняя копия" in page.inner_text("#backups"),
                   "кнопка сделала копию, список обновился")
 
+            # Журнал действий: вход в консоль уже совершён, значит запись есть.
+            audit_text = page.inner_text("#auditLog")
+            check("вход в консоль" in audit_text,
+                  f"в журнале виден вход в консоль ({audit_text[:60]})")
+            check("резервной копии" in audit_text,
+                  f"в журнале видно создание копии ({audit_text[:60]})")
+            check(PASSWORD not in page.content(),
+                  "пароль не попал в разметку журнала")
+
             check(not errors, f"ошибок в консоли браузера нет ({errors[:3]})")
             browser.close()
     finally:

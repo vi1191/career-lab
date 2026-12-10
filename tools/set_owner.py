@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
-from core import accounts, db   # noqa: E402
+from core import accounts, db, audit   # noqa: E402
 
 
 def main() -> int:
@@ -47,6 +47,10 @@ def main() -> int:
             print(f"аккаунт {args.email} не найден")
             return 1
         print(f"{args.email}: роль {role}")
+        # Смена роли — событие, которое стоит вспомнить, если в консоли
+        # окажется чужой. Пишется в тот же журнал, что и вход по паролю.
+        audit.log("role_revoke" if args.revoke else "role_grant",
+                  who="server", email=args.email)
 
     owners = accounts.owners()
     print("\nвладельцы:")
