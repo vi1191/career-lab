@@ -82,6 +82,18 @@ CREATE TABLE IF NOT EXISTS profile_owners (
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_owners_user ON profile_owners(owner_id);
+
+-- Одноразовые ссылки восстановления пароля. Хранится отпечаток токена
+-- (SHA-256), а не сам токен: утёкшая база не даёт готовых ссылок сброса.
+CREATE TABLE IF NOT EXISTS password_resets (
+    token       TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used        INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_resets_user ON password_resets(user_id);
 """
 
 

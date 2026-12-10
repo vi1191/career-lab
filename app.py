@@ -28,6 +28,7 @@ from core.profile import build, CITIES, _default_profile, validate   # noqa: E40
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
+from core import mailer                                            # noqa: E402
 from core import backup                                            # noqa: E402
 from core import load                                              # noqa: E402
 from core import hosting                                           # noqa: E402
@@ -434,6 +435,35 @@ class Handler(BaseHTTPRequestHandler):
                 return need
             err = accounts.set_password(self._user()["id"],
                                         str(data.get("password") or ""))
+            if err:
+                return self._json({"ok": False, "error": err}, 400)
+            return self._json({"ok": True})
+
+        if path == "/api/auth/forgot":
+            if not MULTIUSER:
+                return self._error("здесь нечего восстанавливать", 400)
+            # Ссылка сброса — дорогое действие (письмо). Лимит по IP, чтобы
+            # через форму нельзя было заваливать чужой ящик письмами.
+            key = "forgot:" + _visitor_ip(self.headers, self.client_address[0])
+            wait = accounts.locked_out(key)
+            if wait:
+                return self._json(
+                    {"ok": False,
+                     "error": f"слишком много запросов, подождите {wait // 60 + 1} мин"}, 429)
+            email = str(data.get("email") or "").strip().lower()
+            token = accounts.create_reset(email)
+            accounts.note_attempt(key, failed=False)
+            if token:
+                link = self._origin() + "?reset=" + token
+                mailer.send_reset(email, link)
+            # Ответ одинаков при любой почте: иначе форма превращается
+            # в проверялку, кто зарегистрирован на сайте.
+            return self._json({"ok": True,
+                               "message": "если такая почта есть, ссылка отправлена"})
+
+        if path == "/api/auth/reset":
+            err = accounts.consume_reset(str(data.get("token") or ""),
+                                         str(data.get("password") or ""))
             if err:
                 return self._json({"ok": False, "error": err}, 400)
             return self._json({"ok": True})
@@ -1154,6 +1184,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._same_origin():
             return self._error("запрос с чужого сайта отклонён", 403)
         path = unquote(urlparse(self.path).path)
+        if path == "/api/auth/account":
+            return self._delete_account()
         m = RE_PROFILE.match(path)
         if not m:
             return self._send(404, b"not found")
@@ -1168,6 +1200,20 @@ class Handler(BaseHTTPRequestHandler):
         if storage.delete_profile(pid):
             return self._json({"deleted": pid})
         return self._error("анкета не найдена", 404)
+
+    def _delete_account(self):
+        """Удалить аккаунт со всеми анкетами. Куку гасим, чтобы разлогинить."""
+        if not MULTIUSER:
+            return self._error("здесь нечего удалять", 400)
+        user = self._user()
+        if not user:
+            return self._json({"error": "нужен вход", "auth": True}, 401)
+        try:
+            n = accounts.delete_account(user["id"])
+        except ValueError as exc:
+            return self._error(str(exc), 403)
+        cookie = f"{accounts.COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        return self._json({"deleted": True, "profiles": n}, extra=[("Set-Cookie", cookie)])
 
 
 class NoReuseHTTPServer(ThreadingHTTPServer):

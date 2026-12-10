@@ -716,9 +716,72 @@ function renderProfile(p) {
     renderSky(p),
     renderForecast(),
     renderChinese(p.chinese),
-    renderName(p.name)
+    renderName(p.name),
+    renderDanger()
   );
   loadForecast();
+}
+
+// ------------------------------------------------------------- удаление
+//
+// Раньше анкета удалялась только на вкладке «Люди», которую убрали. Блок
+// живёт внизу «Профиля»: человек видит результат и здесь же может им
+// распорядиться. Удаление анкеты и удаление аккаунта — разные действия,
+// поэтому и кнопки разные, и подтверждение у аккаунта двойное.
+
+function renderDanger() {
+  const sec = document.createElement("section");
+  sec.className = "card dangerZone";
+  const name = (state.profile && state.profile.birth && state.profile.birth.name)
+    || "эту анкету";
+  sec.innerHTML = `
+    <h3>Данные и удаление</h3>
+    <p class="note">Анкета удаляется сразу и без восстановления: вместе с
+       ответами тестов и расчётами. Удаление аккаунта убирает все анкеты
+       сразу и гасит вход на всех устройствах.</p>
+    <div class="dangerBtns">
+      <button type="button" class="danger" id="delProfileBtn">Удалить анкету</button>
+      <button type="button" class="danger" id="delAccountBtn">Удалить аккаунт</button>
+    </div>`;
+
+  const dp = sec.querySelector("#delProfileBtn");
+  if (dp) {
+    dp.onclick = async () => {
+      if (!state.profileId) return;
+      if (!confirm(`Удалить анкету «${name}»? Восстановить её будет нельзя.`)) return;
+      try {
+        await api.del(`/api/profiles/${state.profileId}`);
+      } catch (e) {
+        alert("Не вышло: " + e.message);
+        return;
+      }
+      state.profileId = null;
+      localStorage.removeItem("careerlab.profile");
+      await boot();
+    };
+  }
+
+  const da = sec.querySelector("#delAccountBtn");
+  if (da) {
+    // В локальном режиме аккаунта нет — кнопка не нужна.
+    if (!auth.multiuser || !auth.user) {
+      da.hidden = true;
+    } else {
+      da.onclick = async () => {
+        if (!confirm("Удалить аккаунт и все анкеты? Это необратимо.")) return;
+        if (!confirm("Точно? Данные восстановить будет нельзя.")) return;
+        try {
+          await api.del("/api/auth/account");
+        } catch (e) {
+          alert("Не вышло: " + e.message);
+          return;
+        }
+        localStorage.removeItem("careerlab.profile");
+        location.reload();
+      };
+    }
+  }
+  return sec;
 }
 
 // ------------------------------------------------------------- portrait
@@ -1243,8 +1306,12 @@ function switchView(name) {
   $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
   // Космос — полноэкранный экран: панель данных рождения там только мешает.
+  // На остальных вкладках, кроме «Профиля», она тоже не нужна.
   const layout = $(".layout");
-  if (layout) layout.classList.toggle("cosmos-mode", name === "cosmos");
+  if (layout) {
+    layout.classList.toggle("cosmos-mode", name === "cosmos");
+    layout.classList.toggle("hide-sidebar", name !== "profile");
+  }
   if (name === "portrait") loadPortrait();
   if (name === "tests" && window.Tests) window.Tests.render();
   if (name === "professions") initProfessions();
@@ -1297,6 +1364,14 @@ async function boot() {
     .catch(() => ({ multiuser: false, user: null }));
   auth.multiuser = !!me.multiuser;
   auth.user = me.user || null;
+  // Ссылка из письма «?reset=токен» — открываем форму нового пароля,
+  // не пуская человека к анкетам до смены пароля.
+  const resetToken = new URLSearchParams(location.search).get("reset");
+  if (resetToken && auth.multiuser) {
+    showAuth();
+    setAuthMode("reset");
+    return;
+  }
   if (auth.multiuser && !auth.user) {
     showAuth();
     return;
@@ -1331,7 +1406,7 @@ async function boot() {
 }
 
 async function startCheckout(plan) {
-  const names = { adult: "Взрослый", family: "Семья", school: "Школьный" };
+  const names = { adult: "Взрослый", family: "Семейный", school: "Школьный" };
   const name = names[plan] || plan;
   let order;
   try {
@@ -1378,17 +1453,37 @@ function hideAuth() {
 function setAuthMode(mode) {
   authMode = mode;
   const reg = mode === "register";
-  $("#authTitle").textContent = reg ? "Создание аккаунта" : "Вход";
-  $("#authHint").textContent = reg
-    ? "Анкеты будут видны только вам. Пароль — от 8 символов."
-    : "Анкеты видны только вам.";
+  const reset = mode === "reset";
+  $("#authTitle").textContent = reset ? "Новый пароль"
+    : reg ? "Создание аккаунта" : "Вход";
+  $("#authHint").textContent = reset
+    ? "Задайте новый пароль — он заменит старый."
+    : reg
+      ? "Анкеты будут видны только вам. Пароль — от 8 символов."
+      : "Анкеты видны только вам.";
   $("#authNameRow").hidden = !reg;
+  // При сбросе почта уже известна из ссылки — поле не нужно и не обязательно.
+  const emailRow = $("#authEmailRow");
+  if (emailRow) emailRow.hidden = reset;
+  $("#authEmail").required = !reset;
   const rows = $("#consentRows");
   if (rows) rows.hidden = !reg;
+  // При сбросе вместо текущего пароля показываем поле нового.
+  const passRow = $("#authPassword").closest("label");
+  if (passRow) passRow.hidden = reset;
+  const newRow = $("#authNewRow");
+  if (newRow) newRow.hidden = !reset;
+  const note = $("#authResetNote");
+  if (note) note.hidden = !reset;
+  const forgot = $("#authForgot");
+  if (forgot) forgot.hidden = reset || reg;
   $("#authPassword").autocomplete = reg ? "new-password" : "current-password";
-  $("#authSubmit").textContent = reg ? "Создать аккаунт" : "Войти";
+  $("#authSubmit").textContent = reset ? "Сохранить пароль"
+    : reg ? "Создать аккаунт" : "Войти";
   $("#authSwitch").textContent = reg ? "У меня уже есть аккаунт" : "Создать аккаунт";
+  $("#authSwitch").hidden = reset;
   $("#authError").hidden = true;
+  $("#authError").classList.remove("ok");
 }
 
 function renderAccount() {
@@ -1396,12 +1491,27 @@ function renderAccount() {
   if (!box) return;
   const show = auth.multiuser && auth.user;
   box.hidden = !show;
+
+  // «Полный доступ» снимает возрастное разделение тестов. Это инструмент
+  // владельца, а не обычного посетителя: у остальных кнопки нет вовсе.
+  // В локальном режиме (без аккаунтов) компьютер один — кнопка остаётся.
+  const owner = show && (auth.user.role || "user") === "owner";
+  const master = $("#masterToggle");
+  if (master) {
+    master.hidden = !(owner || !auth.multiuser);
+    paintMasterToggle();
+  }
+
+  // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
+  // показываем: иначе нечем проверить, как это выглядит у покупателя.
+  const familyTab = $('.tab[data-view="people"]');
+  if (familyTab) {
+    const family = show && auth.user.plan === "family";
+    familyTab.hidden = !(family || owner || !auth.multiuser);
+  }
+
   if (!show) return;
   $("#accountEmail").textContent = auth.user.email;
-  // Роль owner выдаётся на сервере (tools/set_owner.py). Кнопки чужому
-  // человеку не показываются: доступ всё равно проверяет сервер, но
-  // лишний вход в консоль не должен даже мелькать в интерфейсе.
-  const owner = (auth.user.role || "user") === "owner";
   const admin = $("#adminLink");
   if (admin) admin.hidden = !owner;
   const pulse = $("#liveBtn");
@@ -1503,6 +1613,19 @@ if ($("#authForm")) {
     err.hidden = true;
     btn.disabled = true;
     try {
+      // Сброс пароля по ссылке из письма: почта не нужна, нужен только
+      // новый пароль и токен из адреса страницы.
+      if (authMode === "reset") {
+        const token = new URLSearchParams(location.search).get("reset") || "";
+        await api.post("/api/auth/reset",
+                       { token, password: $("#authNew").value });
+        history.replaceState(null, "", location.pathname);
+        setAuthMode("login");
+        err.textContent = "Пароль изменён. Войдите с новым паролем.";
+        err.classList.add("ok");
+        err.hidden = false;
+        return;
+      }
       const body = {
         email: $("#authEmail").value.trim(),
         password: $("#authPassword").value,
@@ -1533,6 +1656,37 @@ if ($("#authForm")) {
     localStorage.removeItem("careerlab.profile");
     location.reload();
   };
+
+  // «Забыли пароль?» — просим ссылку на указанную почту. Если почта не
+  // зарегистрирована, сервер ответит всё равно «отправили»: иначе форму
+  // можно использовать, чтобы узнать, кто есть в базе.
+  const forgot = $("#authForgot");
+  if (forgot) {
+    forgot.onclick = async () => {
+      const err = $("#authError");
+      err.classList.remove("ok");
+      const email = $("#authEmail").value.trim();
+      if (!email) {
+        err.textContent = "Введите почту и нажмите «Забыли пароль?» ещё раз.";
+        err.hidden = false;
+        $("#authEmail").focus();
+        return;
+      }
+      const btn = $("#authSubmit");
+      btn.disabled = true;
+      try {
+        const r = await api.post("/api/auth/forgot", { email });
+        err.textContent = r.message || "Если такая почта есть, ссылка отправлена.";
+        err.classList.add("ok");
+        err.hidden = false;
+      } catch (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
 }
 
 
@@ -1597,7 +1751,7 @@ function paintMasterToggle() {
   const b = $("#masterToggle");
   if (!b) return;
   const on = localStorage.getItem("kl-master") === "1";
-  b.textContent = on ? "🔓 Полный доступ" : "🔒 Обычный";
+  b.textContent = on ? "🔓 Полный" : "🔒 Обычный";
   b.classList.toggle("on", on);
   b.title = on
     ? "Полный доступ включён: все тесты и разделы доступны для любого возраста"

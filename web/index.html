@@ -42,7 +42,9 @@
     <button class="tab" data-view="tests">Тесты</button>
     <button class="tab" data-view="portrait">Портрет</button>
     <button class="tab" data-view="professions">Профессии</button>
-    <button class="tab" data-view="people">Люди</button>
+    <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
+         Скрыта по умолчанию: решает renderAccount() в app.js. -->
+    <button class="tab" data-view="people" hidden>Семья</button>
     <button class="tab" data-view="matrix">Матрица</button>
     <button class="tab" data-view="cosmos">Космос</button>
 
@@ -53,7 +55,7 @@
        style="font-size:11px;padding:3px 8px;text-decoration:none;">Тарифы</a>
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
-    <button id="masterToggle" class="ghost" title="Полный доступ: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
+    <button id="masterToggle" class="ghost" hidden title="Полный доступ: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
     <span id="account" class="account" hidden>
       <button id="liveBtn" class="ghost" title="Живые показатели сайта: нагрузка, посещения, оплата" hidden
               style="font-size:11px;padding:3px 8px;">Пульс</button>
@@ -190,13 +192,14 @@
       </div>
     </div>
 
-    <!-- ----------------------------------------------------- people -->
+    <!-- ----------------------------------------------------- family -->
     <div id="view-people" class="view hidden">
       <div class="card">
-        <h3>Профили <span class="tag" id="peopleCount"></span></h3>
+        <h3>Семья <span class="tag" id="peopleCount"></span></h3>
         <p class="note" style="margin:0 0 14px">
-          Каждый человек — отдельная анкета: имя, дата рождения и город.
-          Анкету можно скачать файлом и открыть на другом устройстве.
+          Семейный тариф — до десяти человек в одном аккаунте. Каждый человек —
+          отдельная анкета: имя, дата рождения и город. Анкету можно скачать
+          файлом и открыть на другом устройстве.
         </p>
         <div class="peopleActions">
           <label class="fileBtn">
@@ -357,7 +360,7 @@
   <form class="modalCard authCard" id="authForm" autocomplete="on">
     <h2 id="authTitle">Вход</h2>
     <p class="authHint" id="authHint">Анкеты видны только вам.</p>
-    <label>Почта
+    <label id="authEmailRow">Почта
       <input id="authEmail" type="email" autocomplete="email" required>
     </label>
     <label id="authNameRow" hidden>Как вас зовут
@@ -366,6 +369,13 @@
     <label>Пароль
       <input id="authPassword" type="password" autocomplete="current-password" required minlength="8">
     </label>
+    <!-- Новый пароль нужен только при восстановлении по ссылке из письма. -->
+    <label id="authNewRow" hidden>Новый пароль
+      <input id="authNew" type="password" autocomplete="new-password" minlength="8">
+    </label>
+    <p class="authNote" id="authResetNote" hidden>
+      Придумайте новый пароль — он заменит старый.
+    </p>
 
     <!-- Согласия — только при создании аккаунта. Разделены намеренно:
          обработка данных обязательна для работы сервиса, рассылка — нет,
@@ -392,6 +402,7 @@
     </div>
 
     <p class="authError" id="authError" hidden></p>
+    <button type="button" class="authLink" id="authForgot">Забыли пароль?</button>
     <div class="modalFoot">
       <button type="button" class="ghost" id="authSwitch">Создать аккаунт</button>
       <button type="submit" class="primary" id="authSubmit">Войти</button>

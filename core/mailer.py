@@ -1,0 +1,89 @@
+"""Отправка писем. Без зависимостей: smtplib из стандартной библиотеки.
+
+Пароль от почтового ящика не хранится в коде и не попадает в git — он
+берётся из переменных окружения:
+
+    KL_SMTP_HOST   smtp.beget.com
+    KL_SMTP_PORT   465
+    KL_SMTP_USER   info@kariernayalab.ru
+    KL_SMTP_PASS   пароль ящика
+    KL_SMTP_FROM   info@kariernayalab.ru   (от кого; по умолчанию = USER)
+    KL_SITE        https://kariernayalab.ru
+
+Если настройки не заданы, письмо не отправляется, а ссылка пишется в
+data/reset.log — так весь путь сброса можно проверить вручную, не настраивая
+почту. Это же резервный путь, если SMTP временно недоступен.
+"""
+from __future__ import annotations
+
+import os
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr
+
+from core import db
+
+DATA = os.environ.get("KL_DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+LOG = os.path.join(DATA, "reset.log")
+
+
+def configured() -> bool:
+    """Заданы ли настройки SMTP. Без них письмо отправлять нечем."""
+    return bool(os.environ.get("KL_SMTP_HOST") and os.environ.get("KL_SMTP_USER"))
+
+
+def _from() -> str:
+    return (os.environ.get("KL_SMTP_FROM")
+            or os.environ.get("KL_SMTP_USER") or "noreply@localhost")
+
+
+def send_reset(to_email: str, link: str) -> bool:
+    """Отправить письмо со ссылкой восстановления. True — отправлено."""
+    msg = EmailMessage()
+    msg["Subject"] = "Восстановление пароля — Career Lab"
+    msg["From"] = formataddr(("Career Lab", _from()))
+    msg["To"] = to_email
+    msg.set_content(
+        "Здравствуйте!\n\n"
+        "Вы запросили восстановление пароля к сервису Career Lab.\n"
+        "Чтобы задать новый пароль, откройте ссылку:\n\n"
+        f"{link}\n\n"
+        "Ссылка действует один час и одноразовая. Если вы не запрашивали\n"
+        "сброс — просто проигнорируйте это письмо, пароль не изменится.\n\n"
+        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+
+    if not configured():
+        _log(to_email, link)
+        return False
+
+    host = os.environ["KL_SMTP_HOST"]
+    port = int(os.environ.get("KL_SMTP_PORT") or 465)
+    user = os.environ["KL_SMTP_USER"]
+    password = os.environ.get("KL_SMTP_PASS") or ""
+    try:
+        if port == 465:
+            ctx = ssl.create_default_context()
+            with smtplib.SMTP_SSL(host, port, context=ctx, timeout=20) as s:
+                s.login(user, password)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as s:
+                s.starttls(context=ssl.create_default_context())
+                s.login(user, password)
+                s.send_message(msg)
+        return True
+    except Exception:
+        # Письмо не ушло — сохраняем ссылку, чтобы сброс не потерялся.
+        _log(to_email, link)
+        return False
+
+
+def _log(to_email: str, link: str) -> None:
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"{db.now()} {to_email} {link}\n")
+    except OSError:
+        pass

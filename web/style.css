@@ -72,6 +72,19 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 
 .who { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 
+/* Кнопки в шапке не переносятся на вторую строку: иначе «Обычный» ломается
+   пополам и шапка прыгает по высоте. */
+.who button, .who a.ghost, .who .account { white-space: nowrap; }
+
+/* На узком экране часть шапки прячем, чтобы не появлялась горизонтальная
+   прокрутка: адрес почты и подпись «сохранено» — не главное. */
+@media (max-width: 1280px) {
+  .who #accountEmail { display: none; }
+}
+@media (max-width: 1080px) {
+  .who .saved { display: none; }
+}
+
 .who select {
   font: inherit; font-size: 13px; color: var(--text);
   background: var(--panel-2); border: 1px solid var(--line);
@@ -88,6 +101,18 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   gap: 20px; max-width: 1520px; margin: 0 auto;
   padding: 20px; align-items: start;
 }
+
+/* Панель «Данные рождения» нужна только на вкладке «Профиль». На остальных
+   вкладках она занимает четверть ширины и мешает читать. */
+.layout.hide-sidebar { grid-template-columns: minmax(0, 1fr); }
+.layout.hide-sidebar .sidebar { display: none; }
+
+/* Блок удаления внизу «Профиля». Приглушён, чтобы не перетягивать внимание
+   с результата, но остаётся заметным: это необратимое действие. */
+.dangerZone { border-color: rgba(248, 113, 113, .3); }
+.dangerZone h3 { color: var(--bad); }
+.dangerBtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.dangerBtns button { font-size: 12px; padding: 8px 12px; }
 
 .sidebar {
   position: sticky; top: 66px;
@@ -1634,6 +1659,16 @@ label.check input[type="checkbox"] {
 .authCard .modalFoot { margin: 16px -24px 0; }
 .authHint { margin: 0; font-size: 12.5px; color: var(--muted); }
 .authError { margin: 8px 0 0; font-size: 12.5px; color: #f87171; }
+.authError.ok { color: var(--ok); }
+.authNote { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+.authNote[hidden] { display: none; }
+.authLink {
+  display: block; margin-top: 10px; padding: 0; background: none; border: 0;
+  color: var(--accent); font-size: 12px; font-weight: 600; text-align: left;
+  cursor: pointer;
+}
+.authLink:hover { text-decoration: underline; }
+.authLink[hidden] { display: none; }
 
 /* ------------------------------------------------- панель владельца */
 /*

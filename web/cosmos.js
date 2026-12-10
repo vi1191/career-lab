@@ -1018,12 +1018,6 @@
           dot.position.copy(line[Math.min(N, at)]);
           group.add(dot);
         }
-        const end = document.createElement("div");
-        end.className = "czLabel czFlowLabel";
-        end.textContent = `сюда Солнце унесло систему ${flowYearsRu(FLOW_WINDOW_YEARS)} назад`;
-        $("#cosmosStage").appendChild(end);
-        S._flowEnd = end;
-        S._flowEndPos = line[N];
       }
     }
 

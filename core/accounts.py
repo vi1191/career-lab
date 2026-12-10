@@ -201,6 +201,90 @@ def set_password(user_id: int, password: str) -> str | None:
     return None
 
 
+def delete_account(user_id: int) -> int:
+    """Удалить аккаунт вместе со всеми анкетами и сессиями.
+
+    Возвращает число удалённых анкет. Аккаунт владельца удалить нельзя:
+    иначе на сайте не останется ни одного владельца и консоль управления
+    окажется без доступа.
+    """
+    conn = db._connect()
+    role = conn.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
+    if role and (role["role"] or "user") == "owner":
+        raise ValueError("аккаунт владельца удалить нельзя")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        rows = conn.execute(
+            "SELECT profile_id FROM profile_owners WHERE owner_id=?",
+            (user_id,)).fetchall()
+        for r in rows:
+            conn.execute("DELETE FROM profiles WHERE id=?", (r["profile_id"],))
+        conn.execute("DELETE FROM profile_owners WHERE owner_id=?", (user_id,))
+        conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return len(rows)
+
+
+# ------------------------------------------------- восстановление пароля
+#
+# Ссылка живёт час и одноразовая. В базе лежит только отпечаток токена:
+# если базу прочитают, готовых ссылок сброса там не будет.
+
+RESET_HOURS = 1
+
+
+def _reset_hash(token: str) -> str:
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+def create_reset(email: str) -> str | None:
+    """Создать ссылку восстановления. None — если такой почты нет.
+
+    Возвращать «нет такой почты» наружу нельзя: по ответу можно перебирать,
+    кто зарегистрирован. Поэтому вызывающий отвечает одинаково в любом случае.
+    """
+    user = by_email(email)
+    if not user:
+        return None
+    token = secrets.token_urlsafe(32)
+    until = (datetime.now() + timedelta(hours=RESET_HOURS)).strftime(
+        "%Y-%m-%dT%H:%M:%S")
+    conn = db._connect()
+    # Активной остаётся только последняя ссылка: старые гасим.
+    conn.execute("UPDATE password_resets SET used=1 WHERE user_id=? AND used=0",
+                 (user["id"],))
+    conn.execute(
+        """INSERT INTO password_resets (token, user_id, created_at, expires_at, used)
+           VALUES (?,?,?,?,0)""",
+        (_reset_hash(token), user["id"], _now(), until))
+    return token
+
+
+def consume_reset(token: str, new_password: str) -> str | None:
+    """Проверить ссылку и сменить пароль. Возвращает ошибку или None."""
+    if not token or len(token) > 200:
+        return "ссылка недействительна"
+    conn = db._connect()
+    row = conn.execute(
+        "SELECT * FROM password_resets WHERE token=? AND used=0",
+        (_reset_hash(token),)).fetchone()
+    if not row:
+        return "ссылка недействительна или уже использована"
+    if row["expires_at"] <= _now():
+        return "срок ссылки истёк — запросите новую"
+    bad = check_password(new_password)
+    if bad:
+        return bad
+    set_password(row["user_id"], new_password)
+    conn.execute("UPDATE password_resets SET used=1 WHERE token=?",
+                 (_reset_hash(token),))
+    return None
+
+
 # ------------------------------------------------------------------ сессии
 
 def _token_hash(token: str) -> str:

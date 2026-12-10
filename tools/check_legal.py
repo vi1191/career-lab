@@ -140,6 +140,17 @@ def main():
               f"тарифа ровно три: {sorted(billing.PLANS)}")
         check(billing.price("school") == 0, "школьный доступ бесплатный")
 
+        # Название тарифа — «Семейный», и он не ограничен четырьмя людьми:
+        # в многодетной семье детей больше.
+        check(billing.PLANS["family"]["name"] == "Семейный",
+              f"тариф называется «Семейный», а не {billing.PLANS['family']['name']!r}")
+        check("Семейный" in prices_html, "на витрине написано «Семейный»")
+        check("четырёх" not in prices_html, "ограничения «до четырёх» больше нет")
+        check("десяти" in prices_html, "в описании семейного — до десяти человек")
+        check("десяти" in billing.PLANS["family"]["note"].lower()
+              or "10" in billing.PLANS["family"]["note"],
+              "в billing семейный тариф тоже на десять человек")
+
         # Подвал главной: реквизиты видны до оплаты, на любой вкладке.
         _, _, home = get("/")
         check("siteFoot" in home, "на главной есть подвал с реквизитами")
