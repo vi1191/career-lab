@@ -129,6 +129,20 @@ def _migrate(conn: sqlite3.Connection) -> None:
         if row:
             conn.execute("UPDATE users SET role='owner' WHERE id=?", (row["id"],))
 
+    # Согласия: дата согласия на обработку данных, отметка «мне нет 14» и
+    # необязательная подписка на письма. Хранятся отдельно, потому что
+    # отзыв одного согласия не должен стирать другое, а по 152-ФЗ нужно
+    # доказать, что согласие было дано и когда.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "consent_at" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN consent_at TEXT")
+    if "consent_news" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN consent_news INTEGER NOT NULL DEFAULT 0")
+    if "consent_parent" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN consent_parent INTEGER NOT NULL DEFAULT 0")
+
 
 def close_thread() -> None:
     """Закрыть соединение текущего потока (нужно в тестах)."""

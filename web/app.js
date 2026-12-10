@@ -1286,6 +1286,11 @@ async function selectProfile(id) {
 }
 
 async function boot() {
+  // Переход со страницы тарифов: ?plan=adult. Запоминаем до экрана входа —
+  // иначе после регистрации человек оказался бы в пустом приложении и должен
+  // был бы искать тариф заново.
+  const planParam = new URLSearchParams(location.search).get("plan");
+
   // Сначала — кто смотрит. Без этого на сервере чужие анкеты могли бы
   // мелькнуть на экране до ответа «нужен вход».
   const me = await api.get("/api/auth/me")
@@ -1307,6 +1312,7 @@ async function boot() {
   if (!state.profiles.length) {
     $("#view-profile").innerHTML = '<div class="empty">Нет профилей. Заполните форму слева.</div>';
     await loadPeople();
+    if (planParam) startCheckout(planParam);
     return;
   }
 
@@ -1319,6 +1325,32 @@ async function boot() {
   // вкладку после того, как профиль уже выбран (иначе портрет считать не с чем).
   const show = new URLSearchParams(location.search).get("show");
   if (show) switchView(show);
+
+  // Тариф выбран ещё до входа — оформляем заказ, когда аккаунт уже есть.
+  if (planParam) startCheckout(planParam);
+}
+
+async function startCheckout(plan) {
+  const names = { adult: "Взрослый", family: "Семья", class: "Класс", school: "Школьный" };
+  const name = names[plan] || plan;
+  let order;
+  try {
+    order = await api.post("/api/orders", { plan });
+  } catch (e) {
+    showAuth("Чтобы оформить доступ, войдите или создайте аккаунт.");
+    return;
+  }
+  const box = $("#view-profile");
+  if (!box) return;
+  box.innerHTML = `<div class="card">
+    <h3>Доступ «${esc(name)}»</h3>
+    <p class="note">Заказ ${esc(order.order)} на ${order.amount} ₽ создан.</p>
+    <p class="note">${order.payment_url
+      ? "Сейчас откроется страница оплаты."
+      : "Оплата ещё подключается — доступ включим вручную, напишите на info@kariernayalab.ru."}</p>
+    <a class="priceBtn" href="/prices" style="max-width:220px">Вернуться к тарифам</a>
+  </div>`;
+  if (order.payment_url) location.href = order.payment_url;
 }
 
 // ------------------------------------------------------------ вход
@@ -1351,6 +1383,8 @@ function setAuthMode(mode) {
     ? "Анкеты будут видны только вам. Пароль — от 8 символов."
     : "Анкеты видны только вам.";
   $("#authNameRow").hidden = !reg;
+  const rows = $("#consentRows");
+  if (rows) rows.hidden = !reg;
   $("#authPassword").autocomplete = reg ? "new-password" : "current-password";
   $("#authSubmit").textContent = reg ? "Создать аккаунт" : "Войти";
   $("#authSwitch").textContent = reg ? "У меня уже есть аккаунт" : "Создать аккаунт";
@@ -1473,7 +1507,17 @@ if ($("#authForm")) {
         email: $("#authEmail").value.trim(),
         password: $("#authPassword").value,
       };
-      if (authMode === "register") body.name = $("#authName").value.trim();
+      if (authMode === "register") {
+        body.name = $("#authName").value.trim();
+        // Согласие на обработку данных — не формальность: без него сервер
+        // не имеет права строить профиль. Рассылка необязательна, поэтому
+        // проверяется отдельно и по умолчанию выключена.
+        if (!$("#consentData").checked) {
+          throw new Error("Поставьте галочку согласия на обработку данных — без неё сервис не может работать.");
+        }
+        body.consent_news = $("#consentNews").checked ? 1 : 0;
+        body.consent_parent = $("#consentParent").checked ? 1 : 0;
+      }
       await api.post(`/api/auth/${authMode}`, body);
       location.reload();
     } catch (e) {

@@ -128,8 +128,16 @@ def owners() -> list[dict]:
     return [_row_user(r) for r in rows]
 
 
-def register(email: str, password: str, name: str = "") -> tuple[dict | None, str | None]:
-    """Создать аккаунт. Возвращает (пользователь, ошибка)."""
+def register(email: str, password: str, name: str = "",
+             consent_news: bool = False, consent_parent: bool = False
+             ) -> tuple[dict | None, str | None]:
+    """Создать аккаунт. Возвращает (пользователь, ошибка).
+
+    consent_news — отдельное согласие на письма о новинках (38-ФЗ «О рекламе»),
+    по умолчанию False: молчание не считается согласием.
+    consent_parent — отметка «мне нет 14, согласие даёт родитель».
+    Согласие на обработку данных обязательно по 152-ФЗ и сохраняется с датой.
+    """
     email = (email or "").strip().lower()
     bad = check_email(email) or check_password(password)
     if bad:
@@ -143,10 +151,12 @@ def register(email: str, password: str, name: str = "") -> tuple[dict | None, st
     conn.execute("BEGIN IMMEDIATE")
     try:
         cur = conn.execute(
-            """INSERT INTO users (email, pass_hash, salt, name, plan, created_at, role)
-               VALUES (?,?,?,?,'free',?,?)""",
+            """INSERT INTO users (email, pass_hash, salt, name, plan, created_at,
+                                  role, consent_at, consent_news, consent_parent)
+               VALUES (?,?,?,?,'free',?,?,?,?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
-             _now(), "owner" if first else "user"))
+             _now(), "owner" if first else "user", _now(),
+             1 if consent_news else 0, 1 if consent_parent else 0))
         user_id = cur.lastrowid
         # Первый зарегистрированный — владелец. Профили, созданные до
         # появления аккаунтов, достаются ему: иначе на сервере они станут

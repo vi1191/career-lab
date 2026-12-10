@@ -131,6 +131,15 @@ button.primary:disabled { opacity: .55; cursor: default; }
 button.ghost { background: transparent; border-color: var(--line); color: var(--muted); }
 button.ghost:hover { color: var(--text); border-color: var(--accent); }
 
+/* Та же ghost-кнопка, но ссылкой (<a>): «Тарифы» в шапке — переход на
+   страницу, а не действие в приложении. */
+a.ghost {
+  text-decoration: none;
+  border: 1px solid var(--line); border-radius: 10px;
+  color: var(--muted);
+}
+a.ghost:hover { color: var(--text); border-color: var(--accent); }
+
 button.danger { background: transparent; border-color: rgba(248, 113, 113, .4); color: var(--bad); }
 button.danger:hover { background: rgba(248, 113, 113, .12); }
 
@@ -1763,5 +1772,136 @@ label.check input[type="checkbox"] {
   .layout { padding: 9px; gap: 9px; }
   .topbar { padding: 7px 9px; }
 }
+
+/* ------------------------------------------------- юридические страницы
+   Отдельная разметка для «Оферты», «Политики», «Реквизитов» и «Тарифов»:
+   текст читают глазами, поэтому одна колонка с шириной, ограниченной
+   длиной строки, а не растянутая на весь экран. */
+
+.legal {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 26px 20px 60px;
+}
+
+.legal h1 { font-size: 26px; margin: 4px 0 12px; }
+.legal h2 { font-size: 17px; margin: 26px 0 8px; color: var(--accent); }
+.legal p, .legal li { color: #cbd8ec; }
+.legal a { color: var(--accent); }
+
+.legal .lead {
+  font-size: 15px;
+  color: var(--text);
+  border-left: 3px solid var(--accent);
+  padding-left: 13px;
+  margin: 0 0 6px;
+}
+
+.legalDate { color: var(--muted); font-size: 12.5px; margin: 0 0 18px; }
+
+.legalList { margin: 6px 0; padding-left: 22px; }
+.legalList li { margin: 5px 0; }
+
+.legalTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 4px;
+  font-size: 13.5px;
+}
+
+.legalTable th, .legalTable td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.legalTable thead th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+.legalTable tbody th { color: var(--muted); font-weight: 600; width: 40%; }
+
+.legalFoot {
+  margin-top: 34px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* Тарифы: карточки в ряд, на телефоне — столбиком. */
+.priceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 18px 0 6px;
+}
+
+.priceCard {
+  display: flex; flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.priceCard.free { border-color: rgba(52, 211, 153, .45); }
+
+.priceName { font-size: 12px; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--muted); }
+
+.priceSum { font-size: 27px; font-weight: 800; margin-top: 6px; }
+.pricePeriod { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.priceCard p { font-size: 13px; flex: 1; margin: 0 0 14px; }
+
+.priceBtn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  font: inherit; font-size: 13.5px; font-weight: 700;
+  color: #04121f;
+  background: var(--accent);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+
+.priceBtn.ghost {
+  color: var(--ok);
+  background: transparent;
+  border: 1px solid rgba(52, 211, 153, .45);
+}
+
+/* Внутри юридической страницы ссылки голубые (правило .legal a выше), и
+   оно перебивало цвет кнопки: надпись «Выбрать» становилась голубой на
+   голубом фоне — кнопка выглядела пустой. Специфичность важнее цвета. */
+.legal a.priceBtn { color: #04121f; }
+.legal a.priceBtn.ghost { color: var(--ok); }
+
+/* Подвал: реквизиты и ссылки на документы видны на любой вкладке, как
+   того требует закон о защите прав потребителей. */
+.siteFoot {
+  margin-top: 26px;
+  padding: 16px 20px 26px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.siteFoot a { color: var(--muted); }
+.siteFoot a:hover { color: var(--accent); }
+.siteFoot .footAge {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 5px;
+  margin-left: 6px;
+  color: var(--text);
+}
+
+/* Галочки согласия в окне входа: текст длинный, поэтому шрифт меньше,
+   чем у обычных подписей, и ссылка не должна залезать на соседнюю строку. */
+.consent { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.consent input { margin-top: 2px; }
+.consent a { color: var(--accent); }
+
 
 

@@ -49,6 +49,8 @@
   </nav>
 
   <div class="who">
+    <a class="ghost" href="/prices" title="Тарифы и оплата"
+       style="font-size:11px;padding:3px 8px;text-decoration:none;">Тарифы</a>
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
     <button id="masterToggle" class="ghost" title="Полный доступ: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
@@ -364,6 +366,31 @@
     <label>Пароль
       <input id="authPassword" type="password" autocomplete="current-password" required minlength="8">
     </label>
+
+    <!-- Согласия — только при создании аккаунта. Разделены намеренно:
+         обработка данных обязательна для работы сервиса, рассылка — нет,
+         и по закону о рекламе не может быть с ней одной галочкой. -->
+    <div id="consentRows" hidden>
+      <label class="check consent">
+        <input id="consentData" type="checkbox">
+        <span>Согласен(на) на обработку персональных данных:
+          имя, дата, время и место рождения, ответы тестов, почта —
+          чтобы сервис считал профиль.
+          <a href="/privacy" target="_blank" rel="noopener">Политика конфиденциальности</a>,
+          <a href="/offer" target="_blank" rel="noopener">оферта</a>.</span>
+      </label>
+      <label class="check consent">
+        <input id="consentParent" type="checkbox">
+        <span>Мне нет 14 лет, и это подтверждает родитель или
+          законный представитель.</span>
+      </label>
+      <label class="check consent">
+        <input id="consentNews" type="checkbox">
+        <span>Хочу получать письма о новых функциях и изменениях сервиса.
+          Необязательно, отписаться можно в любом письме.</span>
+      </label>
+    </div>
+
     <p class="authError" id="authError" hidden></p>
     <div class="modalFoot">
       <button type="button" class="ghost" id="authSwitch">Создать аккаунт</button>
@@ -390,6 +417,21 @@
       Полная консоль: графики, деньги, копии →</a>
   </div>
 </aside>
+
+<!-- Подвал: реквизиты и документы. Требование закона о защите прав
+     потребителей и платёжных систем: человек должен видеть, кто оказывает
+     услугу, до того как заплатит. -->
+<footer class="siteFoot">
+  © 2026 Career Lab · ИП Иванов Валерий Евгеньевич ·
+  ИНН 772978632816 · ОГРНИП 326774600927538 ·
+  <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>
+  <span class="footAge" title="Сервис рассчитан на взрослых и школьников с согласия родителя">6+</span>
+  <br>
+  <a href="/prices">Тарифы</a> ·
+  <a href="/offer">Публичная оферта</a> ·
+  <a href="/privacy">Политика конфиденциальности</a> ·
+  <a href="/contacts">Реквизиты и контакты</a>
+</footer>
 
 <!-- three.js (654 КБ) и cosmos.js (153 КБ) грузятся лениво, только когда
      открыта вкладка «Космос»: на «Профиле» они не нужны, а по мобильному

@@ -221,6 +221,17 @@ RE_EXPORT = re.compile(r"^/api/profiles/([^/]+)/export$")
 RE_FORECAST = re.compile(r"^/api/profiles/([^/]+)/forecast$")
 RE_TYPOLOGY = re.compile(r"^/api/profiles/([^/]+)/typology$")
 
+# Юридические страницы: адрес без .html. Платёжная система, банк и человек
+# ссылаются на «/offer», а не на «/offer.html».
+PAGES = {
+    "/prices": "/prices.html",
+    "/offer": "/offer.html",
+    "/privacy": "/privacy.html",
+    "/contacts": "/contacts.html",
+}
+
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CareerLab/1.0"
     # HTTP/1.1 включает keep-alive: один TCP-канал на пачку запросов вместо
@@ -384,7 +395,9 @@ class Handler(BaseHTTPRequestHandler):
                      "error": f"слишком много регистраций, подождите {wait // 60 + 1} мин"}, 429)
             user, err = accounts.register(str(data.get("email") or ""),
                                           str(data.get("password") or ""),
-                                          str(data.get("name") or ""))
+                                          str(data.get("name") or ""),
+                                          consent_news=bool(data.get("consent_news")),
+                                          consent_parent=bool(data.get("consent_parent")))
             if err:
                 accounts.note_attempt(key, failed=True)
                 return self._json({"ok": False, "error": err}, 400)
@@ -755,6 +768,11 @@ class Handler(BaseHTTPRequestHandler):
         # Static files
         if path == "/":
             path = "/index.html"
+
+        # Юридические страницы живут без .html в адресе: платёжные системы,
+        # банки и покупатели ссылаются на «/offer», а не на «/offer.html».
+        if path in PAGES:
+            path = PAGES[path]
 
         # Визит считаем на сервере, при выдаче главной страницы: так заход
         # виден даже у человека с отключённым JavaScript или блокировщиком.
