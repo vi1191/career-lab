@@ -62,8 +62,11 @@
     showOrbits: true,
     showFlow: false,
     showLabels: true,
-    showConst: true,
-    showStarNames: true,
+    // На телефоне подписи звёзд и фигуры созвездий идут выключенными: на
+    // узком экране они наезжают друг на друга и на названия планет, и
+    // вместо неба получается стена текста. Включить можно теми же кнопками.
+    showConst: window.innerWidth >= 700,
+    showStarNames: window.innerWidth >= 700,
     sel: null,           // key of the open card
     // three.js
     renderer: null, scene: null, camera: null, raf: 0,
@@ -1021,13 +1024,6 @@
         $("#cosmosStage").appendChild(end);
         S._flowEnd = end;
         S._flowEndPos = line[N];
-
-        // Маркер, ползущий из прошлого в «сейчас»: дешёвая анимация, которая
-        // одна объясняет весь слой лучше любого текста.
-        const run = makeGlow(300, 0xffffff, 0.95);
-        run.name = "flowRunner";
-        group.add(run);
-        S.flowMarker = run;
       }
     }
 
@@ -1041,21 +1037,6 @@
   const _fv = new THREE.Vector3();
 
   function updateFlow() {
-    if (S.flowMarker) {
-      const on = S.flowGroup && S.flowGroup.visible && S.flowEarthPts;
-      S.flowMarker.visible = !!on;
-      if (on) {
-        const pts = S.flowEarthPts;
-        // 9 секунд на путь из прошлого в «сейчас».
-        const f = (1 - (S.clock % 9) / 9) * (pts.length - 1);
-        const i = Math.max(0, Math.min(pts.length - 1, Math.floor(f)));
-        const u = f - i;
-        const a = pts[i], b = pts[Math.min(pts.length - 1, i + 1)];
-        S.flowMarker.position.set(a.x + (b.x - a.x) * u,
-                                  a.y + (b.y - a.y) * u,
-                                  a.z + (b.z - a.z) * u);
-      }
-    }
     // Подпись на дальнем конце следа Земли.
     if (S._flowEnd && S._flowEndPos) {
       const stage = $("#cosmosStage");
@@ -2696,6 +2677,10 @@
   function hideCard() {
     const el = $("#cosmosCard");
     if (el) el.hidden = true;
+    // На телефоне панель кнопок внизу уезжает, пока открыта карточка:
+    // иначе они делят между собой и без того короткий экран.
+    const stage = $("#cosmosStage");
+    if (stage) stage.classList.remove("cardOpen");
   }
 
   function showCard(html) {
@@ -2705,6 +2690,12 @@
     el.classList.remove("czIn");
     void el.offsetWidth;
     el.classList.add("czIn");
+    const stage = $("#cosmosStage");
+    if (stage) stage.classList.add("cardOpen");
+    // Тело карточки всегда начинается сверху: иначе после долгой карточки
+    // следующая открывалась бы прокрученной в середину.
+    const body = $("#cosmosCardBody");
+    if (body) body.scrollTop = 0;
   }
 
   function openBody(key) {
@@ -2938,7 +2929,7 @@
         пространстве Солнце за это время уезжает вперёд, и каждый виток
         начинается не там, где предыдущий. Здесь показаны последние
         <b>${flowYearsRu(FLOW_WINDOW_YEARS)}</b> для всех планет сразу — линии ведут
-        назад, в прошлое, а белая точка бежит из прошлого в «сейчас».</p>
+        назад, в прошлое, а «сейчас» — их общий конец у планет.</p>
         <p class="czAdult"><b>Почему у всех разная пружинка.</b> Смещение за
         один оборот — это скорость Солнца умноженная на период обращения.
         По третьему закону Кеплера период растёт как a<sup>3/2</sup>, поэтому
@@ -3137,7 +3128,7 @@ $("#cosmosLoading").style.display = "none";
       S.starPoints = null; S.starSprites = null; S.constGroup = null;
       S.skyRoot = null; S.systemRoot = null; S.zodiacGroup = null;
       S.fire = null; S.bg = null; S.ready = false;
-      S.flowGroup = null; S.flowTip = null; S.flowMarker = null;
+      S.flowGroup = null; S.flowTip = null;
       S._flowEnd = null; S._flowEndPos = null; S.flowEarthPts = null;
       S.birthGroup = null; S.glide = null;
       if (S._labels) { for (const el of Object.values(S._labels)) el.remove(); S._labels = {}; }
@@ -3273,7 +3264,6 @@ $("#cosmosLoading").style.display = "none";
         $("#czStarNames").classList.toggle("on", S.showStarNames);
       };
     }
-    $("#czStarNames").classList.add("on");
 
     $$("#czTabs .czTab").forEach((t) => {
       t.onclick = () => {
@@ -3294,7 +3284,8 @@ $("#cosmosLoading").style.display = "none";
 
     $("#czOrbits").classList.add("on");
     $("#czLabels").classList.add("on");
-    $("#czStars").classList.add("on");
+    $("#czStars").classList.toggle("on", S.showConst);
+    $("#czStarNames").classList.toggle("on", S.showStarNames);
     // Mode switch injected above the toolbar: Система / Моё небо.
     const bar = $(".cosmosToolbar");
     if (bar && !$("#czMode")) {

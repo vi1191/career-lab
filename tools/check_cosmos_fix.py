@@ -60,6 +60,9 @@ STATE = """() => {
   out.flowChildren = S.flowGroup ? S.flowGroup.children.length : 0;
   out.flowHasRunner = !!S.flowMarker;
   out.flowEarthPoints = S.flowEarthPts ? S.flowEarthPts.length : 0;
+  out.flowTube = S.flowGroup
+    ? S.flowGroup.children.filter((o) => o.geometry && o.geometry.type === "TubeGeometry").length
+    : 0;
   out.camDist = +S.camera.position.distanceTo(new THREE.Vector3(0,0,0)).toFixed(0);
   out.nightSide = !!S.nightSide;
   return out;
@@ -234,7 +237,11 @@ def main() -> int:
                   f"объектов: {st2['flowChildren']}")
             check("след Земли посчитан", st2["flowEarthPoints"] > 100,
                   f"точек: {st2['flowEarthPoints']}")
-            check("бегущий маркер есть", st2["flowHasRunner"])
+            check("анимации белого шарика нет", not st2["flowHasRunner"])
+            # Трубы больше нет: раньше у Земли был TubeGeometry — широкая
+            # лента, которая перекрывала следы остальных планет.
+            check("трубы следа нет", st2["flowTube"] == 0,
+                  f"труб: {st2['flowTube']}")
             check("камера отодвинута под размер следа", st2["camDist"] >= 6000,
                   f"расстояние: {st2['camDist']}")
             page.screenshot(path=str(SHOTS / "czfix_flow.png"))

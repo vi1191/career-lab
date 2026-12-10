@@ -845,3 +845,53 @@
   .cosmosToolbar { max-width: 90%; }
   .cosmosCard { max-height: 72%; }
 }
+
+/* Телефон: сцена высотой 52vh, и блок кнопок из пяти рядов съедал её
+   почти целиком. Здесь панель становится одной прокручиваемой строкой
+   внизу сцены, а карточка — листом снизу. Пока карточка открыта, панель
+   уезжает: два «слоя» поверх маленькой сцены одновременно не нужны. */
+@media (max-width: 700px) {
+  .cosmosToolbar {
+    left: 8px; right: 8px; bottom: 8px; top: auto;
+    max-width: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 5px;
+    padding: 3px;
+    border-radius: 12px;
+    background: rgba(8, 14, 26, .55);
+    backdrop-filter: blur(10px);
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    transition: transform .18s ease, opacity .18s ease;
+  }
+  .cosmosToolbar::-webkit-scrollbar { display: none; }
+  .cosmosToolbar > * { flex: 0 0 auto; }
+  .czBtn { font-size: 11px; padding: 5px 8px; }
+  .czDateBar { padding: 2px 3px 2px 8px; }
+  .czDateLabel { display: none; }
+  .czDateInput { font-size: 11px; padding: 3px 5px; }
+
+  /* Карточка — лист снизу во всю ширину, но не выше 46 % сцены: планета,
+     к которой приблизились, остаётся видна сверху. */
+  .cosmosCard {
+    left: 8px; right: 8px; bottom: 8px;
+    width: auto;
+    max-height: 46%;
+    padding: 13px 14px 11px;
+    border-radius: 14px;
+  }
+  .cosmosCardClose { right: 9px; top: 9px; }
+
+  .cosmosStage.cardOpen .cosmosToolbar {
+    transform: translateY(calc(100% + 12px));
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Подсказка «клик по светилу» на телефоне закрывает центр сцены —
+     на узком экране она не нужна, жест и так очевиден. */
+  .cosmosHint { display: none; }
+}
