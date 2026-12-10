@@ -88,7 +88,9 @@ systemctl enable careerlab
 systemctl restart careerlab
 
 echo "== 6/8 nginx и файрвол =="
-sed "s/example\.ru/$DOMAIN/g" "$APP/deploy/nginx.conf" \
+# В конфиге два подставляемых значения: домен и папка приложения. Второе
+# нужно, чтобы nginx искал статику там же, куда легло приложение.
+sed -e "s/example\.ru/$DOMAIN/g" -e "s|__APPDIR__|$APP|g" "$APP/deploy/nginx.conf" \
   > /etc/nginx/sites-available/careerlab
 ln -sf /etc/nginx/sites-available/careerlab /etc/nginx/sites-enabled/careerlab
 rm -f /etc/nginx/sites-enabled/default
