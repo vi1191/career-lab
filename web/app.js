@@ -1054,14 +1054,55 @@ async function loadPeople() {
   list.innerHTML = "";
   $("#peopleCount").textContent = state.profiles.length + " чел.";
 
-  for (const e of state.profiles) {
+  // Пусто — не белый экран: объясняем, что делать.
+  if (!state.profiles.length) {
+    list.innerHTML = `<div class="peopleEmpty">
+      <b>Пока ни одной анкеты</b>
+      <span>Заполните форму в разделе «Профиль» — человек появится здесь.</span>
+    </div>`;
+  }
+
+  const months = ["января", "февраля", "марта", "апреля", "мая", "июня",
+                  "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+  // Дата по-русски и возраст: «18 ноября 1989 · 37 лет». Возраст считается
+  // от сегодняшнего дня, а не от года рождения — иначе человеку, которому
+  // завтра день рождения, весь год было бы на год меньше.
+  const human = (iso) => {
+    const p = String(iso || "").split("-");
+    if (p.length !== 3) return { date: iso || "—", age: null };
+    const y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
+    const now = new Date();
+    let age = now.getFullYear() - y;
+    if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age--;
+    return { date: `${d} ${months[m - 1]} ${y}`, age: age >= 0 ? age : null };
+  };
+
+  const initials = (name) => String(name || "?")
+    .trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
+
+  state.profiles.forEach((e, i) => {
+    const h = human(e.date);
     const row = document.createElement("div");
     row.className = "person" + (e.id === state.profileId ? " active" : "");
+    row.dataset.i = String(i % 6);
     row.innerHTML =
-      `<div>
-         <div class="pname">${esc(e.name)}</div>
-         <div class="pmeta">${esc(e.date)} · ${esc(e.place)} · согласованность ${e.confidence}
-           ${e.has_tests ? " · тесты пройдены" : " · без тестов"}</div>
+      `<div class="pTop">
+         <div class="pAvatar">${esc(initials(e.name))}</div>
+         <div class="pHead">
+           <div class="pname">${esc(e.name)}${e.id === state.profileId
+             ? '<span class="pNow">сейчас</span>' : ""}</div>
+           <div class="pmeta">${esc(h.date)}${h.age != null ? " · " + h.age + " лет" : ""}</div>
+           <div class="pmeta">${esc(e.place || "—")}</div>
+         </div>
+       </div>
+       <div class="pConf" title="Согласованность слоёв: насколько расчёт по дате, имени и тестам сходится между собой">
+         <i style="width:${Math.max(0, Math.min(100, e.confidence || 0))}%"></i>
+         <span>согласованность ${e.confidence ?? "—"}</span>
+       </div>
+       <div class="pTags">
+         ${e.has_tests ? '<span class="pTag ok">тесты пройдены</span>'
+                       : '<span class="pTag">без тестов</span>'}
        </div>
        <div class="pacts">
          <button class="ghost" data-act="open">Открыть</button>
@@ -1082,7 +1123,7 @@ async function loadPeople() {
       await boot();
     };
     list.appendChild(row);
-  }
+  });
 
   const sel = $("#who");
   sel.innerHTML = state.profiles
@@ -1569,8 +1610,10 @@ function renderProfMatches(matches) {
       .slice(0, 5)
       .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: ${v}%</span>`)
       .join("");
-    return `<div class="profMatch" data-idx="${i}" title="Нажмите, чтобы узнать подробнее"
-        style="border-left:3px solid ${color}">
+    // Процент — «похожесть на требования профессии», а не «доля требуемого,
+    // которую человек закрывает»: сравнение идёт с усреднённым профилем
+    // каталога. Поэтому 20 % — обычное дело, а не ошибка.
+    return `<div class="profMatch" data-idx="${i}" title="Похожесть профиля на требования профессии. Низкие числа нормальны: сравнивается со средней профессией каталога">
       <div class="profMatchHead">
         <span class="profScore" style="color:${color}">${m.score}%</span>
         <span class="profName">${esc(m.name)}</span>
@@ -1767,11 +1810,11 @@ $("#profSearch").addEventListener("input", filterProfessions);
 // Сами переменные состояния объявлены выше, рядом с profMatchesAll.
 
 // Цвет — по абсолютной шкале, а не «относительно худшего»: один и тот же
-// процент обязан выглядеть одинаково у разных людей. Реальный диапазон
-// лучших совпадений по направлениям — 65…86 %, поэтому шкала привязана к
-// нему, иначе все 20 плашек были бы одного цвета.
+// процент обязан выглядеть одинаково у разных людей. Лучшее совпадение
+// направления на живых профилях лежит в 42…90 %, поэтому шкала привязана к
+// этому отрезку, иначе все 20 плашек были бы одного цвета.
 function dirColor(pct) {
-  const t = Math.max(0, Math.min(1, (pct - 64) / 24));
+  const t = Math.max(0, Math.min(1, (pct - 40) / 50));
   return `hsl(${(4 + t * 140).toFixed(0)}, 78%, ${(54 + t * 6).toFixed(0)}%)`;
 }
 

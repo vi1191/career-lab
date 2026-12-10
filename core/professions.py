@@ -1449,6 +1449,63 @@ def _dot_product(a: dict, b: dict, keys: tuple) -> float:
     return (sum_ab / (norm_a * norm_b)) * 100.0
 
 
+# ------------------------------------------------------------------ подобие
+#
+# Почему не обычный косинус. Все числа в профилях неотрицательные (0..100),
+# поэтому косинус двух таких векторов почти всегда лежит между 0,85 и 1:
+# «совпадение» у любой профессии выходило 58–85 %, и число ничего не
+# говорило — ничем не отличалось от «подходит всё».
+#
+# Здесь векторы сначала центрируются: из каждой оси вычитается средний
+# уровень этой оси по каталогу профессий. Получается «насколько эта
+# профессия отличается от средней» — и подобие уже честно уходит в минус
+# для чужих профессий. Диапазон ±0,6 наблюдаемых значений растягивается на
+# 0..100: 0 % — профиль не похож на требования, 100 % — очень похож.
+#
+# Средние считаются один раз при загрузке модуля: каталог неизменен.
+
+def _means(keys: tuple, field: str) -> dict:
+    return {k: sum(p[field].get(k, 0) for p in PROFESSIONS) / max(1, len(PROFESSIONS))
+            for k in keys}
+
+
+_MEAN_AXES = _means(tuple(AXES), "axes")
+_MEAN_RIASEC = _means(tuple(RIASEC), "riasec")
+
+# Границы растяжки. 0,6 — не теория, а замер: на живых профилях
+# центрированный косинус укладывается примерно в ±0,5.
+_SIM_SPAN = 0.6
+
+
+def _centered_cos(a: dict, b: dict, keys: tuple, mean: dict) -> float:
+    """Косинус после вычитания среднего по каталогу. Возвращает -1..1."""
+    dot = na = nb = 0.0
+    for k in keys:
+        x = a.get(k, 0) - mean.get(k, 0)
+        y = b.get(k, 0) - mean.get(k, 0)
+        dot += x * y
+        na += x * x
+        nb += y * y
+    if na <= 0 or nb <= 0:
+        return 0.0
+    return dot / (na ** 0.5 * nb ** 0.5)
+
+
+def _sim_percent(cos: float) -> int:
+    """-0,6..0,6 → 0..100. Низкие числа — норма, а не ошибка."""
+    v = (cos + _SIM_SPAN) / (2 * _SIM_SPAN) * 100.0
+    return int(round(max(0.0, min(100.0, v))))
+
+
+def _match_scores(axes: dict, riasec: dict, prof: dict) -> tuple[int, int, int]:
+    """(итог, оси, RIASEC) в процентах 0..100 по центрированному косинусу."""
+    ca = _centered_cos(axes, prof["axes"], tuple(AXES), _MEAN_AXES)
+    cr = _centered_cos(riasec, prof["riasec"], tuple(RIASEC), _MEAN_RIASEC)
+    a_pct, r_pct = _sim_percent(ca), _sim_percent(cr)
+    total = round(0.6 * a_pct + 0.4 * r_pct) if prof["axes"] else r_pct
+    return total, a_pct, r_pct
+
+
 def match(profile: dict, direction_id: str | None = None,
           limit: int = 50) -> list[dict]:
     """Match a profile against all professions, return top matches.
@@ -1463,9 +1520,6 @@ def match(profile: dict, direction_id: str | None = None,
     axes = _profile_axes(profile)
     riasec = _profile_riasec(profile)
 
-    axis_keys = tuple(AXES)
-    riasec_keys = tuple(RIASEC)
-
     results: list[dict] = []
 
     for p in PROFESSIONS:
@@ -1475,25 +1529,15 @@ def match(profile: dict, direction_id: str | None = None,
         pa = p["axes"]
         pr = p["riasec"]
 
-        # Axes similarity (cosine)
-        axes_score = _dot_product(axes, pa, axis_keys)
-
-        # RIASEC similarity (cosine)
-        riasec_score = _dot_product(riasec, pr, riasec_keys)
-
-        # Blend: axes are more predictive, RIASEC is interest
-        if pa:
-            total = 0.6 * axes_score + 0.4 * riasec_score
-        else:
-            total = riasec_score
+        total, axes_score, riasec_score = _match_scores(axes, riasec, p)
 
         results.append({
             "name": p["name"],
             "direction": p["direction"],
             "direction_name": DIRECTION_MAP.get(p["direction"], {}).get("name", ""),
-            "score": round(total),
-            "axes_score": round(axes_score),
-            "riasec_score": round(riasec_score),
+            "score": total,
+            "axes_score": axes_score,
+            "riasec_score": riasec_score,
             "axes_breakdown": {k: pa.get(k, 0) for k in pa},
             "riasec_breakdown": {k: pr.get(k, 0) for k in pr},
             "duties": p.get("duties", []),
@@ -1512,16 +1556,15 @@ def match_by_name(profile: dict, profession_name: str) -> dict | None:
     axes = _profile_axes(profile)
     riasec = _profile_riasec(profile)
 
-    axes_score = _dot_product(axes, prof["axes"], tuple(AXES))
-    riasec_score = _dot_product(riasec, prof["riasec"], tuple(RIASEC))
+    total, axes_score, riasec_score = _match_scores(axes, riasec, prof)
 
     return {
         "name": profession_name,
         "direction": prof["direction"],
         "direction_name": DIRECTION_MAP.get(prof["direction"], {}).get("name", ""),
-        "score": round(0.6 * axes_score + 0.4 * riasec_score),
-        "axes_score": round(axes_score),
-        "riasec_score": round(riasec_score),
+        "score": total,
+        "axes_score": axes_score,
+        "riasec_score": riasec_score,
         "axes_breakdown": {k: prof["axes"].get(k, 0) for k in prof["axes"]},
         "riasec_breakdown": {k: prof["riasec"].get(k, 0) for k in prof["riasec"]},
         "duties": prof.get("duties", []),

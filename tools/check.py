@@ -634,6 +634,14 @@ def check_children(headless: bool = True) -> int:
                 prof_bad.append("scores not sorted")
             if scores and scores[0] <= scores[-1]:
                 prof_bad.append(f"flat scores {scores[0]}")
+            # Шкала должна что-то различать. Раньше у всех профессий было
+            # 58..85 %, то есть «подходит всё»: минимум не опускался ниже 60.
+            # Теперь сравнение идёт с усреднённым профилем каталога, и низ
+            # обязан быть заметно ниже верха.
+            if scores and scores[0] - scores[-1] < 40:
+                prof_bad.append(f"too narrow {scores[-1]}..{scores[0]}")
+            if scores and scores[-1] >= 60:
+                prof_bad.append(f"bottom never below 60 ({scores[-1]})")
 
             age = (date.today() - date(y, m, d)).days // 365
             flag = "" if not (bad or step_bad or prof_bad) else "  FAIL"
