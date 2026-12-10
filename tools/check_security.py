@@ -102,6 +102,18 @@ def main():
         check((head("/api/auth/me").get("Content-Security-Policy") or "") == csp,
               "одинаковый CSP на странице и на API")
 
+        # ---- robots.txt: тип, содержимое, закрытые пути -------------------
+        req = urllib.request.Request(BASE + "/robots.txt")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            ctype = (r.headers.get("Content-Type") or "").lower()
+            robots = r.read().decode("utf-8", "replace")
+        check(ctype.startswith("text/plain"), f"robots.txt отдаётся как текст ({ctype})")
+        for part in ("User-agent: GPTBot", "User-agent: CCBot",
+                     "User-agent: ClaudeBot", "Disallow: /admin",
+                     "Disallow: /api/"):
+            check(part in robots, f"robots.txt содержит «{part}»")
+        check("User-agent: *" in robots, "robots.txt задаёт правило для всех")
+
         # ---- браузер с настоящим CSP: не должно быть ни одного нарушения
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True,
