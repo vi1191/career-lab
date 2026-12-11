@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -69,6 +70,7 @@ def check_password(password: str) -> str | None:
 # ------------------------------------------------------------------ аккаунт
 
 def _row_user(row) -> dict:
+    keys = row.keys()
     return {
         "id": row["id"],
         "email": row["email"],
@@ -76,7 +78,12 @@ def _row_user(row) -> dict:
         "plan": row["plan"],
         "plan_until": row["plan_until"],
         "created_at": row["created_at"],
-        "role": (row["role"] if "role" in row.keys() else "user") or "user",
+        "role": (row["role"] if "role" in keys else "user") or "user",
+        # Дата рождения задаётся один раз при регистрации и больше не меняется:
+        # по ней подбираются тесты и считается возраст. колонки нет в очень
+        # старой базе — тогда значение пустое, и оно ставится при первом
+        # сохранении анкеты.
+        "birth_date": (row["birth_date"] if "birth_date" in keys else "") or "",
     }
 
 
@@ -129,7 +136,8 @@ def owners() -> list[dict]:
 
 
 def register(email: str, password: str, name: str = "",
-             consent_news: bool = False, consent_parent: bool = False
+             consent_news: bool = False, consent_parent: bool = False,
+             birth_date: str = ""
              ) -> tuple[dict | None, str | None]:
     """Создать аккаунт. Возвращает (пользователь, ошибка).
 
@@ -137,6 +145,10 @@ def register(email: str, password: str, name: str = "",
     по умолчанию False: молчание не считается согласием.
     consent_parent — отметка «мне нет 14, согласие даёт родитель».
     Согласие на обработку данных обязательно по 152-ФЗ и сохраняется с датой.
+
+    birth_date — дата рождения из уже заполненной анкеты. Человек регистрируется
+    не «в пустую», а сразу после того, как ввёл свои данные и увидел результат,
+    поэтому дата берётся оттуда и с этого момента зафиксирована.
     """
     email = (email or "").strip().lower()
     bad = check_email(email) or check_password(password)
@@ -152,11 +164,13 @@ def register(email: str, password: str, name: str = "",
     try:
         cur = conn.execute(
             """INSERT INTO users (email, pass_hash, salt, name, plan, created_at,
-                                  role, consent_at, consent_news, consent_parent)
-               VALUES (?,?,?,?,'free',?,?,?,?,?)""",
+                                  role, consent_at, consent_news, consent_parent,
+                                  birth_date)
+               VALUES (?,?,?,?,'free',?,?,?,?,?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
              _now(), "owner" if first else "user", _now(),
-             1 if consent_news else 0, 1 if consent_parent else 0))
+             1 if consent_news else 0, 1 if consent_parent else 0,
+             (birth_date or "").strip()[:10]))
         user_id = cur.lastrowid
         # Первый зарегистрированный — владелец. Профили, созданные до
         # появления аккаунтов, достаются ему: иначе на сервере они станут
@@ -227,6 +241,53 @@ def delete_account(user_id: int) -> int:
         conn.execute("ROLLBACK")
         raise
     return len(rows)
+
+
+# ------------------------------------------------------------------- тариф
+#
+# Доступ выдаёт только сервер: вебхук платёжной системы или владелец из консоли.
+# Браузер менять план не может — иначе «купить» себе полный доступ можно было бы
+# через F12.
+
+def grant_plan(user_id: int, plan: str, days: int) -> dict | None:
+    """Выдать тариф на days дней. Возвращает пользователя или None."""
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return None
+    # Продление считается от текущего срока, если он ещё не истёк: человек,
+    # который купил год дважды, получает два года, а не теряет первый.
+    cur = row["plan_until"] or ""
+    today = _now()[:10]
+    base = cur if cur and cur > today else today
+    try:
+        until = (datetime.strptime(base, "%Y-%m-%d") + timedelta(days=days)
+                 ).strftime("%Y-%m-%d")
+    except ValueError:
+        until = (datetime.now() + timedelta(days=days)).strftime("%Y-%m-%d")
+    conn.execute("UPDATE users SET plan=?, plan_until=? WHERE id=?",
+                 (plan, until, user_id))
+    return _row_user(conn.execute("SELECT * FROM users WHERE id=?",
+                                  (user_id,)).fetchone())
+
+
+def set_birth_date(user_id: int, birth_date: str) -> bool:
+    """Зафиксировать дату рождения. False — если она уже стоит.
+
+    Дата задаётся один раз: по ней подбираются тесты и считается возраст, а
+    менять её потом — значит переписать историю аккаунта. Если человек ошибся
+    в годе, это разбирается через поддержку, а не кнопкой в интерфейсе.
+    """
+    value = (birth_date or "").strip()[:10]
+    if not value:
+        return False
+    conn = db._connect()
+    row = conn.execute("SELECT birth_date FROM users WHERE id=?",
+                       (user_id,)).fetchone()
+    if row and (row["birth_date"] or ""):
+        return False
+    conn.execute("UPDATE users SET birth_date=? WHERE id=?", (value, user_id))
+    return True
 
 
 # ------------------------------------------------- восстановление пароля
@@ -349,22 +410,56 @@ def purge_expired() -> int:
 
 # --------------------------------------------------- защита от подбора
 # Без ограничения пароль из 8 символов можно перебирать сутками.
+#
+# Порог выбран так, чтобы честный человек не упирался в него случайно: 20
+# неудачных попыток подряд — это уже не опечатка в пароле. Блокировка короткая
+# (5 минут), потому что защита от подбора здесь не главная: пароли лежат как
+# PBKDF2 на 200 000 итераций, а первым эшелоном стоит ограничение частоты
+# в nginx. Долгая блокировка только мешала бы людям.
 _ATTEMPTS: dict[str, list[float]] = {}
-LOCK_SECONDS = 15 * 60
-MAX_TRIES = 8
+_LOCK = threading.Lock()
+LOCK_SECONDS = 5 * 60
+MAX_TRIES = 20
 
 
 def locked_out(key: str) -> int:
     now = time.time()
-    tries = [t for t in _ATTEMPTS.get(key, []) if now - t < LOCK_SECONDS]
-    _ATTEMPTS[key] = tries
-    if len(tries) < MAX_TRIES:
-        return 0
-    return int(LOCK_SECONDS - (now - tries[0])) + 1
+    with _LOCK:
+        tries = [t for t in _ATTEMPTS.get(key, []) if now - t < LOCK_SECONDS]
+        _ATTEMPTS[key] = tries
+        if len(tries) < MAX_TRIES:
+            return 0
+        return int(LOCK_SECONDS - (now - tries[0])) + 1
 
 
 def note_attempt(key: str, failed: bool):
-    if not failed:
-        _ATTEMPTS.pop(key, None)
-        return
-    _ATTEMPTS.setdefault(key, []).append(time.time())
+    now = time.time()
+    with _LOCK:
+        if not failed:
+            _ATTEMPTS.pop(key, None)
+            return
+        _ATTEMPTS.setdefault(key, []).append(now)
+        # Счётчики нужны только за последние LOCK_SECONDS. Без этой чистки
+        # словарь растёт вечно: публичный сервер сканируют круглосуточно, и
+        # каждый новый IP добавлял бы строку, которую никто не удалит.
+        if len(_ATTEMPTS) > 500:
+            for old in [k for k, v in _ATTEMPTS.items()
+                        if not v or now - v[-1] > LOCK_SECONDS]:
+                _ATTEMPTS.pop(old, None)
+
+
+def hit(key: str) -> int:
+    """Учесть дорогое действие (например, предпросмотр анкеты).
+
+    Возвращает, сколько секунд ждать, или 0 — можно продолжать. Отличается
+    от note_attempt тем, что считает и удачные обращения тоже: предпросмотр
+    строит профиль и геокодирует город, это дорого даже когда всё прошло.
+    """
+    now = time.time()
+    with _LOCK:
+        tries = [t for t in _ATTEMPTS.get(key, []) if now - t < LOCK_SECONDS]
+        tries.append(now)
+        _ATTEMPTS[key] = tries
+        if len(tries) <= MAX_TRIES:
+            return 0
+        return int(LOCK_SECONDS - (now - tries[0])) + 1

@@ -9,7 +9,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
 // Кто смотрит страницу. На сервере анкеты лежат в одной базе, поэтому
 // перед показом спрашиваем, кто вошёл. Локально сервер отвечает
 // multiuser:false, и экран входа не появляется вовсе.
-const auth = { multiuser: false, user: null };
+const auth = {
+  multiuser: false,
+  user: null,
+  guest: false,
+  owner: false,
+  limits: null,
+  usage: null,
+};
+// tests.js — отдельный файл и должен видеть тот же объект, а не свою копию
+// флагов: иначе «полный доступ» в одном месте включался бы, а в другом нет.
+window.auth = auth;
 
 // 401 означает «вход истёк или его нет». Молча показываем экран входа —
 // иначе человек видит пустую страницу со словами «нужен вход».
@@ -43,6 +53,78 @@ const api = {
   },
 };
 
+// ---------------------------------------------------------------- диалоги
+//
+// Нативные confirm() и alert() блокируют страницу, не стилизуются и на
+// телефоне выглядят чужеродно. Здесь свои: один и тот же вид на всех
+// экранах, для удаления аккаунта — ввод слова целиком.
+
+let askResolver = null;
+
+function askConfirm(opts) {
+  const o = opts || {};
+  const modal = $("#askModal");
+  if (!modal) return Promise.resolve(window.confirm(o.text || "Подтвердите?"));
+  $("#askTitle").textContent = o.title || "Подтвердите действие";
+  $("#askText").textContent = o.text || "";
+  $("#askError").hidden = true;
+  const wordRow = $("#askWordRow");
+  const word = (o.word || "").toUpperCase();
+  wordRow.hidden = !word;
+  $("#askWord").textContent = word;
+  $("#askWordInput").value = "";
+  const ok = $("#askOk");
+  ok.textContent = o.ok || "Подтвердить";
+  ok.classList.toggle("danger", !!o.danger);
+  ok.classList.toggle("primary", !o.danger);
+  modal.classList.remove("hidden");
+  setTimeout(() => (word ? $("#askWordInput") : ok).focus(), 50);
+
+  return new Promise((resolve) => {
+    askResolver = resolve;
+  });
+}
+
+function askClose(result) {
+  const modal = $("#askModal");
+  if (modal) modal.classList.add("hidden");
+  const done = askResolver;
+  askResolver = null;
+  if (done) done(result);
+}
+
+function askCheck() {
+  const row = $("#askWordRow");
+  if (!row.hidden) {
+    const want = ($("#askWord").textContent || "").trim().toUpperCase();
+    const got = ($("#askWordInput").value || "").trim().toUpperCase();
+    if (got !== want) {
+      $("#askError").textContent = "Напишите слово точно — так защита от случайного нажатия.";
+      $("#askError").hidden = false;
+      return false;
+    }
+  }
+  askClose(true);
+  return true;
+}
+
+let toastTimer = null;
+
+function notify(text, bad) {
+  const el = $("#toast");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("bad", !!bad);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, bad ? 6000 : 3500);
+}
+
+// Скачивание файла: ссылка с download, браузер сам сохраняет.
+function download(url) {
+  window.location.href = url;
+}
+
 // Аналитика: анонимный номер посетителя в cookie, ни имени, ни IP.
 // Отправляем через sendBeacon: он переживает переход на другую страницу
 // и не оставляет в журнале оборванных запросов. Если браузер старый —
@@ -70,7 +152,17 @@ const state = {
   profiles: [],
   portraitMode: localStorage.getItem("careerlab.portraitTests") === "1",
   cities: {},
-  glossary: null,
+  glossary: {},
+  tests: {},
+  testList: null,
+  // Анкета гостя: то, что он заполнил до регистрации. Сохраняем исходные
+  // поля, чтобы после регистрации записать их без повторного ввода.
+  pendingBody: null,
+  // Показывать ли владельцу все тесты или только свою возрастную группу.
+  // Это вид карточек, а не право: право проверяет сервер.
+  // По умолчанию — «по возрасту». «Все тесты» включается отдельно и
+  // запоминается: человек должен сам выбрать, что ему видеть.
+  showAllTests: localStorage.getItem("kl-alltests") === "1",
 };
 
 // ------------------------------------------------------------- tooltips
@@ -702,14 +794,14 @@ function paintForecast(box, f) {
   box.appendChild(det);
 }
 
-function renderProfile(p) {
-  const c = $("#view-profile");
+function renderProfile(p, container, guest) {
+  const c = container || $("#view-profile");
   c.innerHTML = "";
   const axes = (p.traits && p.traits.axes) || (p.traits_base && p.traits_base.axes) || [];
   // Порядок: сначала вывод и черты (простыми словами), потом все слои данных —
   // матрица, небо, прогноз, календарь, имя. Их не прячем: расшифровки
   // читаются нормально, а подробности по каждой цифре — под стрелкой.
-  c.append(
+  const parts = [
     renderHero(p),
     renderTraits(axes, p.tests && Object.keys(p.tests).length ? "Сводка черт · с тестами" : "Сводка черт · без тестов"),
     renderMatrix(p.matrix),
@@ -717,8 +809,11 @@ function renderProfile(p) {
     renderForecast(),
     renderChinese(p.chinese),
     renderName(p.name),
-    renderDanger()
-  );
+  ];
+  // У гостя анкета ещё не сохранена: удалять нечего, а кнопки «удалить»
+  // на предпросмотре только пугали бы.
+  if (!guest) parts.push(renderDanger());
+  c.append(...parts);
   loadForecast();
 }
 
@@ -735,28 +830,58 @@ function renderDanger() {
   const name = (state.profile && state.profile.birth && state.profile.birth.name)
     || "эту анкету";
   sec.innerHTML = `
-    <h3>Данные и удаление</h3>
-    <p class="note">Анкета удаляется сразу и без восстановления: вместе с
-       ответами тестов и расчётами. Удаление аккаунта убирает все анкеты
-       сразу и гасит вход на всех устройствах.</p>
+    <h3>Данные и выгрузка</h3>
+    <p class="note">Скачайте разбор в Word или Excel — тот же текст, что на
+       экране, только его можно распечатать или показать родителям.
+       Анкета удаляется сразу и без восстановления: вместе с ответами тестов
+       и расчётами. Удаление аккаунта убирает все анкеты сразу и гасит вход
+       на всех устройствах.</p>
+    <div class="exportBtns">
+      <button type="button" class="ghost" id="expDocx">Скачать Word</button>
+      <button type="button" class="ghost" id="expXlsx">Скачать Excel</button>
+      <button type="button" class="ghost" id="expJson">Скачать для переноса</button>
+    </div>
     <div class="dangerBtns">
       <button type="button" class="danger" id="delProfileBtn">Удалить анкету</button>
       <button type="button" class="danger" id="delAccountBtn">Удалить аккаунт</button>
     </div>`;
 
+  // Выгрузка: Word для чтения, Excel для таблиц, JSON только для переноса
+  // анкеты на другое устройство. Обычному человеку JSON непонятен.
+  const exp = (fmt) => {
+    if (!state.profileId) return;
+    download(`/api/profiles/${state.profileId}/export?fmt=${fmt}`);
+  };
+  const ed = sec.querySelector("#expDocx");
+  if (ed) ed.onclick = () => exp("docx");
+  const ex = sec.querySelector("#expXlsx");
+  if (ex) ex.onclick = () => exp("xlsx");
+  const ej = sec.querySelector("#expJson");
+  if (ej) {
+    ej.title = "Служебный формат: чтобы перенести анкету на другое устройство";
+    ej.onclick = () => exp("json");
+  }
+
   const dp = sec.querySelector("#delProfileBtn");
   if (dp) {
     dp.onclick = async () => {
       if (!state.profileId) return;
-      if (!confirm(`Удалить анкету «${name}»? Восстановить её будет нельзя.`)) return;
+      const ok = await askConfirm({
+        title: "Удалить анкету?",
+        text: `«${name}» и все расчёты по ней будут стёрты. Восстановить нельзя.`,
+        ok: "Удалить анкету",
+        danger: true,
+      });
+      if (!ok) return;
       try {
         await api.del(`/api/profiles/${state.profileId}`);
       } catch (e) {
-        alert("Не вышло: " + e.message);
+        notify("Не вышло: " + e.message, true);
         return;
       }
       state.profileId = null;
       localStorage.removeItem("careerlab.profile");
+      notify("Анкета удалена");
       await boot();
     };
   }
@@ -768,12 +893,21 @@ function renderDanger() {
       da.hidden = true;
     } else {
       da.onclick = async () => {
-        if (!confirm("Удалить аккаунт и все анкеты? Это необратимо.")) return;
-        if (!confirm("Точно? Данные восстановить будет нельзя.")) return;
+        // Два окна подряд убираем: вместо них одно с вводом слова. Двойное
+        // «да» человек ставит на автомате, набранное слово — нет.
+        const ok = await askConfirm({
+          title: "Удалить аккаунт?",
+          text: "Аккаунт, все анкеты, тесты и расчёты будут стёрты. "
+              + "Вход на всех устройствах закроется. Восстановить нельзя.",
+          ok: "Удалить аккаунт",
+          word: "УДАЛИТЬ",
+          danger: true,
+        });
+        if (!ok) return;
         try {
           await api.del("/api/auth/account");
         } catch (e) {
-          alert("Не вышло: " + e.message);
+          notify("Не вышло: " + e.message, true);
           return;
         }
         localStorage.removeItem("careerlab.profile");
@@ -1174,10 +1308,18 @@ async function loadPeople() {
        </div>`;
     row.querySelector('[data-act="open"]').onclick = () => selectProfile(e.id);
     row.querySelector('[data-act="export"]').onclick = () => {
-      window.location.href = `/api/profiles/${e.id}/export`;
+      // По умолчанию Word: человек открывает его двойным щелчком,
+      // а не выбирает, чем открыть .json.
+      download(`/api/profiles/${e.id}/export?fmt=docx`);
     };
     row.querySelector('[data-act="del"]').onclick = async () => {
-      if (!confirm(`Удалить профиль «${e.name}»? Файл будет стёрт.`)) return;
+      const ok = await askConfirm({
+        title: "Удалить анкету?",
+        text: `«${e.name}» и все расчёты по ней будут стёрты. Восстановить нельзя.`,
+        ok: "Удалить анкету",
+        danger: true,
+      });
+      if (!ok) return;
       await api.del(`/api/profiles/${e.id}`);
       if (state.profileId === e.id) {
         state.profileId = null;
@@ -1252,6 +1394,19 @@ async function submitForm(ev) {
   btn.disabled = true;
   btn.textContent = "Считаю…";
   try {
+    // Гость: считаем профиль без записи в базу. Он видит результат и решает,
+    // стоит ли регистрироваться. В базу ничего не уходит до регистрации.
+    if (auth.guest) {
+      const r = await api.post("/api/preview", body);
+      state.pendingBody = body;
+      renderGuestResult(r.profile);
+      const note = r.profile.birth.utc_note ? " · " + r.profile.birth.utc_note : "";
+      $("#saved").textContent = "предпросмотр" + note;
+      if (window.Matrix) window.Matrix.onProfile();
+      if (window.Cosmos) window.Cosmos.onProfile();
+      switchView("profile");
+      return;
+    }
     const prof = await api.post("/api/profiles", body);
     state.profileId = prof.id;
     state.profile = prof;
@@ -1264,10 +1419,10 @@ async function submitForm(ev) {
     if (window.Cosmos) window.Cosmos.onProfile();
     switchView("profile");
   } catch (e) {
-    alert("Не вышло: " + e.message);
+    notify("Не вышло: " + e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Сохранить профиль";
+    btn.textContent = auth.guest ? "Показать результат" : "Сохранить профиль";
   }
 }
 
@@ -1364,6 +1519,10 @@ async function boot() {
     .catch(() => ({ multiuser: false, user: null }));
   auth.multiuser = !!me.multiuser;
   auth.user = me.user || null;
+  // Право «полного доступа» и лимиты приходят с сервера.
+  auth.owner = !!me.owner;
+  auth.limits = me.limits || null;
+  auth.usage = me.usage || null;
   // Ссылка из письма «?reset=токен» — открываем форму нового пароля,
   // не пуская человека к анкетам до смены пароля.
   const resetToken = new URLSearchParams(location.search).get("reset");
@@ -1373,7 +1532,17 @@ async function boot() {
     return;
   }
   if (auth.multiuser && !auth.user) {
-    showAuth();
+    // Гость не видит экран входа первым. Он заполняет анкету, видит результат
+    // и только потом регистрируется — «если данные введены верно, сохраните
+    // их в аккаунте». Иначе человек не понимает, за что платит, и уходит.
+    auth.guest = true;
+    if (planParam) localStorage.setItem("careerlab.pendingPlan", planParam);
+    renderAccount();
+    renderGuest();
+    if (!state.glossary) {
+      try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }
+    }
+    await loadCities();
     return;
   }
   renderAccount();
@@ -1402,10 +1571,24 @@ async function boot() {
   if (show) switchView(show);
 
   // Тариф выбран ещё до входа — оформляем заказ, когда аккаунт уже есть.
-  if (planParam) startCheckout(planParam);
+  const pendingPlan = localStorage.getItem("careerlab.pendingPlan");
+  const wanted = planParam || pendingPlan;
+  if (wanted) {
+    localStorage.removeItem("careerlab.pendingPlan");
+    startCheckout(wanted);
+  }
 }
 
 async function startCheckout(plan) {
+  // Гость: тариф запоминаем, но оформляем после регистрации — иначе
+  // оплата придёт «в воздух», без аккаунта, куда её выдать.
+  if (auth.guest) {
+    localStorage.setItem("careerlab.pendingPlan", plan);
+    notify("Сначала зарегистрируйтесь: тариф сохраним и оформим сразу после входа.");
+    setAuthMode("register");
+    showAuth();
+    return;
+  }
   const names = { adult: "Взрослый", family: "Семейный", school: "Школьный" };
   const name = names[plan] || plan;
   let order;
@@ -1417,15 +1600,92 @@ async function startCheckout(plan) {
   }
   const box = $("#view-profile");
   if (!box) return;
+  const years = order.period_days >= 365 ? "на год" : `на ${order.period_days} дней`;
   box.innerHTML = `<div class="card">
-    <h3>Доступ «${esc(name)}»</h3>
+    <h3>Доступ «${esc(name)}» ${years}</h3>
     <p class="note">Заказ ${esc(order.order)} на ${order.amount} ₽ создан.</p>
-    <p class="note">${order.payment_url
-      ? "Сейчас откроется страница оплаты."
-      : "Оплата ещё подключается — доступ включим вручную, напишите на info@kariernayalab.ru."}</p>
+    <p class="note">${esc(order.note || "")}</p>
+    ${order.payment_url
+      ? `<p class="note">После оплаты доступ включится сам: вернитесь сюда
+           и обновите страницу через минуту.</p>`
+      : ""}
     <a class="priceBtn" href="/prices" style="max-width:220px">Вернуться к тарифам</a>
   </div>`;
   if (order.payment_url) location.href = order.payment_url;
+}
+
+// ------------------------------------------------------------ гость
+
+// Что видит человек, который ещё не зарегистрирован. Он уже может заполнить
+// форму и получить расчёт: регистрация нужна, чтобы сохранить анкету, пройти
+// тесты и открыть платные разделы.
+function renderGuest() {
+  const box = $("#view-profile");
+  if (box) {
+    box.innerHTML = `<div class="card guestCard">
+      <h3>Сначала — ваши данные</h3>
+      <p class="note" style="margin:0 0 14px">
+        Заполните имя, дату, время и место рождения слева и нажмите
+        «Показать результат». Это бесплатно и ни к чему не обязывает:
+        вы увидите портрет, матрицу и подходящие направления.
+      </p>
+      <div class="guestSteps">
+        <span class="on">1. Данные</span>
+        <span>2. Результат</span>
+        <span>3. Регистрация</span>
+      </div>
+      <div class="guestBtns">
+        <button type="button" class="ghost" id="guestLogin">У меня есть аккаунт</button>
+      </div>
+    </div>`;
+    const login = $("#guestLogin");
+    if (login) login.onclick = () => { setAuthMode("login"); showAuth(); };
+  }
+  const submit = $("#form button.primary");
+  if (submit) submit.textContent = "Показать результат";
+  const newBtn = $("#newPerson");
+  if (newBtn) newBtn.hidden = true;
+}
+
+// После предпросмотра: показать результат и предложить сохранить его
+// в аккаунте. Форма остаётся заполненной — данные не теряются.
+function renderGuestResult(prof) {
+  state.profile = prof;
+  state.guestProfile = prof;
+  const box = $("#view-profile");
+  const banner = document.createElement("div");
+  banner.className = "card guestSave";
+  banner.innerHTML = `<div>
+      <b>Проверьте данные.</b> Если всё верно — зарегистрируйтесь, и анкета
+      сохранится в аккаунте вместе с тестами и расчётами.
+    </div>
+    <div class="guestBtns">
+      <button type="button" class="primary" id="guestRegister">Данные верны — зарегистрироваться</button>
+      <button type="button" class="ghost" id="guestEdit">Исправить</button>
+    </div>`;
+  if (box) {
+    box.innerHTML = "";
+    box.append(banner);
+    const body = document.createElement("div");
+    body.id = "guestResultBody";
+    box.append(body);
+    renderProfile(prof, body, true);
+  }
+  const reg = $("#guestRegister");
+  if (reg) reg.onclick = () => {
+    // Имя из анкеты подставляем в форму регистрации, чтобы не спрашивать дважды.
+    const name = (prof.birth && prof.birth.name) || "";
+    $("#authName").value = name;
+    setAuthMode("register");
+    showAuth();
+  };
+  const edit = $("#guestEdit");
+  if (edit) edit.onclick = () => {
+    if (box) box.innerHTML = "";
+    renderGuest();
+    switchView("profile");
+    $("#form").elements.name.focus();
+  };
 }
 
 // ------------------------------------------------------------ вход
@@ -1494,13 +1754,28 @@ function renderAccount() {
 
   // «Полный доступ» снимает возрастное разделение тестов. Это инструмент
   // владельца, а не обычного посетителя: у остальных кнопки нет вовсе.
-  // В локальном режиме (без аккаунтов) компьютер один — кнопка остаётся.
-  const owner = show && (auth.user.role || "user") === "owner";
+  // Право берётся с сервера (auth.owner), а не из localStorage: иначе
+  // «доступ» включался бы одной строкой в консоли браузера.
+  const owner = auth.owner || (show && (auth.user.role || "user") === "owner");
   const master = $("#masterToggle");
   if (master) {
     master.hidden = !(owner || !auth.multiuser);
     paintMasterToggle();
   }
+
+  // Дата рождения аккаунта задаётся один раз. Для семейного тарифа у каждого
+  // человека своя дата, поэтому там поле остаётся редактируемым.
+  const birth = (auth.user && auth.user.birth_date) || "";
+  const locked = !!(birth && auth.user && auth.user.plan !== "family");
+  const dateInput = $("#birthDate");
+  if (dateInput) {
+    dateInput.readOnly = locked;
+    dateInput.title = locked
+      ? "Дата рождения аккаунта не меняется"
+      : "";
+  }
+  const lockedNote = $("#birthLocked");
+  if (lockedNote) lockedNote.hidden = !locked;
 
   // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
   // показываем: иначе нечем проверить, как это выглядит у покупателя.
@@ -1511,7 +1786,10 @@ function renderAccount() {
   }
 
   if (!show) return;
+  const planName = (auth.limits && auth.limits.name) || auth.user.plan || "";
   $("#accountEmail").textContent = auth.user.email;
+  $("#accountEmail").title = planName
+    ? `Тариф: ${planName}` : "";
   const admin = $("#adminLink");
   if (admin) admin.hidden = !owner;
   const pulse = $("#liveBtn");
@@ -1640,8 +1918,27 @@ if ($("#authForm")) {
         }
         body.consent_news = $("#consentNews").checked ? 1 : 0;
         body.consent_parent = $("#consentParent").checked ? 1 : 0;
+        // Дата рождения берётся из анкеты, которую человек только что
+        // заполнил. Она задаётся один раз и больше не меняется.
+        const dateInput = $("#birthDate");
+        if (dateInput && dateInput.value) body.birth_date = dateInput.value;
       }
-      await api.post(`/api/auth/${authMode}`, body);
+      const r = await api.post(`/api/auth/${authMode}`, body);
+      // Гость уже заполнил анкету и подтвердил данные: сохраняем её в
+      // созданный аккаунт, чтобы ничего не набирать заново.
+      if (authMode === "register" && state.pendingBody) {
+        try {
+          const prof = await api.post("/api/profiles", state.pendingBody);
+          state.profileId = prof.id;
+          localStorage.setItem("careerlab.profile", prof.id);
+        } catch (e) {
+          // Аккаунт есть, анкета не сохранилась — скажем прямо,
+          // а не делаем вид, что всё прошло гладко.
+          notify("Аккаунт создан, но анкета не сохранилась: " + e.message, true);
+        }
+        state.pendingBody = null;
+        localStorage.removeItem("careerlab.pendingPlan");
+      }
       location.reload();
     } catch (e) {
       err.textContent = e.message;
@@ -1702,6 +1999,32 @@ $("#newPerson").onclick = () => {
   switchView("profile");
 };
 
+// ------------------------------------------------------- окно подтверждения
+// Кнопки живут вне формы, поэтому подключаются один раз при загрузке.
+(() => {
+  const ok = $("#askOk");
+  const cancel = $("#askCancel");
+  const input = $("#askWordInput");
+  if (ok) ok.onclick = () => askCheck();
+  if (cancel) cancel.onclick = () => askClose(false);
+  if (input) {
+    input.onkeydown = (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); askCheck(); }
+      if (ev.key === "Escape") { ev.preventDefault(); askClose(false); }
+    };
+    input.oninput = () => { $("#askError").hidden = true; };
+  }
+  const modal = $("#askModal");
+  if (modal) {
+    modal.onclick = (ev) => { if (ev.target === modal) askClose(false); };
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && modal && !modal.classList.contains("hidden")) {
+      askClose(false);
+    }
+  });
+})();
+
 $$(".tab").forEach((t) => { t.onclick = () => switchView(t.dataset.view); });
 
 $$("#portraitToggle button").forEach((b) => {
@@ -1724,9 +2047,9 @@ $("#importFile").onchange = async (ev) => {
     state.profileId = prof.id;
     localStorage.setItem("careerlab.profile", prof.id);
     await boot();
-    alert(`Импортирован профиль: ${prof.birth.name}`);
+    notify(`Импортирован профиль: ${prof.birth.name}`);
   } catch (e) {
-    alert("Не удалось импортировать: " + e.message);
+    notify("Не удалось импортировать: " + e.message, true);
   }
   ev.target.value = "";
 };
@@ -1747,22 +2070,25 @@ $$("#portraitToggle button").forEach((b) => {
 
 // ------------------------------------------------- полный доступ (ко всем тестам)
 
+// Переключатель — только вид карточек у владельца: сервер и так отдаёт ему
+// все тесты. Раньше он назывался «Полный доступ» и включал тесты через
+// localStorage — это обходилось одной строкой в консоли браузера.
 function paintMasterToggle() {
   const b = $("#masterToggle");
   if (!b) return;
-  const on = localStorage.getItem("kl-master") === "1";
-  b.textContent = on ? "🔓 Полный" : "🔒 Обычный";
+  const on = !!state.showAllTests;
+  b.textContent = on ? "🔓 Все тесты" : "🔒 По возрасту";
   b.classList.toggle("on", on);
   b.title = on
-    ? "Полный доступ включён: все тесты и разделы доступны для любого возраста"
-    : "Включить полный доступ: все тесты и разделы для любого возраста";
+    ? "Показаны все тесты: и взрослые, и школьные"
+    : "Показаны только тесты своей возрастной группы";
 }
 
 const masterBtn = $("#masterToggle");
 if (masterBtn) {
   masterBtn.onclick = () => {
-    const on = localStorage.getItem("kl-master") === "1";
-    localStorage.setItem("kl-master", on ? "0" : "1");
+    state.showAllTests = !state.showAllTests;
+    localStorage.setItem("kl-alltests", state.showAllTests ? "1" : "0");
     paintMasterToggle();
     if (window.Tests) window.Tests.render();
   };

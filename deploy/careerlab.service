@@ -11,6 +11,13 @@ Environment=KL_HOST=127.0.0.1
 Environment=KL_PORT=8010
 Environment=KL_MULTIUSER=1
 Environment=KL_DATA_DIR=/var/lib/careerlab
+# Адрес сайта: по нему ЮKassa строит ссылки на оплату и возврат.
+Environment=KL_SITE=https://kariernayalab.ru
+# Платёжная система. Ключи не хранятся в репозитории: впишите значения
+# в этот файл на сервере (он лежит в /etc/systemd/system и не выдаётся
+# наружу). Пока строк нет, приложение работает без оплаты.
+# Environment=KL_YOOKASSA_SHOP_ID=
+# Environment=KL_YOOKASSA_SECRET=
 # Без этого print буферизуется, и пароль от консоли появляется в журнале
 # с задержкой в несколько минут.
 Environment=PYTHONUNBUFFERED=1

@@ -28,8 +28,13 @@
 <meta name="twitter:image" content="__ORIGIN__og-image.png">
 <meta name="description" content="Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.">
 
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="cosmos.css">
+<!-- Версия скриптов и стилей. Сервер подставляет сюда отпечаток файлов,
+     поэтому при изменении адрес становится новым и браузер не держит
+     старый кэш. Без этого js/css приходилось бы отдавать с no-cache. -->
+<meta name="asset-v" content="__ASSET_V__">
+
+<link rel="stylesheet" href="style.css?v=__ASSET_V__">
+<link rel="stylesheet" href="cosmos.css?v=__ASSET_V__">
 
 </head>
 <body>
@@ -55,7 +60,7 @@
        style="font-size:11px;padding:3px 8px;text-decoration:none;">Тарифы</a>
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
-    <button id="masterToggle" class="ghost" hidden title="Полный доступ: все тесты доступны для любого возраста" style="font-size:11px;padding:3px 8px;">🔓</button>
+    <button id="masterToggle" class="ghost" hidden title="Показывать все тесты или только свою возрастную группу" style="font-size:11px;padding:3px 8px;">🔓</button>
     <span id="account" class="account" hidden>
       <button id="liveBtn" class="ghost" title="Живые показатели сайта: нагрузка, посещения, оплата" hidden
               style="font-size:11px;padding:3px 8px;">Пульс</button>
@@ -85,8 +90,13 @@
         </select>
       </label>
       <label>Дата рождения
-        <input name="date" type="date" required>
+        <input name="date" id="birthDate" type="date" required>
       </label>
+      <p class="hint birthLocked" id="birthLocked" hidden>
+        Дата рождения аккаунта задана при регистрации и не меняется.
+        Ошиблись в годе — напишите на
+        <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
+      </p>
       <label>Время рождения
         <input name="time" type="time" required>
       </label>
@@ -410,6 +420,30 @@
   </form>
 </div>
 
+<!-- ------------------------------------------------ подтверждение действия -->
+<!-- Нативный confirm() нельзя стилизовать и он выглядит чужеродно. Для
+     удаления аккаунта нужно слово целиком: два клика подряд человек делает
+     на автомате, а набранное слово — нет. -->
+<div id="askModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modalCard askCard">
+    <h3 id="askTitle">Подтвердите действие</h3>
+    <p id="askText"></p>
+    <label id="askWordRow" hidden>Введите слово
+      <b id="askWord"></b>
+      <input id="askWordInput" type="text" autocomplete="off">
+    </label>
+    <p class="authError" id="askError" hidden></p>
+    <div class="modalFoot">
+      <button type="button" class="ghost" id="askCancel">Отмена</button>
+      <button type="button" class="primary" id="askOk">Подтвердить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Короткие сообщения: «сохранено», «не вышло». Без alert, который
+     блокирует страницу и не умеет исчезать сам. -->
+<div id="toast" class="toast" role="status" hidden></div>
+
 <!-- ------------------------------------------------- панель владельца -->
 <!-- Показывается только аккаунту с ролью owner. висит поверх любой вкладки,
      поэтому владелец видит, как работает сайт, и одновременно следит за
@@ -448,9 +482,9 @@
      открыта вкладка «Космос»: на «Профиле» они не нужны, а по мобильному
      интернету это почти мегабайт, который откладывал первую отрисовку.
      Загрузку запускает ensureCosmos() в app.js. -->
-<script src="app.js"></script>
-<script src="tests.js"></script>
-<script src="matrix.js"></script>
+<script src="app.js?v=__ASSET_V__"></script>
+<script src="tests.js?v=__ASSET_V__"></script>
+<script src="matrix.js?v=__ASSET_V__"></script>
 
 
 </body>

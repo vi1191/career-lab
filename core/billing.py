@@ -31,14 +31,26 @@ _LOCK = threading.Lock()
 # Тарифы. Цена в рублях, одна цифра — и в кассе, и на экране, и в отчёте.
 # «Класс» (до 30 учеников за 9 900 ₽) убран: сводки по классу в приложении
 # нет, а школьный доступ и так бесплатный — продавать было нечего.
+#
+# Оплата годовая: один платёж — 365 дней доступа. Автопродления нет, поэтому
+# «забыл отписаться» не бывает: следующий год просто не оплачивается.
+PERIOD_DAYS = 365
+
 PLANS = {
-    "school": {"name": "Школьный", "price": 0,
-               "note": "тесты и портрет без ограничений для одного школьника"},
-    "adult": {"name": "Взрослый", "price": 1490,
-              "note": "полный разбор, профессии, прогноз, экспорт"},
-    "family": {"name": "Семейный", "price": 2490,
-               "note": "до десяти человек, разбор совместимости"},
+    "school": {"name": "Школьный", "price": 0, "period_days": PERIOD_DAYS,
+               "note": "тесты и портрет без ограничений для одного школьника",
+               "profiles": 1, "adults": 1},
+    "adult": {"name": "Взрослый", "price": 1490, "period_days": PERIOD_DAYS,
+              "note": "полный разбор, профессии, прогноз, экспорт",
+              "profiles": 1, "adults": 1},
+    "family": {"name": "Семейный", "price": 2490, "period_days": PERIOD_DAYS,
+               "note": "два взрослых и до восьми детей в одном аккаунте",
+               "profiles": 10, "adults": 2},
 }
+
+# Бесплатный план для нового аккаунта. Отдельно от PLANS: «school» — это
+# витрина, а новый человек ещё не выбрал, кто он.
+FREE_PLAN = "school"
 
 STATUSES = {"created", "paid", "failed", "refunded"}
 
@@ -72,7 +84,8 @@ def _append(row: dict, when: datetime | None = None):
             os.close(fd)
 
 
-def create(plan: str, cid: str = "", email: str = "") -> dict:
+def create(plan: str, cid: str = "", email: str = "",
+           user_id: int | None = None) -> dict:
     """Завести заказ. Статус created — доступ ещё не выдан."""
     if plan not in PLANS:
         raise ValueError(f"нет такого тарифа: {plan}")
@@ -83,8 +96,23 @@ def create(plan: str, cid: str = "", email: str = "") -> dict:
         row["cid"] = cid
     if email:
         row["email"] = str(email)[:80]
+    if user_id:
+        row["user_id"] = int(user_id)
     _append(row)
     return row
+
+
+def find_order(order_id: str, days: int = 90) -> dict | None:
+    """Найти заказ по номеру в журнале. None — если такого нет.
+
+    Нужно вебхуку: платёжная система присылает номер заказа, а нам надо
+    понять, кому и какой тариф выдать. Данные берём из журнала, а не из
+    запроса: запрос с той стороны может подделать кто угодно.
+    """
+    if not RE_ORDER.match(order_id or ""):
+        return None
+    state = latest_state(read_range(days))
+    return state.get(order_id)
 
 
 def mark_paid(order_id: str, provider: str = "", receipt: str = "") -> bool:

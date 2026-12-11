@@ -513,6 +513,46 @@ $("#payPaid").addEventListener("click", async (e) => {
 
 setInterval(refreshHosting, 60000);
 
+// ------------------------------------------------------- выдать тариф
+// Пока оплата не подключена, или когда человек заплатил переводом,
+// доступ включается отсюда. Действие владельца и попадает в журнал.
+const PLANS = [
+  { id: "school", title: "Школьный", days: 365 },
+  { id: "adult", title: "Взрослый", days: 365 },
+  { id: "family", title: "Семейный", days: 365 },
+];
+
+(() => {
+  const sel = $("#grantPlan");
+  const btn = $("#grantBtn");
+  if (!sel || !btn) return;
+  sel.innerHTML = PLANS.map((p) =>
+    `<option value="${p.id}">${p.title}</option>`).join("");
+  sel.value = "adult";
+
+  const hint = $("#grantHint");
+  btn.addEventListener("click", async () => {
+    const email = ($("#grantEmail").value || "").trim().toLowerCase();
+    const days = parseInt($("#grantDays").value, 10) || 365;
+    if (!email) {
+      hint.textContent = "Укажите почту аккаунта.";
+      return;
+    }
+    btn.disabled = true;
+    hint.textContent = "Выдаю…";
+    try {
+      const r = await api.post("/api/admin/grant",
+                               { email, plan: sel.value, days });
+      hint.textContent = `Выдано: ${r.email} — ${r.plan} на ${r.days} дн.`;
+      $("#grantEmail").value = "";
+    } catch (err) {
+      hint.textContent = "Не вышло: " + err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+
 // ---------------------------------------------------------------- вход
 async function trySession() {
   let ok = false;

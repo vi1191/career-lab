@@ -74,6 +74,45 @@ def post(path: str, body: dict) -> tuple[int, dict]:
             return exc.code, {"raw": raw}
 
 
+def raw(path: str, cookie: str = "") -> tuple[int, dict, bytes]:
+    """GET, который отдаёт байты и заголовки: для файлов выгрузки.
+
+    Текстовый get() тут не годится: Word и Excel — это ZIP, а не текст.
+    """
+    headers = {"Cookie": cookie} if cookie else {}
+    req = urllib.request.Request(BASE + path, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return (resp.status, dict(resp.headers.items()), resp.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, dict(exc.headers.items()), exc.read()
+
+
+def call(path: str, body=None, cookie: str = "") -> tuple[int, dict, str]:
+    """Запрос с сохранением cookie. Возвращает (код, json, cookie).
+
+    Нужен для того, что требует входа: анкета и её выгрузка без аккаунта
+    не создаются.
+    """
+    headers = {"Content-Type": "application/json"}
+    if cookie:
+        headers["Cookie"] = cookie
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(BASE + path, data=data, headers=headers,
+                                 method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            jar = "; ".join(l.split(";")[0] for l in
+                            (resp.headers.get_all("Set-Cookie") or []))
+            return resp.status, json.loads(resp.read().decode("utf-8")), jar
+    except urllib.error.HTTPError as exc:
+        raw_body = exc.read().decode("utf-8", "replace")
+        try:
+            return exc.code, json.loads(raw_body), ""
+        except ValueError:
+            return exc.code, {"raw": raw_body}, ""
+
+
 def start():
     data_dir = tempfile.mkdtemp(prefix="careerlab_legal_")
     env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
@@ -146,10 +185,25 @@ def main():
               f"тариф называется «Семейный», а не {billing.PLANS['family']['name']!r}")
         check("Семейный" in prices_html, "на витрине написано «Семейный»")
         check("четырёх" not in prices_html, "ограничения «до четырёх» больше нет")
-        check("десяти" in prices_html, "в описании семейного — до десяти человек")
-        check("десяти" in billing.PLANS["family"]["note"].lower()
-              or "10" in billing.PLANS["family"]["note"],
-              "в billing семейный тариф тоже на десять человек")
+        # Семейный тариф — два взрослых и остальные дети: считаем именно так.
+        check("восьми" in prices_html,
+              "в описании семейного — два взрослых и до восьми детей")
+        check("восьми" in billing.PLANS["family"]["note"].lower(),
+              "в billing семейный тариф — два взрослых и до восьми детей")
+        check(billing.PLANS["family"]["adults"] == 2,
+              "в семейном тарифе ровно два взрослых")
+        check(billing.PLANS["family"]["profiles"] == 10,
+              "в семейном тарифе десять анкет")
+
+        # Оплата годовая: ни слова про месяц и тридцать дней.
+        check(billing.PERIOD_DAYS == 365, "период тарифа — 365 дней")
+        check("за год" in prices_html, "на витрине написано «за год»")
+        check("30 дней" not in prices_html, "старого «за 30 дней» на витрине нет")
+        check("на месяц" not in prices_html,
+              "старого «на месяц» на витрине нет")
+        for plan in billing.PLANS.values():
+            check(plan.get("period_days") == 365,
+                  f"тариф «{plan['name']}» — на год")
 
         # Подвал главной: реквизиты видны до оплаты, на любой вкладке.
         _, _, home = get("/")
@@ -163,9 +217,16 @@ def main():
         for cid in ("consentData", "consentNews", "consentParent"):
             check(f'id="{cid}"' in home, f"в окне входа есть галочка {cid}")
 
+        # Версия скриптов подставляется в адрес: без неё после релиза
+        # браузер держал бы старый app.js и ломался на новом API.
+        check("__ASSET_V__" not in home,
+              "заглушка версии не осталась в разметке")
+        check("app.js?v=" in home, "скрипты подключены с версией в адресе")
+        check("style.css?v=" in home, "стили подключены с версией в адресе")
+
         # Согласие сохраняется: без даты согласия нельзя доказать,
         # что его давали.
-        code, user = post("/api/auth/register", {
+        code, user, owner_jar = call("/api/auth/register", {
             "email": "soglasie@example.test", "password": "kl-Test-2026",
             "name": "Тест", "consent_news": 1, "consent_parent": 0})
         check(code == 200, f"регистрация прошла (код {code})")
@@ -192,6 +253,87 @@ def main():
               f"заказ не оплачен сам собой ({order.get('status')})")
         check(order.get("amount") == 1490,
               f"цена заказа совпадает с тарифом ({order.get('amount')})")
+
+        # Предпросмотр до регистрации: человек видит результат, не заведя
+        # аккаунт. В базу ничего не пишется — это проверяем по списку анкет.
+        code, prev = post("/api/preview", {
+            "name": "Проверка", "date": "1990-05-14", "time": "08:30",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3})
+        check(code == 200, f"предпросмотр до регистрации прошёл (код {code})")
+        prof = prev.get("profile") or {}
+        check(bool(prof.get("birth")), "предпросмотр вернул данные рождения")
+        check(prev.get("saved") is False, "предпросмотр помечен как несохранённый")
+        # Без входа список анкет не отдаётся вовсе: значит, и предпросмотр
+        # не мог ничего записать.
+        code, _, after = get("/api/profiles")
+        check(code == 401, f"гость не видит список анкет (код {code})")
+
+        # Выгрузка разбора: Word и Excel вместо непонятного JSON.
+        code, _, jar = call("/api/auth/register", {
+            "email": "vygruzka@example.test", "password": "kl-Test-2026",
+            "name": "Выгрузка"})
+        check(code == 200 and jar, f"аккаунт для выгрузки создан (код {code})")
+        code, prof_body, _ = call("/api/profiles", {
+            "name": "Выгрузка", "date": "1988-02-03", "time": "12:00",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3}, cookie=jar)
+        pid = (prof_body or {}).get("id")
+        check(code == 200 and pid, f"анкета создана для выгрузки (код {code})")
+        if pid:
+            for fmt, needle in (("docx", "wordprocessingml"),
+                                ("xlsx", "sheetml")):
+                code, headers, blob = raw(
+                    f"/api/profiles/{pid}/export?fmt={fmt}", cookie=jar)
+                ctype = (headers.get("Content-Type") or "").lower()
+                disp = headers.get("Content-Disposition") or ""
+                check(code == 200, f"выгрузка {fmt} отвечает 200 (код {code})")
+                check(needle in ctype,
+                      f"выгрузка {fmt} отдаёт нужный тип ({ctype or '—'})")
+                check(blob[:2] == b"PK", f"выгрузка {fmt} — это ZIP-контейнер")
+                check("filename*=UTF-8" in disp,
+                      f"выгрузка {fmt} отдаёт имя файла по-русски")
+            code, _, _ = raw(f"/api/profiles/{pid}/export?fmt=zip", cookie=jar)
+            check(code == 400, "неизвестный формат выгрузки — это ошибка 400")
+
+        # Тесты по возрасту решает сервер, а не браузер. Школьнику — детские,
+        # взрослому — взрослые, владельцу — все: иначе «лишние» тесты
+        # включались одной строкой в консоли браузера.
+        KID = {"riasec_k1", "riasec_k2"}
+        ADULT = {"bigfive", "riasec", "anchors", "learning", "temperament"}
+        for mail, born, want, label in (
+                ("shkola@example.test", "2012-05-01", KID, "школьнику"),
+                ("vzroslyj@example.test", "1990-05-01", ADULT, "взрослому")):
+            code, _, ck = call("/api/auth/register", {
+                "email": mail, "password": "kl-Test-2026", "name": "Тест",
+                "birth_date": born})
+            check(code == 200 and ck, f"аккаунт {label} создан (код {code})")
+            code, bank, _ = call("/api/tests", None, cookie=ck)
+            got = set((bank or {}).keys())
+            check(code == 200 and got == want,
+                  f"{label} сервер отдаёт только его набор ({sorted(got)})")
+
+        code, bank, _ = call("/api/tests", None, cookie=owner_jar)
+        got = set((bank or {}).keys())
+        check(code == 200 and got >= (KID | ADULT),
+              f"владельцу сервер отдаёт все тесты ({len(got)})")
+
+        # Дата рождения задаётся один раз и потом не меняется: иначе возраст,
+        # по которому выбираются тесты, можно переключить в любой момент.
+        code, _, ck = call("/api/auth/login", {"email": "vzroslyj@example.test",
+                                               "password": "kl-Test-2026"})
+        code, me, _ = call("/api/auth/me", None, cookie=ck)
+        check((me.get("user") or {}).get("birth_date") == "1990-05-01",
+              "дата рождения из анкеты сохранилась в аккаунте")
+        check(me.get("limits") and me["limits"].get("profiles"),
+              "лимиты тарифа приходят в /api/auth/me")
+        code, prof1, _ = call("/api/profiles", {
+            "name": "Взрослый", "date": "1990-05-01", "time": "10:00",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3}, cookie=ck)
+        check(code == 200, f"первая анкета создана (код {code})")
+        code, j, _ = call("/api/profiles", {
+            "name": "Другая дата", "date": "1985-01-01", "time": "10:00",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3}, cookie=ck)
+        check(code == 403 and j.get("limit"),
+              f"другая дата рождения отклоняется (код {code})")
 
         print("=" * 60)
         if FAILED:

@@ -39,14 +39,45 @@
     return age !== null && age >= 10 && age <= 18;
   }
 
-  // «Полный доступ» (бывший «режим хозяина»): снимает возрастное разделение,
-  // доступны оба набора.
-  function masterMode() {
-    try { return localStorage.getItem("kl-master") === "1"; } catch (e) { return false; }
+  // Что доступно — решает сервер: /api/tests отдаёт только те наборы, которые
+  // положены этому аккаунту по возрасту, а владельцу — все. Раньше «полный
+  // доступ» жил в localStorage и включался одной строкой в консоли браузера.
+  function allowedKeys() {
+    const keys = T.bank ? Object.keys(T.bank) : [];
+    return keys.length ? keys : null;
   }
 
-  function activeSet() { return masterMode() ? ADULT.concat(KID) : (isKid() ? KID : ADULT); }
-  function otherSet() { return masterMode() ? [] : (isKid() ? ADULT : KID); }
+  // «Полный доступ» (бывший «режим хозяина»): снимает возрастное разделение.
+  // Право даёт сервер (auth.owner), а флаг — только вид карточек у владельца.
+  // Раньше это решал localStorage, и «доступ» включался одной строкой в
+  // консоли браузера.
+  function masterMode() {
+    const a = window.auth || {};
+    // На сервере право даёт роль в базе, а на одном компьютере аккаунтов
+    // нет вовсе — там переключатель работает без условий.
+    if (a.multiuser) return !!(a.owner && state.showAllTests);
+    return !!state.showAllTests;
+  }
+
+  // Наборы, которые сервер вообще разрешил этому аккаунту.
+  function available() {
+    const allowed = allowedKeys();
+    const all = ADULT.concat(KID);
+    return allowed ? all.filter((d) => allowed.includes(d.key)) : all;
+  }
+
+  function activeSet() {
+    const list = available();
+    if (masterMode()) return list;
+    const own = isKid() ? KID : ADULT;
+    const ownList = list.filter((d) => own.includes(d));
+    return ownList.length ? ownList : list;
+  }
+
+  function otherSet() {
+    const active = activeSet();
+    return available().filter((d) => !active.includes(d));
+  }
 
   function progressOf(key) {
     const t = (state.profile && state.profile.tests) || {};
@@ -96,7 +127,7 @@
 
     // Other group (disabled). В полном доступе второй группы нет: оба набора
     // уже показаны выше, и повторять их серыми карточками — просто мусор.
-    const other = master ? [] : (kid ? ADULT : KID);
+    const other = master ? [] : otherSet();
     if (other.length) {
       const othr = document.createElement("h4");
       othr.className = "testGroupHdr muted";

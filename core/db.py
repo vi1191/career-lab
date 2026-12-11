@@ -60,7 +60,12 @@ CREATE TABLE IF NOT EXISTS users (
     last_seen   TEXT,
     -- 'user' или 'owner'. Владелец видит консоль управления и статистику.
     -- Роль меняется только скриптом на сервере, не через API.
-    role        TEXT NOT NULL DEFAULT 'user'
+    role        TEXT NOT NULL DEFAULT 'user',
+    -- Дата рождения аккаунта. Ставится один раз при регистрации (из анкеты,
+    -- которую человек уже заполнил) и больше не меняется: по ней подбираются
+    -- тесты и считается возраст. Пустая — у аккаунтов, созданных до этого
+    -- изменения; заполняется при первом сохранении анкеты.
+    birth_date  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
@@ -145,6 +150,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # необязательная подписка на письма. Хранятся отдельно, потому что
     # отзыв одного согласия не должен стирать другое, а по 152-ФЗ нужно
     # доказать, что согласие было дано и когда.
+    # Дата рождения: у старых аккаунтов её нет. Пустое значение означает
+    # «ещё не задана» — её ставит первая сохранённая анкета, дальше колонка
+    # заблокирована (см. accounts.set_birth_date).
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "birth_date" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN birth_date TEXT")
+
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
     if "consent_at" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN consent_at TEXT")

@@ -250,14 +250,20 @@ def test_password_change():
 
 def test_bruteforce():
     """Подбор пароля должен упираться в блокировку, а не продолжаться вечно."""
+    # Порог берётся из accounts.MAX_TRIES, а не зашит в тест: иначе смена
+    # порога ломает проверку, хотя защита от подбора работает.
+    sys.path.insert(0, ROOT)
+    from core import accounts
     last = 0
-    for i in range(10):
+    for i in range(accounts.MAX_TRIES + 5):
         code, _, _ = call("/api/auth/login", {"email": "pervaya@test.ru",
                                               "password": f"podbor-{i}"})
         last = code
         if code == 429:
             break
     check(last == 429, f"после серии неверных попыток вход блокируется (код {last})")
+    check(accounts.MAX_TRIES >= 10,
+          f"порог попыток не зажат до неудобного ({accounts.MAX_TRIES})")
 
 
 def test_forwarded_for():
@@ -266,8 +272,9 @@ def test_forwarded_for():
     Без этого все посетители выглядели бы одним адресом 127.0.0.1,
     и один злоумышленник заблокировал бы вход всему сайту.
     """
+    from core import accounts as _acc
     last = 0
-    for i in range(10):
+    for i in range(_acc.MAX_TRIES + 5):
         code, _, _ = call("/api/auth/login",
                           {"email": "pervaya@test.ru", "password": f"xff-{i}"},
                           forwarded="9.9.9.9")

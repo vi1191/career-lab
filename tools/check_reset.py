@@ -65,10 +65,47 @@ def call(path: str, data=None, cookie: str = "", method: str = ""):
     return code, payload, "; ".join(f"{k}={v}" for k, v in jar.items())
 
 
+def _check_masked_log(data_dir: str):
+    """Файл reset.log в рабочем режиме не содержит полного токена.
+
+    Проверяем без сервера: вызываем запись напрямую с двумя режимами.
+    """
+    sys.path.insert(0, ROOT)
+    from core import mailer
+    old_data = mailer.DATA
+    old_log = mailer.LOG
+    try:
+        mailer.DATA = data_dir
+        mailer.LOG = os.path.join(data_dir, "reset-masked.log")
+        link = "https://kariernayalab.ru/?reset=sekretnyj-token-123456"
+
+        os.environ.pop("KL_RESET_LOG_FULL", None)
+        mailer._log("kim@test.ru", link)
+        with open(mailer.LOG, encoding="utf-8") as f:
+            masked = f.read()
+        check("sekretnyj-token-123456" not in masked,
+              "в reset.log нет полного токена")
+        check("kim@test.ru" in masked, "в reset.log виден адрес получателя")
+
+        os.environ["KL_RESET_LOG_FULL"] = "1"
+        mailer._log("kim@test.ru", link)
+        with open(mailer.LOG, encoding="utf-8") as f:
+            full = f.read()
+        check("sekretnyj-token-123456" in full,
+              "с KL_RESET_LOG_FULL=1 ссылка пишется целиком")
+    finally:
+        mailer.DATA = old_data
+        mailer.LOG = old_log
+        os.environ.pop("KL_RESET_LOG_FULL", None)
+
+
 def start():
     data_dir = tempfile.mkdtemp(prefix="careerlab_reset_")
+    # Полная ссылка в reset.log нужна только здесь: проверка проходит весь
+    # путь сброса и должна достать токен. В рабочем режиме файл пишется
+    # обрезанным — см. core/mailer.py.
     env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
-               KL_MULTIUSER="1", KL_HOST="127.0.0.1")
+               KL_MULTIUSER="1", KL_HOST="127.0.0.1", KL_RESET_LOG_FULL="1")
     py = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
     if not os.path.exists(py):
         py = sys.executable
@@ -181,6 +218,10 @@ def main():
         # Анкета удалённого аккаунта больше не отдаётся.
         code, j, _ = call("/api/profiles", cookie=cookie_owner)
         check(code == 200, "владелец видит только свои анкеты")
+
+        # Резервный файл без полного токена: по нему нельзя сменить чужой
+        # пароль, даже получив доступ к каталогу data.
+        _check_masked_log(data_dir)
     finally:
         proc.terminate()
         try:

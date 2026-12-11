@@ -85,7 +85,16 @@ def main():
             page.goto(BASE + "/", wait_until="domcontentloaded")
             page.wait_for_timeout(1200)
 
-            check(page.is_visible("#authGate"), "гостю показан экран входа")
+            # Гость сначала видит приглашение заполнить анкету, а не экран
+            # входа: иначе человек не понимает, что получит, и уходит.
+            check(not page.is_visible("#authGate"),
+                  "гостю не показывают экран входа сразу")
+            check(page.is_visible(".guestCard"),
+                  "гостю показано «Сначала ваши данные»")
+
+            page.click("#guestLogin")
+            page.wait_for_timeout(400)
+            check(page.is_visible("#authGate"), "по кнопке открывается вход")
             check(page.inner_text("#authTitle").strip() == "Вход",
                   "заголовок «Вход»")
             check(not page.is_visible("#authNameRow"),
@@ -100,6 +109,8 @@ def main():
             page.fill("#authEmail", "ui@test.ru")
             page.fill("#authName", "Проверка")
             page.fill("#authPassword", "koroleva-2026")
+            # Без согласия на обработку данных сервер регистрацию не делает.
+            page.check("#consentData")
             page.click("#authSubmit")
             page.wait_for_timeout(1800)
 
@@ -158,10 +169,13 @@ def main():
             check(any("Тестовый" in n for n in names),
                   f"новая анкета появилась в списке ({names})")
 
-            # Выход возвращает экран входа.
+            # Выход возвращает к приглашению заполнить анкету.
             page.click("#logoutBtn")
-            page.wait_for_timeout(1500)
-            check(page.is_visible("#authGate"), "после выхода снова экран входа")
+            page.wait_for_timeout(1800)
+            check(page.is_visible(".guestCard"),
+                  "после выхода снова «Сначала ваши данные»")
+            check(not page.is_visible("#authGate"),
+                  "после выхода экран входа сам не открывается")
 
             check(not errors, f"ошибок в консоли нет ({errors[:3]})")
             browser.close()

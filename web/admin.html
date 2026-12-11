@@ -226,6 +226,28 @@ td.money{color:var(--warn);font-weight:600}
       <p class="hint" id="payPlansHint"></p>
     </div>
 
+    <!-- Выдать тариф вручную: пока оплата не подключена, или когда человек
+         заплатил переводом. Это действие владельца и попадает в журнал. -->
+    <div class="panel" id="grantPanel">
+      <h2>Выдать тариф человеку</h2>
+      <div class="payRow">
+        <label>Почта
+          <input type="email" id="grantEmail" placeholder="chelovek@example.ru">
+        </label>
+        <label>Тариф
+          <select id="grantPlan"></select>
+        </label>
+        <label>Дней
+          <input type="number" id="grantDays" min="1" max="730" step="1" value="365">
+        </label>
+        <button class="primary" id="grantBtn">Выдать</button>
+      </div>
+      <p class="hint" id="grantHint">
+        Срок считается от сегодняшнего дня, а если доступ ещё не истёк —
+        прибавляется к остатку.
+      </p>
+    </div>
+
     <div class="cards" id="cardsNow"></div>
 
     <div class="panel" id="loadPanel">
@@ -341,7 +363,7 @@ td.money{color:var(--warn);font-weight:600}
   </section>
 </div>
 
-<script src="admin.js"></script>
+<script src="admin.js?v=__ASSET_V__"></script>
 </script>
 </body>
 </html>

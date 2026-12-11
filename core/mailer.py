@@ -81,9 +81,22 @@ def send_reset(to_email: str, link: str) -> bool:
 
 
 def _log(to_email: str, link: str) -> None:
+    """Записать ссылку в файл, когда письмо не ушло.
+
+    В ссылке — токен, по которому меняют пароль. Поэтому по умолчанию в
+    файл попадает только адрес почты и начало токена: этого хватает, чтобы
+    понять, какое это обращение, и невозможно, чтобы по файлу сменили
+    чужой пароль. Полную ссылку пишет сервер, запущенный с
+    KL_RESET_LOG_FULL=1 — это режим проверки, а не рабочий.
+    """
+    full = os.environ.get("KL_RESET_LOG_FULL") == "1"
     try:
         os.makedirs(DATA, exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as f:
-            f.write(f"{db.now()} {to_email} {link}\n")
+            if full:
+                f.write(f"{db.now()} {to_email} {link}\n")
+            else:
+                head, _, _ = link.rpartition("=")
+                f.write(f"{db.now()} {to_email} {head or link}=…\n")
     except OSError:
         pass

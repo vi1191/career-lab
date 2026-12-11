@@ -29,7 +29,7 @@ def main() -> int:
         check("слова «режим хозяина» нет", "хозяин" not in body.lower())
 
         # полный доступ
-        page.evaluate("() => localStorage.setItem('kl-master', '1')")
+        page.evaluate("() => localStorage.setItem('kl-alltests', '1')")
         page.reload(wait_until="networkidle")
         page.wait_for_timeout(2500)
         page.evaluate("() => window.Tests && window.Tests.render()")

@@ -29,6 +29,8 @@ from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
 from core import mailer                                            # noqa: E402
+from core import payments                                          # noqa: E402
+from core import exporter                                          # noqa: E402
 from core import backup                                            # noqa: E402
 from core import load                                              # noqa: E402
 from core import hosting                                           # noqa: E402
@@ -109,6 +111,30 @@ def _cache_for(ext: str) -> str:
     return CACHE_IMMUTABLE
 
 
+# Файлы, чья версия попадает в адрес как ?v=…
+_ASSET_FILES = ("app.js", "tests.js", "matrix.js", "cosmos.js", "cosmos.css",
+                "style.css", "admin.js", "admin.html")
+
+
+def _asset_version() -> str:
+    """Отпечаток версии JS и CSS.
+
+    Нужен, чтобы скрипты и стили можно было кэшировать надолго. При изменении
+    файла меняется параметр ?v= в адресе, браузер видит новый URL и скачивает
+    его заново — без «проверь на сервере» на каждый запрос. Без версии js/css
+    приходилось отдавать с no-cache: релиз с битым скриптом дороже, чем
+    лишние 304.
+    """
+    total = 0
+    for name in _ASSET_FILES:
+        try:
+            st = os.stat(os.path.join(WEB, name))
+        except OSError:
+            continue
+        total = (total * 31 + int(st.st_mtime) + st.st_size) & 0xFFFFFFFF
+    return format(total, "x")
+
+
 # ----------------------------------------------------------------- analytics
 # Источник визита определяется по переходу: с какой страницы человек пришёл.
 # Свой адрес отбрасываем — это ход по сайту изнутри, а не новая волна.
@@ -171,6 +197,51 @@ def _visitor_ip(headers, remote: str) -> str:
         if RE_IP.match(first):
             return first
     return remote
+
+
+# Наборы тестов по возрасту. Сервер отдаёт только тот, который человеку
+# положен: иначе «детские» тесты взрослому можно было бы включить из консоли
+# браузера, поменяв localStorage. Возраст берётся из даты рождения аккаунта.
+KID_TESTS = ("riasec_k1", "riasec_k2")
+ADULT_TESTS = ("bigfive", "riasec", "anchors", "learning", "temperament")
+KID_MAX_AGE = 18
+
+
+def _age_from(iso: str) -> int | None:
+    """Полных лет на сегодня по дате ГГГГ-ММ-ДД. None — если дата не понята."""
+    try:
+        d = date.fromisoformat((iso or "")[:10])
+    except ValueError:
+        return None
+    today = date.today()
+    return today.year - d.year - ((today.month, today.day) < (d.month, d.day))
+
+
+def _is_kid(age: int | None) -> bool:
+    return age is not None and age <= KID_MAX_AGE
+
+
+def _limits_for(plan: str) -> dict:
+    """Сколько анкет и взрослых допускает тариф."""
+    p = billing.PLANS.get(plan or "", billing.PLANS["school"])
+    return {
+        "plan": plan or "school",
+        "name": p["name"],
+        "profiles": int(p.get("profiles", 1)),
+        "adults": int(p.get("adults", 1)),
+        "period_days": int(p.get("period_days", billing.PERIOD_DAYS)),
+    }
+
+
+def _usage(owner_id: int) -> dict:
+    """Сколько анкет уже занято и сколько из них взрослых."""
+    items = storage.list_profiles(owner_id)
+    adults = 0
+    for it in items:
+        age = _age_from(it.get("date") or "")
+        if age is None or age > KID_MAX_AGE:
+            adults += 1
+    return {"total": len(items), "adults": adults}
 
 
 def _is_https(headers) -> bool:
@@ -348,7 +419,38 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": "нужен вход", "auth": True}, 401)
         return True
 
-    def _writable(self, pid=None):
+    def _limit_error(self, user: dict, new_age: int | None = None):
+        """Проверить лимит анкет тарифа. None — можно, иначе готовый ответ.
+
+        Лимит живёт на сервере, а не в интерфейсе: иначе «до десяти человек»
+        с витрины обходится одним запросом. Для семейного тарифа отдельно
+        считается число взрослых — их не больше двух, остальные места детские.
+        """
+        limits = _limits_for(user.get("plan") or "school")
+        usage = _usage(user["id"])
+        if usage["total"] >= limits["profiles"]:
+            self._json({
+                "error": f"тариф «{limits['name']}»: не больше "
+                         f"{limits['profiles']} анкет. Оформите семейный, "
+                         f"чтобы добавить ещё людей.",
+                "limit": True,
+            }, 403)
+            # Возвращаем True, а не результат _json: он пустой, и вызывающий
+            # код принимал отказ за разрешение — анкета создавалась, хотя
+            # человек уже получил 403.
+            return True
+        is_adult = new_age is None or new_age > KID_MAX_AGE
+        if is_adult and usage["adults"] >= limits["adults"]:
+            self._json({
+                "error": f"в тарифе «{limits['name']}» взрослых не больше "
+                         f"{limits['adults']}. Для ребёнка укажите его дату "
+                         f"рождения.",
+                "limit": True,
+            }, 403)
+            return True
+        return None
+
+    def _writable(self, pid=None, new_age: int | None = None):
         """Может ли текущий пользователь писать анкету pid.
 
         pid=None — проверка «можно ли создавать новые анкеты» (для
@@ -362,11 +464,17 @@ class Handler(BaseHTTPRequestHandler):
             self._auth_required()
             return True, None
         if pid is None:
-            return None, user["id"]
+            denied = self._limit_error(user, new_age)
+            return (denied, None) if denied else (None, user["id"])
         owner = storage.owner_of(pid)
         if owner is not None and owner != user["id"]:
             self._json({"error": "анкета принадлежит другому"}, 403)
             return True, None
+        if owner is None:
+            # Анкеты ещё нет — это создание, значит действует лимит тарифа.
+            denied = self._limit_error(user, new_age)
+            if denied:
+                return denied, None
         return None, user["id"]
 
 
@@ -398,7 +506,8 @@ class Handler(BaseHTTPRequestHandler):
                                           str(data.get("password") or ""),
                                           str(data.get("name") or ""),
                                           consent_news=bool(data.get("consent_news")),
-                                          consent_parent=bool(data.get("consent_parent")))
+                                          consent_parent=bool(data.get("consent_parent")),
+                                          birth_date=str(data.get("birth_date") or ""))
             if err:
                 accounts.note_attempt(key, failed=True)
                 return self._json({"ok": False, "error": err}, 400)
@@ -470,6 +579,70 @@ class Handler(BaseHTTPRequestHandler):
 
         return self._error("неизвестный запрос", 404)
 
+
+    def _payment_webhook(self, doc: dict):
+        """Подтверждение оплаты от ЮKassa.
+
+        Тело запроса — только подсказка «проверь этот платёж». Статус и сумму
+        берём из ответа API ЮKassa: так подделанный вебхук не выдаст доступ
+        бесплатно.
+        """
+        if not payments.configured():
+            return self._error("оплата не настроена", 503)
+        if not isinstance(doc, dict):
+            return self._error("плохое уведомление", 400)
+        event = str(doc.get("event") or "")
+        obj = doc.get("object") or {}
+        pid = str(obj.get("id") or "") if isinstance(obj, dict) else ""
+        if not pid or not event.startswith("payment."):
+            # Не наше событие — отвечаем 200, иначе ЮKassa будет повторять.
+            return self._json({"ok": True})
+
+        try:
+            payment = payments.fetch_payment(pid)
+        except Exception as exc:
+            return self._error(f"не удалось проверить платёж: {exc}", 502)
+        if not payment:
+            return self._json({"ok": True})
+
+        order_id = payments.order_from_payment(payment)
+        order = billing.find_order(order_id)
+        if not order:
+            audit.log("pay_ok", who="yookassa", ip=self._ip(),
+                      order=order_id, note="заказ не найден")
+            return self._json({"ok": True})
+
+        if not payments.is_paid(payment):
+            return self._json({"ok": True})
+
+        if payments.paid_amount(payment) < int(order.get("price") or 0):
+            audit.log("pay_ok", who="yookassa", ip=self._ip(),
+                      order=order_id, note="сумма меньше цены тарифа")
+            return self._json({"ok": True})
+
+        plan = str(order.get("plan") or "")
+        if plan not in billing.PLANS:
+            return self._json({"ok": True})
+
+        user = None
+        if order.get("user_id"):
+            try:
+                user = accounts.by_id(int(order["user_id"]))
+            except (TypeError, ValueError):
+                user = None
+        if not user and order.get("email"):
+            user = accounts.by_email(str(order["email"]))
+        if not user:
+            audit.log("pay_ok", who="yookassa", ip=self._ip(),
+                      order=order_id, note="аккаунт для заказа не найден")
+            return self._json({"ok": True})
+
+        days = int(billing.PLANS[plan].get("period_days") or billing.PERIOD_DAYS)
+        billing.mark_paid(order_id, provider="yookassa", receipt=pid)
+        accounts.grant_plan(user["id"], plan, days)
+        audit.log("pay_ok", who=str(user.get("email") or ""), ip=self._ip(),
+                  order=order_id, plan=plan, days=days)
+        return self._json({"ok": True})
 
     def _origin(self) -> str:
         """Полный адрес сайта для og:image: «https://домен/» с косой чертой.
@@ -599,10 +772,29 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/auth/me":
             # Кто вошёл. Фронт по этому ответу решает, показать ли экран
             # входа. В локальном режиме multiuser=false — экрана нет.
-            return self._json({"multiuser": MULTIUSER, "user": self._user()})
+            user = self._user()
+            return self._json({
+                "multiuser": MULTIUSER,
+                "user": user,
+                # Владелец — не по флагу в браузере, а по роли в базе.
+                "owner": accounts.is_owner(user),
+                "limits": _limits_for((user or {}).get("plan") or "school")
+                if user else None,
+                "usage": _usage(user["id"]) if user else None,
+            })
 
         if path == "/api/tests":
-            return self._json(testbank.bank())
+            # Набор по возрасту: школьнику — детские, взрослому — взрослые.
+            # Владельцу — все, ему нужно видеть оба набора целиком. Раньше
+            # фильтр жил только в браузере, и «лишние» тесты включались
+            # одной строкой в консоли.
+            bank = testbank.bank()
+            user = self._user()
+            if MULTIUSER and user and not accounts.is_owner(user):
+                age = _age_from(user.get("birth_date") or "")
+                allow = KID_TESTS if _is_kid(age) else ADULT_TESTS
+                bank = {k: v for k, v in bank.items() if k in allow}
+            return self._json(bank)
 
         if path == "/api/glossary":
             return self._json(glossary.dump())
@@ -778,15 +970,25 @@ class Handler(BaseHTTPRequestHandler):
             prof = self._profile(m.group(1))
             if not prof:
                 return self._error("профиль не найден", 404)
-            body = json.dumps(prof, ensure_ascii=False, indent=2).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Disposition",
-                             f'attachment; filename="{m.group(1)}.json"')
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            fmt = (query.get("fmt", ["docx"])[0] or "docx").strip().lower()
+            name = (prof.get("birth") or {}).get("name") or m.group(1)
+            if fmt == "json":
+                # JSON не для чтения, а для переноса: анкету можно скачать и
+                # открыть на другом устройстве. Формат импорт принимает как есть.
+                body = json.dumps(prof, ensure_ascii=False, indent=2).encode("utf-8")
+                return self._send(
+                    200, body, "application/json; charset=utf-8",
+                    cache="no-store",
+                    extra=[("Content-Disposition",
+                            exporter.content_disposition(name, "json"))])
+            made = exporter.build(prof, fmt)
+            if not made:
+                return self._error("формат выгрузки бывает docx, xlsx или json", 400)
+            blob, ext, mime = made
+            return self._send(
+                200, blob, mime, cache="no-store",
+                extra=[("Content-Disposition",
+                        exporter.content_disposition(name, ext))])
 
         m = RE_PROFILE.match(path)
         if m:
@@ -818,6 +1020,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b"not found")
         ext = os.path.splitext(full)[1].lower()
         cache = _cache_for(ext)
+        # Файл с версией в адресе (?v=…) меняется только вместе с релизом,
+        # поэтому его можно держать в браузере год.
+        if ext in (".js", ".css") and (query.get("v") or [""])[0]:
+            cache = CACHE_IMMUTABLE
         try:
             st = os.stat(full)
         except OSError:
@@ -849,6 +1055,11 @@ class Handler(BaseHTTPRequestHandler):
         # 127.0.0.1, и на будущем сайте, без ручной правки после покупки.
         if origin is not None and b"__ORIGIN__" in data:
             data = data.replace(b"__ORIGIN__", origin.encode("utf-8"))
+
+        # Версия скриптов и стилей подставляется в те же HTML: адрес
+        # получается новый при каждом релизе, а старый кэш больше не мешает.
+        if ext == ".html" and b"__ASSET_V__" in data:
+            data = data.replace(b"__ASSET_V__", _asset_version().encode("ascii"))
 
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
                    cache, etag, extra=extra)
@@ -1014,6 +1225,28 @@ class Handler(BaseHTTPRequestHandler):
             load.invalidate()
             return self._json(hosting.summary())
 
+        if path == "/api/admin/grant":
+            # Выдать тариф вручную — пока оплата не подключена или если
+            # человек заплатил переводом. Это действие владельца, поэтому
+            # попадает в журнал как подтверждённая оплата.
+            email = str(data.get("email") or "").strip().lower()
+            plan = str(data.get("plan") or "")
+            try:
+                days = int(data.get("days") or billing.PERIOD_DAYS)
+            except (TypeError, ValueError):
+                return self._error("дней должно быть числом")
+            if plan not in billing.PLANS:
+                return self._error(f"неизвестный тариф: {plan}")
+            user = accounts.by_email(email)
+            if not user:
+                return self._error("аккаунт с такой почтой не найден", 404)
+            days = max(1, min(730, days))
+            accounts.grant_plan(user["id"], plan, days)
+            audit.log("pay_ok", who=self._who(), ip=self._ip(),
+                      order="manual", plan=plan, days=days, email=email)
+            return self._json({"ok": True, "email": email, "plan": plan,
+                               "days": days})
+
         return self._error("неизвестный запрос", 404)
 
     # ------------------------------------------------------------- POST
@@ -1043,12 +1276,42 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return self._error(f"плохой JSON: {exc}")
 
+        # Вебхук платёжной системы. Приходит снаружи, без куки и без Origin,
+        # поэтому стоит до всех проверок входа. Доверять телу нельзя: по
+        # номеру платежа сервер сам переспрашивает ЮKassa и только тогда
+        # выдаёт доступ.
+        if path == "/api/payments/webhook":
+            return self._payment_webhook(data)
+
         if path.startswith("/api/admin/"):
             return self._admin_post(path, data)
 
         if path.startswith("/api/auth/"):
             return self._auth_routes(path, data)
 
+        if path == "/api/preview":
+            # Анкета без сохранения: человек вводит данные и видит результат
+            # до регистрации. В базу ничего не пишется, поэтому и аккаунт не
+            # нужен. Ограничение по частоте — потому что сборка профиля
+            # геокодирует город и считает все слои: это дороже обычного GET.
+            if DEMO:
+                return self._error("в демонстрации предпросмотр не нужен", 400)
+            key = "preview:" + _visitor_ip(self.headers, self.client_address[0])
+            wait = accounts.hit(key)
+            if wait:
+                return self._json(
+                    {"error": f"слишком часто. Подождите {wait // 60 + 1} мин"},
+                    429)
+            bad = validate(data)
+            if bad:
+                return self._error("; ".join(bad), 400)
+            try:
+                prof = build(data)
+            except Exception as exc:
+                return self._error(f"{type(exc).__name__}: {exc}")
+            # id не даём: это ещё не сохранённая анкета.
+            prof.pop("id", None)
+            return self._json({"profile": prof, "saved": False})
 
         if path == "/api/track":
             # События с фронта: открыл вкладку, прошёл тест, нажал «купить».
@@ -1076,12 +1339,29 @@ class Handler(BaseHTTPRequestHandler):
             # потом не придётся угадывать, кому выдавать доступ.
             email = str(data.get("email") or "") or (user or {}).get("email", "")
             row = billing.create(plan, cid=cid if analytics.valid_cid(cid) else "",
-                                 email=email)
+                                 email=email, user_id=(user or {}).get("id"))
+
+            url = None
+            note = "платёжная система ещё не подключена"
+            if row["price"] <= 0:
+                note = "тариф бесплатный — доступ уже есть"
+            elif payments.configured():
+                try:
+                    pay = payments.create_payment(
+                        row["order"], row["price"],
+                        f"Career Lab · {billing.PLANS[plan]['name']} на год",
+                        email=email)
+                    url = (pay.get("confirmation") or {}).get("confirmation_url")
+                    note = "перейдите на страницу оплаты"
+                except Exception as exc:
+                    # Заказ остаётся созданным: оплату можно повторить, а
+                    # человек видит причину, а не пустой экран.
+                    note = f"платёжная система недоступна: {exc}"
             return self._json({
                 "order": row["order"], "plan": row["plan"],
                 "amount": row["price"], "status": row["status"],
-                "payment_url": None,
-                "note": "платёжная система ещё не подключена",
+                "payment_url": url, "note": note,
+                "period_days": billing.PLANS[plan].get("period_days"),
             })
 
         if path == "/api/profiles":
@@ -1094,10 +1374,29 @@ class Handler(BaseHTTPRequestHandler):
             # again: editing the birth form must not wipe measured results.
             pid = storage.slugify(data.get("name") or "Без имени",
                                   data.get("date") or "1970-01-01")
-            denied, uid = self._writable(pid)
+            age = _age_from(data.get("date") or "")
+            denied, uid = self._writable(pid, new_age=age)
             if denied:
                 return denied
             old = self._profile(pid)
+
+            # Дата рождения аккаунта задаётся один раз. Для школьного и
+            # взрослого тарифа это дата единственного человека: поменять её —
+            # значит получить другой набор тестов и другой расчёт. В семейном
+            # тарифе у каждого своя дата, там проверки нет.
+            user = self._user()
+            if MULTIUSER and user:
+                fixed = (user.get("birth_date") or "").strip()
+                plan = user.get("plan") or "school"
+                if not fixed:
+                    if data.get("date"):
+                        accounts.set_birth_date(user["id"], data["date"])
+                elif plan != "family" and data.get("date") != fixed:
+                    return self._json({
+                        "error": "дата рождения аккаунта уже задана и не "
+                                 "меняется. Если она неверная, напишите на "
+                                 "info@kariernayalab.ru.",
+                    }, 403)
             if old:
                 if not data.get("tests") and old.get("tests"):
                     data["tests"] = old["tests"]
@@ -1116,7 +1415,9 @@ class Handler(BaseHTTPRequestHandler):
             # Импорт из файла создаёт новую анкету: id придумывает сервер,
             # поэтому чужую запись так не перезаписать. Достаточно того,
             # что создавать анкеты может только вошедший.
-            denied, uid = self._writable()
+            birth = data.get("birth") if isinstance(data, dict) else None
+            age = _age_from((birth or {}).get("date") or "") if birth else None
+            denied, uid = self._writable(new_age=age)
             if denied:
                 return denied
             try:
