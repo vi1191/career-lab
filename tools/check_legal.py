@@ -213,9 +213,14 @@ def main():
         for link in ("/prices", "/offer", "/privacy", "/contacts"):
             check(f'href="{link}"' in home, f"подвал главной ссылается на {link}")
 
-        # Галочки согласия: одна обязательная, две добровольных.
-        for cid in ("consentData", "consentNews", "consentParent"):
-            check(f'id="{cid}"' in home, f"в окне входа есть галочка {cid}")
+        # Галочки согласия: обработка данных обязательна, рассылка — нет.
+        # Галочки «мне нет 14» больше нет: возраст считает сервер по дате
+        # рождения, а подтверждение приходит с почты родителя.
+        for cid in ("consentData", "consentNews", "consentParent",
+                    "parentEmail", "authClose"):
+            check(f'id="{cid}"' in home, f"в окне входа есть {cid}")
+        check("Мне нет 14" not in home,
+              "галочки «мне нет 14 лет» нет")
 
         # Версия скриптов подставляется в адрес: без неё после релиза
         # браузер держал бы старый app.js и ломался на новом API.
@@ -299,17 +304,66 @@ def main():
         # включались одной строкой в консоли браузера.
         KID = {"riasec_k1", "riasec_k2"}
         ADULT = {"bigfive", "riasec", "anchors", "learning", "temperament"}
-        for mail, born, want, label in (
-                ("shkola@example.test", "2012-05-01", KID, "школьнику"),
-                ("vzroslyj@example.test", "1990-05-01", ADULT, "взрослому")):
-            code, _, ck = call("/api/auth/register", {
-                "email": mail, "password": "kl-Test-2026", "name": "Тест",
-                "birth_date": born})
+        for mail, born, want, label, minor in (
+                ("shkola@example.test", "2012-05-01", KID, "школьнику", True),
+                ("vzroslyj@example.test", "1990-05-01", ADULT, "взрослому", False)):
+            ck = ""
+            body = {"email": mail, "password": "kl-Test-2026", "name": "Тест",
+                    "birth_date": born}
+            if minor:
+                # Ребёнок без почты родителя не создаётся: согласие должно
+                # быть у взрослого, а не стоять галочкой у самого ребёнка.
+                code, j, _ = call("/api/auth/register", body)
+                check(code == 400 and not ck,
+                      f"{label} без почты родителя не создаётся (код {code})")
+            body["parent_email"] = f"roditel-{mail.split('@')[0]}@example.test"
+            body["consent_parent"] = 1
+            code, _, ck = call("/api/auth/register", body)
             check(code == 200 and ck, f"аккаунт {label} создан (код {code})")
             code, bank, _ = call("/api/tests", None, cookie=ck)
             got = set((bank or {}).keys())
             check(code == 200 and got == want,
                   f"{label} сервер отдаёт только его набор ({sorted(got)})")
+
+        # Школьнику тариф школьный сразу: взрослый платный ему не подходит.
+        code, me, ck = call("/api/auth/login",
+                            {"email": "shkola@example.test",
+                             "password": "kl-Test-2026"})
+        check(code == 200, f"вход школьнику прошёл (код {code})")
+        code, me, _ = call("/api/auth/me", None, cookie=ck)
+        check((me.get("user") or {}).get("plan") == "school",
+              "младше 18 — тариф школьный, без оплаты")
+        parent = me.get("parent") or {}
+        check(parent.get("needed") is True and parent.get("confirmed") is False,
+              "у ребёнка подтверждение родителя требуется")
+        check(parent.get("email") == "roditel-shkola@example.test",
+              "почта родителя сохранена")
+
+        # Подтверждение приходит по ссылке из письма. В базе — только
+        # отпечаток токена, а не сам токен.
+        import sqlite3
+        conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT id FROM users WHERE email=?",
+                           ("shkola@example.test",)).fetchone()
+        conn.close()
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        os.environ["KL_DATA_DIR"] = data_dir
+        from core import accounts, db
+        db.init()
+        token = accounts.create_parent_consent(row["id"])
+        check(bool(token), "ссылка подтверждения создана")
+        # Страница подтверждения — не JSON, а HTML: в неё приходят из письма.
+        code, _, html = raw("/api/auth/parent?token=net-takogo")
+        check(code == 200 and "недействительна" in html.decode("utf-8"),
+              "чужая ссылка не подтверждает согласие")
+        res = accounts.confirm_parent(token)
+        check(bool(res) and res["repeat"] is False, "ссылка подтверждает согласие")
+        check(accounts.confirm_parent(token)["repeat"] is True,
+              "повторное открытие той же ссылки ничего не меняет")
+        code, me, _ = call("/api/auth/me", None, cookie=ck)
+        check((me.get("parent") or {}).get("confirmed") is True,
+              "после подтверждения отметка стоит")
 
         code, bank, _ = call("/api/tests", None, cookie=owner_jar)
         got = set((bank or {}).keys())

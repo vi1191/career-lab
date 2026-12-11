@@ -86,6 +86,36 @@ def main() -> int:
             check("Показать результат" in submit_text,
                   f"кнопка формы говорит «{submit_text}»")
 
+            # Гость видит, что получит после регистрации: иначе вкладки
+            # «Портрет» и «Профессии» выглядят пустыми и сломанными.
+            for view, teaser, shot in (
+                    ("portrait", "#portraitTeaser", "demo-portrait.jpg"),
+                    ("professions", "#profTeaser", "demo-professions.jpg")):
+                page.evaluate(f"() => window.switchView('{view}')")
+                page.wait_for_timeout(500)
+                check(page.locator(teaser).is_visible(),
+                      f"гостю на «{view}» показан пример")
+                src = page.get_attribute(f"{teaser} img", "src") or ""
+                check(shot in src, f"картинка примера — {shot}")
+                loaded = page.eval_on_selector(
+                    f"{teaser} img", "el => el.complete && el.naturalWidth > 0")
+                check(loaded, f"картинка примера «{view}» загрузилась")
+            page.evaluate("() => window.switchView('profile')")
+            page.wait_for_timeout(300)
+
+            # Космос открыт сразу и без анкеты: гость видит небо на сейчас.
+            # Без его даты рождения «момент рождения» — пустое обещание.
+            page.evaluate("() => window.switchView('cosmos')")
+            page.wait_for_timeout(6000)
+            check(page.locator("#cosmosLoading").evaluate("el => el.style.display") == "none",
+                  "гостю открылся космос, а не ошибка «нет профиля»")
+            check(page.locator("#czDateBirth").is_hidden(),
+                  "у гостя нет кнопки «К рождению»")
+            check("заполните анкету" in page.inner_text("#cosmosPerson"),
+                  "в подписи объяснено, что появится после анкеты")
+            page.evaluate("() => window.switchView('profile')")
+            page.wait_for_timeout(400)
+
             # 2. Заполняем анкету и смотрим предпросмотр.
             page.fill('#form input[name="name"]', "Гость Проверка")
             page.fill('#form input[name="date"]', "1992-07-09")
@@ -102,6 +132,16 @@ def main() -> int:
             check(page.locator("#delProfileBtn").count() == 0,
                   "у гостя нет кнопки удаления анкеты")
 
+            # Пример нужен, пока результата нет: после «Показать результат»
+            # человек видит настоящие цифры, дублировать «вот так будет»
+            # незачем — и удваивающийся заголовок выглядит ошибкой.
+            page.evaluate("() => window.switchView('portrait')")
+            page.wait_for_timeout(300)
+            check(page.locator("#portraitTeaser").is_hidden(),
+                  "после расчёта пример на «Портрете» больше не показывается")
+            page.evaluate("() => window.switchView('profile')")
+            page.wait_for_timeout(300)
+
             # 3. Регистрация из плашки: форма открывается, имя подставлено.
             page.click("#guestRegister")
             page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
@@ -109,6 +149,19 @@ def main() -> int:
             check(page.input_value("#authName") == "Гость Проверка",
                   "имя из анкеты подставлено в форму регистрации")
 
+            # Окно можно закрыть крестиком — вернуться к анкете, ничего
+            # не заполняя. Раньше выхода из него не было вовсе.
+            check(page.locator("#authClose").is_visible(),
+                  "в окне регистрации есть крестик")
+            page.click("#authClose")
+            page.wait_for_timeout(300)
+            check(page.locator("#authGate").is_hidden(),
+                  "крестик закрывает окно регистрации")
+            check(page.locator(".guestSave").is_visible(),
+                  "после закрытия гость снова на своём результате")
+
+            page.click("#guestRegister")
+            page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
             page.fill("#authEmail", "gost@example.test")
             page.fill("#authPassword", "kl-Test-2026")
             page.check("#consentData")

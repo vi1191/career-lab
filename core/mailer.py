@@ -57,7 +57,46 @@ def send_reset(to_email: str, link: str) -> bool:
     if not configured():
         _log(to_email, link)
         return False
+    return _send(msg, link)
 
+
+def send_parent_consent(to_email: str, link: str, child_name: str = "") -> bool:
+    """Отправить родителю ссылку подтверждения. True — отправлено.
+
+    Письмо спокойное и без давления: человек должен понимать, что подтверждает,
+    а не «проходить регистрацию». Имя ребёнка подставляется, если оно есть.
+    """
+    who = f" {child_name}" if child_name else ""
+    msg = EmailMessage()
+    msg["Subject"] = "Подтверждение согласия — Career Lab"
+    msg["From"] = formataddr(("Career Lab", _from()))
+    msg["To"] = to_email
+    msg.set_content(
+        "Здравствуйте!\n\n"
+        f"Ребёнок{who} зарегистрировался в Career Lab — сервисе профориентации.\n"
+        "По закону обработка данных ребёнка требует согласия родителя или\n"
+        "законного представителя. Чтобы подтвердить его, откройте ссылку:\n\n"
+        f"{link}\n\n"
+        "Ссылка действует неделю и одноразовая.\n\n"
+        "Что это значит: сервис хранит имя, дату, время и место рождения,\n"
+        "ответы тестов и почту — только чтобы построить профиль. Данные не\n"
+        "передаются третьим лицам, удалить их можно в один клик. Подробно —\n"
+        "в политике конфиденциальности: https://kariernayalab.ru/privacy\n\n"
+        "Если вы не давали согласия — просто проигнорируйте это письмо,\n"
+        "аккаунт останется без подтверждения.\n\n"
+        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+
+    if not configured():
+        _log(to_email, link)
+        return False
+    return _send(msg, link)
+
+
+def _send(msg, fallback_link: str = "") -> bool:
+    """Отправить готовое письмо. При неудаче — записать ссылку в файл."""
+    if not configured():
+        _log(msg["To"] or "", fallback_link)
+        return False
     host = os.environ["KL_SMTP_HOST"]
     port = int(os.environ.get("KL_SMTP_PORT") or 465)
     user = os.environ["KL_SMTP_USER"]
@@ -75,8 +114,8 @@ def send_reset(to_email: str, link: str) -> bool:
                 s.send_message(msg)
         return True
     except Exception:
-        # Письмо не ушло — сохраняем ссылку, чтобы сброс не потерялся.
-        _log(to_email, link)
+        # Письмо не ушло — сохраняем ссылку, чтобы она не потерялась.
+        _log(msg["To"] or "", fallback_link)
         return False
 
 

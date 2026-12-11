@@ -21,7 +21,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from core import db
 
@@ -69,6 +69,34 @@ def check_password(password: str) -> str | None:
 
 # ------------------------------------------------------------------ аккаунт
 
+# С какого возраста человек считается взрослым: до этого тариф школьный,
+# а согласие на обработку данных даёт родитель.
+ADULT_AGE = 18
+
+
+def age_of(birth_date: str, today: date | None = None) -> int | None:
+    """Полных лет по дате рождения. None — если дата не задана или кривая.
+
+    Считается от текущей даты, а не от года: «2010» без месяца и дня age не
+    определить, и тогда человек остаётся взрослым — иначе школьникам
+    приходилось бы подтверждать родителя из-за опечатки в анкете.
+    """
+    value = (birth_date or "").strip()[:10]
+    if len(value) != 10:
+        return None
+    try:
+        born = date.fromisoformat(value)
+    except ValueError:
+        return None
+    today = today or date.today()
+    if born > today:
+        return None
+    years = today.year - born.year
+    if (today.month, today.day) < (born.month, born.day):
+        years -= 1
+    return years if years >= 0 else None
+
+
 def _row_user(row) -> dict:
     keys = row.keys()
     return {
@@ -84,6 +112,10 @@ def _row_user(row) -> dict:
         # старой базе — тогда значение пустое, и оно ставится при первом
         # сохранении анкеты.
         "birth_date": (row["birth_date"] if "birth_date" in keys else "") or "",
+        # Кто из взрослых подтвердил обработку данных ребёнка и когда.
+        "parent_email": (row["parent_email"] if "parent_email" in keys else "") or "",
+        "parent_confirmed_at": (row["parent_confirmed_at"]
+                                if "parent_confirmed_at" in keys else "") or "",
     }
 
 
@@ -137,18 +169,24 @@ def owners() -> list[dict]:
 
 def register(email: str, password: str, name: str = "",
              consent_news: bool = False, consent_parent: bool = False,
-             birth_date: str = ""
+             birth_date: str = "", parent_email: str = ""
              ) -> tuple[dict | None, str | None]:
     """Создать аккаунт. Возвращает (пользователь, ошибка).
 
     consent_news — отдельное согласие на письма о новинках (38-ФЗ «О рекламе»),
     по умолчанию False: молчание не считается согласием.
-    consent_parent — отметка «мне нет 14, согласие даёт родитель».
+    consent_parent — галочку ставит родитель: «согласен на обработку данных
+    ребёнка». Она обязательна, если по дате рождения человек младше 18.
     Согласие на обработку данных обязательно по 152-ФЗ и сохраняется с датой.
 
     birth_date — дата рождения из уже заполненной анкеты. Человек регистрируется
     не «в пустую», а сразу после того, как ввёл свои данные и увидел результат,
-    поэтому дата берётся оттуда и с этого момента зафиксирована.
+    поэтому дата берётся оттуда и с этого момента зафиксирована. По ней же
+    определяется возраст: до 18 лет аккаунт сразу получает школьный тариф,
+    потому что взрослый платный тариф ребёнку просто не подходит.
+
+    parent_email — почта родителя, которому уйдёт письмо со ссылкой
+    подтверждения. Пустая строка значит «родитель ещё не подтвердил».
     """
     email = (email or "").strip().lower()
     bad = check_email(email) or check_password(password)
@@ -156,6 +194,19 @@ def register(email: str, password: str, name: str = "",
         return None, bad
     if by_email(email):
         return None, "эта почта уже зарегистрирована — войдите"
+
+    birth_date = (birth_date or "").strip()[:10]
+    minor = age_of(birth_date) is not None and age_of(birth_date) < ADULT_AGE
+    if minor:
+        # Подросток не может зарегистрироваться без родителя: и потому, что
+        # так требует закон, и потому, что без взрослой почты некому
+        # подтвердить согласие.
+        p_email = (parent_email or "").strip().lower()
+        bad = check_email(p_email)
+        if bad:
+            return None, "укажите почту родителя — без неё аккаунт ребёнка не создать"
+        if p_email == email:
+            return None, "почта родителя должна отличаться от почты ребёнка"
 
     salt = secrets.token_hex(16)
     conn = db._connect()
@@ -165,13 +216,18 @@ def register(email: str, password: str, name: str = "",
         cur = conn.execute(
             """INSERT INTO users (email, pass_hash, salt, name, plan, created_at,
                                   role, consent_at, consent_news, consent_parent,
-                                  birth_date)
-               VALUES (?,?,?,?,'free',?,?,?,?,?,?)""",
+                                  birth_date, parent_email)
+               VALUES (?,?,?,?,'free',?,?,?,?,?,?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
              _now(), "owner" if first else "user", _now(),
              1 if consent_news else 0, 1 if consent_parent else 0,
-             (birth_date or "").strip()[:10]))
+             birth_date, (parent_email or "").strip().lower() or None))
         user_id = cur.lastrowid
+        # Школьнику тариф школьный сразу: взрослый платный ему не подходит,
+        # и заставлять человека выбирать тариф, которого он не может купить,
+        # незачем.
+        if minor:
+            conn.execute("UPDATE users SET plan='school' WHERE id=?", (user_id,))
         # Первый зарегистрированный — владелец. Профили, созданные до
         # появления аккаунтов, достаются ему: иначе на сервере они станут
         # ничьими и пропадут из интерфейса.
@@ -344,6 +400,85 @@ def consume_reset(token: str, new_password: str) -> str | None:
     conn.execute("UPDATE password_resets SET used=1 WHERE token=?",
                  (_reset_hash(token),))
     return None
+
+
+# ------------------------------------------------------- согласие родителя
+#
+# Подросток заводит аккаунт сам, а подтверждение приходит со взрослой почты.
+# Ссылка одноразовая и живёт неделю: подтверждение — не секрет, но и вечно
+# действующей ссылкой пользоваться нельзя. В базе снова только отпечаток.
+
+PARENT_DAYS = 7
+
+
+def needs_parent(user: dict | None) -> bool:
+    """Требуется ли подтверждение родителя этому аккаунту.
+
+    Считается по дате рождения: младше 18 — требуется. Для аккаунтов без
+    даты (созданных до того, как она стала обязательной) подтверждение
+    не навязываем: иначе пришлось бы блокировать людей, которые уже
+    пользуются сервисом.
+    """
+    if not user:
+        return False
+    age = age_of(user.get("birth_date") or "")
+    return age is not None and age < ADULT_AGE
+
+
+def parent_status(user: dict | None) -> dict:
+    """Коротко: нужна ли отметка родителя и стоит ли она."""
+    if not user:
+        return {"needed": False, "email": "", "confirmed": False}
+    confirmed = bool(user.get("parent_confirmed_at"))
+    return {
+        "needed": needs_parent(user),
+        "email": user.get("parent_email") or "",
+        "confirmed": confirmed,
+        "confirmed_at": user.get("parent_confirmed_at") or "",
+    }
+
+
+def create_parent_consent(user_id: int) -> str | None:
+    """Создать ссылку подтверждения. None — если у аккаунта нет почты родителя."""
+    user = by_id(user_id)
+    if not user:
+        return None
+    parent_email = (user.get("parent_email") or "").strip().lower()
+    if not parent_email:
+        return None
+    token = secrets.token_urlsafe(32)
+    conn = db._connect()
+    # Прежние ссылки гасим: письмо могло не дойти, и новая ссылка
+    # не должна конфликтовать со старой.
+    conn.execute(
+        """INSERT INTO parent_consents (token, user_id, parent_email, created_at)
+           VALUES (?,?,?,?)""",
+        (_reset_hash(token), user_id, parent_email, _now()))
+    return token
+
+
+def confirm_parent(token: str) -> dict | None:
+    """Отметить согласие. None — если ссылка недействительна."""
+    if not token or len(token) > 200:
+        return None
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM parent_consents WHERE token=?",
+                       (_reset_hash(token),)).fetchone()
+    if not row:
+        return None
+    if row["confirmed_at"]:
+        return {"user_id": row["user_id"], "parent_email": row["parent_email"],
+                "confirmed_at": row["confirmed_at"], "repeat": True}
+    created = datetime.strptime(row["created_at"], "%Y-%m-%dT%H:%M:%S")
+    if datetime.now() - created > timedelta(days=PARENT_DAYS):
+        return None
+    now = _now()
+    conn.execute("UPDATE parent_consents SET confirmed_at=? WHERE token=?",
+                 (now, row["token"]))
+    conn.execute("UPDATE users SET parent_confirmed_at=? WHERE id=?",
+                 (now, row["user_id"]))
+    return {"user_id": row["user_id"], "parent_email": row["parent_email"],
+            "confirmed_at": now, "repeat": False}
 
 
 # ------------------------------------------------------------------ сессии

@@ -82,6 +82,24 @@ chown -R "$USER":"$USER" "$DATA"
 chmod 750 "$DATA"
 
 echo "== 5/8 служба =="
+# Настройки, которых нет в репозитории: пароль почты и ключи оплаты.
+# Файл создаётся один раз и при обновлении не трогается — иначе каждый
+# выпуск новой версии стирал бы доступ к почте и платежам.
+if [ ! -f /etc/careerlab.env ]; then
+  cat > /etc/careerlab.env <<'ENVEOF'
+# Секреты сервиса. Права 600, читает только служба careerlab.
+# Почта: письма о сбросе пароля и подтверждении родителя.
+# KL_SMTP_HOST=smtp.beget.com
+# KL_SMTP_PORT=465
+# KL_SMTP_USER=info@kariernayalab.ru
+# KL_SMTP_PASS=
+# Оплата ЮKassa.
+# KL_YOOKASSA_SHOP_ID=
+# KL_YOOKASSA_SECRET=
+ENVEOF
+  echo "  создан /etc/careerlab.env — впишите туда пароль почты и ключи оплаты"
+fi
+chmod 600 /etc/careerlab.env
 install -m 644 "$APP/deploy/careerlab.service" /etc/systemd/system/careerlab.service
 systemctl daemon-reload
 systemctl enable careerlab

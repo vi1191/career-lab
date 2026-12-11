@@ -65,7 +65,13 @@ CREATE TABLE IF NOT EXISTS users (
     -- которую человек уже заполнил) и больше не меняется: по ней подбираются
     -- тесты и считается возраст. Пустая — у аккаунтов, созданных до этого
     -- изменения; заполняется при первом сохранении анкеты.
-    birth_date  TEXT
+    birth_date  TEXT,
+    -- Подтверждение родителя для аккаунтов младше 18 лет. Почта родителя
+    -- хранится, чтобы было видно, кому отправлено письмо, а отметка о
+    -- подтверждении — когда он перешёл по ссылке. Пустое значение значит
+    -- «родитель ещё не подтвердил».
+    parent_email TEXT,
+    parent_confirmed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
@@ -99,6 +105,20 @@ CREATE TABLE IF NOT EXISTS password_resets (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_resets_user ON password_resets(user_id);
+
+-- Согласие родителя на обработку данных ребёнка. Отдельная таблица, а не
+-- колонка: ссылку можно пересоздать, и история прежних писем остаётся.
+-- Хранится отпечаток токена, а не сам токен — по той же причине, что и у
+-- восстановления пароля.
+CREATE TABLE IF NOT EXISTS parent_consents (
+    token        TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL,
+    parent_email TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    confirmed_at TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_parent_user ON parent_consents(user_id);
 """
 
 
@@ -166,6 +186,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "consent_parent" not in cols:
         conn.execute(
             "ALTER TABLE users ADD COLUMN consent_parent INTEGER NOT NULL DEFAULT 0")
+
+    # Кто подтвердил согласие родителя и когда. Раньше отметка была одной
+    # галочкой «мне нет 14», которую ставил сам ребёнок; теперь возраст
+    # считается из даты рождения, а подтверждение приходит с почты родителя.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "parent_email" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN parent_email TEXT")
+    if "parent_confirmed_at" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN parent_confirmed_at TEXT")
 
 
 def close_thread() -> None:

@@ -488,6 +488,50 @@ class Handler(BaseHTTPRequestHandler):
         return (f"{accounts.COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; "
                 f"Max-Age={age}{secure}")
 
+    def _send_parent_link(self, user: dict) -> bool:
+        """Создать ссылку и отправить её родителю. True — письмо ушло."""
+        token = accounts.create_parent_consent(user["id"])
+        if not token:
+            return False
+        link = f"{payments._site()}/api/auth/parent?token={token}"
+        return mailer.send_parent_consent(
+            user.get("parent_email") or "", link, user.get("name") or "")
+
+    def _parent_page(self, token: str):
+        """Страница «согласие подтверждено» — открывается из письма.
+
+        Отдельная страница, а не приложение: человек приходит по ссылке
+        из почты и должен увидеть ответ сразу, без входа и без скриптов.
+        """
+        res = accounts.confirm_parent(token)
+        if not res:
+            title = "Ссылка недействительна"
+            text = ("Возможно, срок истёк — ссылка живёт неделю — или её уже "
+                    "использовали. Попросите ребёнка отправить письмо заново "
+                    "из своего профиля.")
+        elif res["repeat"]:
+            title = "Согласие уже подтверждено"
+            text = "Ничего делать не нужно: отметка стоит, данные обрабатываются законно."
+        else:
+            title = "Согласие подтверждено"
+            text = ("Спасибо. Теперь аккаунт ребёнка обрабатывается с вашего "
+                    "согласия. Отозвать его можно письмом на info@kariernayalab.ru.")
+        html = (
+            '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+            f"<title>{title} — Career Lab</title>"
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
+            "justify-content:center;background:#070b14;color:#e8eef8;"
+            "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
+            ".card{max-width:520px;margin:24px;padding:32px;border-radius:18px;"
+            "background:#101828;border:1px solid #1f2b40}h1{margin:0 0 12px;font-size:24px}"
+            "p{margin:0 0 16px;color:#a9b6c9}a{color:#4cc4f0}</style></head><body>"
+            f'<div class="card"><h1>{title}</h1><p>{text}</p>'
+            '<p><a href="/">Перейти на сайт</a></p></div></body></html>'
+        )
+        return self._send(200, html.encode("utf-8"),
+                          "text/html; charset=utf-8", CACHE_NEVER)
+
     def _auth_routes(self, path: str, data: dict):
         """POST-маршруты входа и регистрации."""
         if path == "/api/auth/register":
@@ -507,12 +551,20 @@ class Handler(BaseHTTPRequestHandler):
                                           str(data.get("name") or ""),
                                           consent_news=bool(data.get("consent_news")),
                                           consent_parent=bool(data.get("consent_parent")),
-                                          birth_date=str(data.get("birth_date") or ""))
+                                          birth_date=str(data.get("birth_date") or ""),
+                                          parent_email=str(data.get("parent_email") or ""))
             if err:
                 accounts.note_attempt(key, failed=True)
                 return self._json({"ok": False, "error": err}, 400)
             accounts.note_attempt(key, failed=False)
-            return self._json({"ok": True, "user": user},
+            # Аккаунт ребёнка: письмо родителю со ссылкой подтверждения.
+            # Если оно не ушло, человек всё равно продолжает работу —
+            # школьный тариф бесплатный, ждать нечего, — а в профиле
+            # висит напоминание с кнопкой «отправить ещё раз».
+            parent = accounts.parent_status(user)
+            if parent["needed"] and not parent["confirmed"]:
+                self._send_parent_link(user)
+            return self._json({"ok": True, "user": user, "parent": parent},
                               extra=[("Set-Cookie",
                                       self._session_cookie(accounts.new_session(user["id"])))])
 
@@ -532,6 +584,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "user": user},
                               extra=[("Set-Cookie",
                                       self._session_cookie(accounts.new_session(user["id"])))])
+
+        if path == "/api/auth/parent/resend":
+            # Письмо с подтверждением могло не дойти или потеряться.
+            # Пересоздаём ссылку и отправляем заново — но только самому
+            # владельцу аккаунта, из его профиля.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            if not accounts.needs_parent(user):
+                return self._json({"ok": True, "sent": False,
+                                   "note": "подтверждение родителя не требуется"})
+            if accounts.parent_status(user)["confirmed"]:
+                return self._json({"ok": True, "sent": False,
+                                   "note": "согласие уже подтверждено"})
+            if not user.get("parent_email"):
+                return self._json({"ok": False,
+                                   "error": "у аккаунта нет почты родителя"}, 400)
+            sent = self._send_parent_link(user)
+            return self._json({
+                "ok": True, "sent": sent,
+                "note": "письмо отправлено" if sent else
+                        "письмо не ушло — проверьте настройки почты",
+            })
 
         if path == "/api/auth/logout":
             accounts.drop_session(_cookie(self.headers, accounts.COOKIE))
@@ -769,6 +845,12 @@ class Handler(BaseHTTPRequestHandler):
                 items = storage.list_profiles()
             return self._json(items)
 
+        if path == "/api/auth/parent":
+            # Ссылка из письма родителю. Подтверждение ставится сразу,
+            # ответ — обычная страница: сюда приходят из почты, не из
+            # приложения.
+            return self._parent_page((query.get("token") or [""])[0])
+
         if path == "/api/auth/me":
             # Кто вошёл. Фронт по этому ответу решает, показать ли экран
             # входа. В локальном режиме multiuser=false — экрана нет.
@@ -781,6 +863,9 @@ class Handler(BaseHTTPRequestHandler):
                 "limits": _limits_for((user or {}).get("plan") or "school")
                 if user else None,
                 "usage": _usage(user["id"]) if user else None,
+                # Согласие родителя: нужно ли оно и стоит ли отметка.
+                # Фронт показывает в профиле плашку, пока его нет.
+                "parent": accounts.parent_status(user),
             })
 
         if path == "/api/tests":
@@ -843,11 +928,33 @@ class Handler(BaseHTTPRequestHandler):
         # ---------------------------------------------------------- cosmos
         if path == "/api/cosmos":
             pid = query.get("profile", [None])[0]
-            if not pid:
-                return self._error("нужен profile")
-            prof = self._profile(pid)
-            if not prof:
-                return self._error("профиль не найден", 404)
+            if pid:
+                prof = self._profile(pid)
+                if not prof:
+                    return self._error("профиль не найден", 404)
+            else:
+                # Без анкеты тоже можно: «Космос» открыт всем и сразу, а
+                # небо строится на сегодня. Как только человек выберет
+                # анкету (или зарегистрируется), сюда придёт её дата
+                # рождения — и планеты встанут на его день.
+                def _q(name, default):
+                    raw = (query.get(name) or [""])[0]
+                    return raw or default
+
+                try:
+                    lat = float(_q("lat", "55.7558"))
+                    lon = float(_q("lon", "37.6173"))
+                    utc = float(_q("utc", "3"))
+                except ValueError:
+                    lat, lon, utc = 55.7558, 37.6173, 3.0
+                today = date.today().isoformat()
+                prof = {"birth": {
+                    "name": "Небо сегодня",
+                    "date": _q("date", today),
+                    "time": _q("time", time.strftime("%H:%M")),
+                    "place": _q("place", "Москва"),
+                    "lat": lat, "lon": lon, "utc": utc,
+                }}
             try:
                 utc_raw = query.get("utc", [None])[0]
                 payload = cosmos.cosmos(

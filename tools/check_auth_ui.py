@@ -105,6 +105,24 @@ def main():
                   "в режиме регистрации появилось поле имени")
             check(page.inner_text("#authSubmit").strip() == "Создать аккаунт",
                   "кнопка сменилась на «Создать аккаунт»")
+            check(not page.is_visible("#parentBlock"),
+                  "без даты рождения блок родителя не показывается")
+
+            # Дата рождения обязательна: по ней подбираются тесты, и с этого
+            # момента она зафиксирована в аккаунте.
+            page.fill("#birthDate", "1990-04-18")
+            page.wait_for_timeout(200)
+            check(not page.is_visible("#parentBlock"),
+                  "взрослому блок родителя не показывается")
+            page.fill("#birthDate", "2012-04-18")
+            page.wait_for_timeout(200)
+            check(page.is_visible("#parentBlock"),
+                  "подростку блок родителя показывается сам")
+            why = page.inner_text("#parentWhy")
+            check("школьным тарифом" in why and "согласия родителя" in why,
+                  "в блоке объяснено, почему он появился")
+            page.fill("#birthDate", "1990-04-18")
+            page.wait_for_timeout(200)
 
             page.fill("#authEmail", "ui@test.ru")
             page.fill("#authName", "Проверка")
@@ -156,9 +174,12 @@ def main():
             page.wait_for_timeout(400)
             check(not page.is_visible("#livePanel"), "панель закрывается")
 
-            # Создаём анкету через обычную форму.
+            # Создаём анкету через обычную форму. Дата уже стоит в аккаунте,
+            # поэтому поле только для чтения — менять её нельзя.
             page.fill('#form input[name="name"]', "Тестовый Человек")
-            page.fill('#form input[name="date"]', "1990-02-03")
+            check(page.eval_on_selector('#form input[name="date"]',
+                                        "el => el.readOnly"),
+                  "дата рождения в анкете только для чтения")
             page.fill('#form input[name="time"]', "10:30")
             page.fill("#city", "Москва")
             page.click('#form button[type="submit"]')

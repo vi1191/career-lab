@@ -153,10 +153,20 @@
   }
 
   async function ensureData() {
-    if (!S.profileId) throw new Error("нет активного профиля");
+    const q = [];
+    if (S.profileId) {
+      q.push(`profile=${encodeURIComponent(S.profileId)}`);
+    } else {
+      // Гость: «Космос» открыт всем и сразу, анкеты нет — небо строится
+      // на сейчас. Как только человек выберет анкету или зарегистрируется,
+      // сюда придёт её дата рождения, и планеты встанут на его день.
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      q.push(`date=${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+      q.push(`time=${pad(now.getHours())}:${pad(now.getMinutes())}`);
+    }
     // Без даты сервер строит небо на момент рождения. С датой — на любой
     // другой момент: это и есть «поставить планеты на тот день».
-    const q = [`profile=${encodeURIComponent(S.profileId)}`];
     if (S.viewDate) q.push(`date=${encodeURIComponent(S.viewDate)}`);
     if (S.viewTime) q.push(`time=${encodeURIComponent(S.viewTime)}`);
     const [cosmos, sky] = await Promise.all([
@@ -2309,11 +2319,15 @@
     if (!d) return;
     const p = d.profile || {};
 
-    $("#cosmosPerson").textContent =
-      `${p.name || "—"} · ${fmtDate(p.date)}, ${p.time} · ${p.place || ""}`;
+    const guest = !S.profileId;
+    $("#cosmosPerson").textContent = guest
+      ? "Небо сейчас · заполните анкету — и планеты встанут на ваш день рождения"
+      : `${p.name || "—"} · ${fmtDate(p.date)}, ${p.time} · ${p.place || ""}`;
     $("#cosmosWhen").textContent =
-      (d.view && d.view.is_birth ? "Небо в момент рождения · " : "") +
+      (d.view && d.view.is_birth && !guest ? "Небо в момент рождения · " : "") +
       `${fmtDate(d.view.date)}, ${d.view.time}`;
+    const back = $("#czDateBirth");
+    if (back) back.hidden = guest;
 
     renderBodiesPanel();
     renderZodiacPanel();

@@ -97,6 +97,14 @@
         Ошиблись в годе — напишите на
         <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
       </p>
+      <!-- Пока родитель не перешёл по ссылке из письма, аккаунт работает,
+           но отметки нет. Напоминание висит в профиле, чтобы о нём не
+           забыли, — и письмо можно отправить заново. -->
+      <p class="hint parentNote" id="parentNote" hidden>
+        Согласие родителя ждёт подтверждения. Письмо отправлено на
+        <b id="parentNoteEmail"></b>.
+        <button type="button" class="linkBtn" id="parentResend">Отправить ещё раз</button>
+      </p>
       <label>Время рождения
         <input name="time" type="time" required>
       </label>
@@ -171,6 +179,18 @@
           Сравнение двух версий показывает, что именно уточнили тесты.
         </p>
       </div>
+      <div id="portraitTeaser" class="teaser" hidden>
+        <div class="teaserHead">
+          <h3>Так выглядит портрет</h3>
+          <p class="note">Пример на реальных данных. Заполните анкету слева —
+            и увидите свой портрет бесплатно, до регистрации.</p>
+        </div>
+        <img class="teaserShot" src="/img/demo-portrait.jpg?v=__ASSET_V__"
+             alt="Пример портрета: сильные стороны, как человек решает и учится, темп и сила" loading="lazy">
+        <div class="teaserFoot">
+          <button type="button" class="primary" id="teaserPortraitGo">Заполнить анкету</button>
+        </div>
+      </div>
       <div id="portraitBody"></div>
     </div>
 
@@ -199,6 +219,19 @@
           </div>
         </div>
         <div id="profTop" class="profTop"></div>
+      </div>
+      <div id="profTeaser" class="teaser" hidden>
+        <div class="teaserHead">
+          <h3>Так выглядит подбор профессий</h3>
+          <p class="note">Пример: 645 профессий по 20 направлениям, у каждой —
+            процент совпадения с чертами профиля. Свои совпадения человек
+            видит бесплатно, до регистрации.</p>
+        </div>
+        <img class="teaserShot" src="/img/demo-professions.jpg?v=__ASSET_V__"
+             alt="Пример подбора: 645 профессий, у каждой процент совпадения с чертами профиля" loading="lazy">
+        <div class="teaserFoot">
+          <button type="button" class="primary" id="teaserProfGo">Заполнить анкету</button>
+        </div>
       </div>
     </div>
 
@@ -368,6 +401,9 @@
 
 <div id="authGate" class="modal hidden" role="dialog" aria-modal="true">
   <form class="modalCard authCard" id="authForm" autocomplete="on">
+    <!-- Закрыть можно и крестиком, и Escape: окно открывается поверх анкеты,
+         и человек должен иметь возможность просто вернуться к ней. -->
+    <button type="button" class="modalClose" id="authClose" aria-label="Закрыть">×</button>
     <h2 id="authTitle">Вход</h2>
     <p class="authHint" id="authHint">Анкеты видны только вам.</p>
     <label id="authEmailRow">Почта
@@ -399,11 +435,22 @@
           <a href="/privacy" target="_blank" rel="noopener">Политика конфиденциальности</a>,
           <a href="/offer" target="_blank" rel="noopener">оферта</a>.</span>
       </label>
-      <label class="check consent">
-        <input id="consentParent" type="checkbox">
-        <span>Мне нет 14 лет, и это подтверждает родитель или
-          законный представитель.</span>
-      </label>
+      <!-- Подтверждение родителя. Показывается само, когда по дате рождения
+           человеку меньше 18: галочку «мне нет 14» ставил сам ребёнок, а это
+           ничего не подтверждало. Здесь нужна взрослая почта, на которую
+           уйдёт ссылка, — и отметка остаётся только после перехода по ней. -->
+      <div id="parentBlock" class="parentBlock" hidden>
+        <p class="parentWhy" id="parentWhy"></p>
+        <label>Почта родителя или законного представителя
+          <input id="parentEmail" type="email" autocomplete="email">
+        </label>
+        <label class="check consent">
+          <input id="consentParent" type="checkbox">
+          <span>Я родитель (законный представитель) и даю согласие на
+            обработку данных ребёнка. На эту почту придёт письмо со ссылкой
+            подтверждения.</span>
+        </label>
+      </div>
       <label class="check consent">
         <input id="consentNews" type="checkbox">
         <span>Хочу получать письма о новых функциях и изменениях сервиса.

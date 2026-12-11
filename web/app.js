@@ -16,6 +16,9 @@ const auth = {
   owner: false,
   limits: null,
   usage: null,
+  // Согласие родителя: {needed, email, confirmed}. Приходит с сервера —
+  // возраст считается по дате рождения, а не по галочке в форме.
+  parent: null,
 };
 // tests.js — отдельный файл и должен видеть тот же объект, а не свою копию
 // флагов: иначе «полный доступ» в одном месте включался бы, а в другом нет.
@@ -1399,6 +1402,7 @@ async function submitForm(ev) {
     if (auth.guest) {
       const r = await api.post("/api/preview", body);
       state.pendingBody = body;
+      state.guestProfile = r.profile;
       renderGuestResult(r.profile);
       const note = r.profile.birth.utc_note ? " · " + r.profile.birth.utc_note : "";
       $("#saved").textContent = "предпросмотр" + note;
@@ -1453,6 +1457,19 @@ function ensureCosmos() {
   return cosmosLoading;
 }
 
+// Гость видит, что получит после регистрации: вместо пустого экрана —
+// пример портрета и подбора профессий. Иначе вкладки выглядят сломанными,
+// и человек уходит, так и не поняв, за что платит.
+// Пример нужен, пока результата нет: после «Показать результат» человек
+// видит настоящие цифры, и повторять «вот так будет» незачем.
+function paintTeasers() {
+  const guest = !!auth.guest && !state.guestProfile;
+  for (const id of ["#portraitTeaser", "#profTeaser"]) {
+    const el = $(id);
+    if (el) el.hidden = !guest;
+  }
+}
+
 function switchView(name) {
   // Старые ссылки и сохранённые закладки могут звать удалённую вкладку —
   // на неизвестное имя не реагируем, иначе страница останется пустой.
@@ -1467,9 +1484,9 @@ function switchView(name) {
     layout.classList.toggle("cosmos-mode", name === "cosmos");
     layout.classList.toggle("hide-sidebar", name !== "profile");
   }
-  if (name === "portrait") loadPortrait();
+  if (name === "portrait") { loadPortrait(); paintTeasers(); }
   if (name === "tests" && window.Tests) window.Tests.render();
-  if (name === "professions") initProfessions();
+  if (name === "professions") { initProfessions(); paintTeasers(); }
   if (name === "people") loadPeople();
   if (window.Matrix) {
     if (name === "matrix") window.Matrix.open();
@@ -1523,6 +1540,7 @@ async function boot() {
   auth.owner = !!me.owner;
   auth.limits = me.limits || null;
   auth.usage = me.usage || null;
+  auth.parent = me.parent || null;
   // Ссылка из письма «?reset=токен» — открываем форму нового пароля,
   // не пуская человека к анкетам до смены пароля.
   const resetToken = new URLSearchParams(location.search).get("reset");
@@ -1539,6 +1557,7 @@ async function boot() {
     if (planParam) localStorage.setItem("careerlab.pendingPlan", planParam);
     renderAccount();
     renderGuest();
+    paintTeasers();
     if (!state.glossary) {
       try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }
     }
@@ -1682,10 +1701,15 @@ function renderGuestResult(prof) {
   const edit = $("#guestEdit");
   if (edit) edit.onclick = () => {
     if (box) box.innerHTML = "";
+    // Возврат к первым шагам: примера снова должно быть видно, пока
+    // человек выбирает, заполнять анкету или нет.
+    state.guestProfile = null;
     renderGuest();
+    paintTeasers();
     switchView("profile");
     $("#form").elements.name.focus();
   };
+  paintTeasers();
 }
 
 // ------------------------------------------------------------ вход
@@ -1744,6 +1768,50 @@ function setAuthMode(mode) {
   $("#authSwitch").hidden = reset;
   $("#authError").hidden = true;
   $("#authError").classList.remove("ok");
+  paintParentBlock();
+}
+
+// Полных лет по дате из анкеты. null — если дата пустая или кривая:
+// тогда возраст неизвестен и «ребёнком» человек не считается.
+function ageFromDate(value) {
+  if (!value || value.length < 10) return null;
+  const born = new Date(value + "T00:00:00");
+  if (isNaN(born.getTime())) return null;
+  const now = new Date();
+  let years = now.getFullYear() - born.getFullYear();
+  const m = now.getMonth() - born.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < born.getDate())) years -= 1;
+  return years >= 0 && years < 130 ? years : null;
+}
+
+function yearsWord(n) {
+  const ten = n % 100;
+  if (ten >= 11 && ten <= 14) return "лет";
+  const one = n % 10;
+  if (one === 1) return "год";
+  if (one >= 2 && one <= 4) return "года";
+  return "лет";
+}
+
+// Показывать ли блок «подтверждение родителя». Решает дата рождения, а не
+// галочка: раньше ребёнок сам ставил «мне нет 14», и это ничего не значило.
+function paintParentBlock() {
+  const block = $("#parentBlock");
+  if (!block) return;
+  const reg = authMode === "register";
+  const dateInput = $("#birthDate");
+  const age = dateInput ? ageFromDate(dateInput.value) : null;
+  const minor = reg && age !== null && age < 18;
+  block.hidden = !minor;
+  if (!minor) {
+    const box = $("#consentParent");
+    if (box) box.checked = false;
+    return;
+  }
+  $("#parentWhy").textContent =
+    `Вам ${age} ${yearsWord(age)} — аккаунт создаётся со школьным тарифом, ` +
+    "а данные ребёнка обрабатываются с согласия родителя. Письмо со ссылкой " +
+    "уйдёт на указанную почту.";
 }
 
 function renderAccount() {
@@ -1773,9 +1841,26 @@ function renderAccount() {
     dateInput.title = locked
       ? "Дата рождения аккаунта не меняется"
       : "";
+    // Дата аккаунта показывается в форме, даже когда анкета ещё не
+    // сохранена: поле только для чтения, а пустым оно быть не должно —
+    // иначе сервер не получит дату и откажет в создании анкеты.
+    if (locked && !dateInput.value && birth) dateInput.value = birth;
   }
   const lockedNote = $("#birthLocked");
   if (lockedNote) lockedNote.hidden = !locked;
+
+  // Подтверждение родителя: пока отметки нет, показываем кому и куда ушло
+  // письмо. Аккаунт при этом работает — школьный тариф бесплатный, и ждать
+  // родителя, чтобы начать, незачем.
+  const parentNote = $("#parentNote");
+  if (parentNote) {
+    const p = auth.parent || {};
+    const waiting = show && p.needed && !p.confirmed;
+    parentNote.hidden = !waiting;
+    if (waiting) {
+      $("#parentNoteEmail").textContent = p.email || "почту родителя";
+    }
+  }
 
   // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
   // показываем: иначе нечем проверить, как это выглядит у покупателя.
@@ -1884,6 +1969,35 @@ if ($("#authForm")) {
   setAuthMode("login");
   $("#authSwitch").onclick = () => setAuthMode(authMode === "login" ? "register" : "login");
 
+  // Крестик и Escape закрывают окно: оно открывается поверх анкеты, и
+  // человек должен иметь возможность вернуться к ней, ничего не заполняя.
+  const closeBtn = $("#authClose");
+  if (closeBtn) closeBtn.onclick = () => hideAuth();
+  document.addEventListener("keydown", (e) => {
+    const gate = $("#authGate");
+    if (e.key === "Escape" && gate && !gate.classList.contains("hidden")) {
+      hideAuth();
+    }
+  });
+
+  // Дата рождения меняется — сразу видно, понадобится ли родитель.
+  const birthEl = $("#birthDate");
+  if (birthEl) {
+    birthEl.addEventListener("change", () => {
+      if (authMode === "register") paintParentBlock();
+    });
+  }
+
+  // Кнопки на картинках-примерах: вернуть человека к анкете.
+  for (const id of ["#teaserPortraitGo", "#teaserProfGo"]) {
+    const b = $(id);
+    if (b) b.onclick = () => {
+      switchView("profile");
+      const name = $('#form input[name="name"]');
+      if (name) name.focus();
+    };
+  }
+
   $("#authForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const btn = $("#authSubmit");
@@ -1917,11 +2031,32 @@ if ($("#authForm")) {
           throw new Error("Поставьте галочку согласия на обработку данных — без неё сервис не может работать.");
         }
         body.consent_news = $("#consentNews").checked ? 1 : 0;
-        body.consent_parent = $("#consentParent").checked ? 1 : 0;
         // Дата рождения берётся из анкеты, которую человек только что
-        // заполнил. Она задаётся один раз и больше не меняется.
+        // заполнил. Она задаётся один раз и больше не меняется. Без неё
+        // нельзя ни подобрать тесты, ни понять, школьник это или взрослый.
         const dateInput = $("#birthDate");
-        if (dateInput && dateInput.value) body.birth_date = dateInput.value;
+        const birth = dateInput ? dateInput.value : "";
+        if (!birth) {
+          throw new Error("Сначала заполните дату рождения в анкете слева: по ней подбираются тесты и определяется тариф.");
+        }
+        body.birth_date = birth;
+        // До 18 лет — школьный тариф и согласие родителя. Возраст считает
+        // и браузер (чтобы показать блок), и сервер (чтобы его нельзя было
+        // обойти, убрав блок из разметки).
+        const age = ageFromDate(birth);
+        if (age !== null && age < 18) {
+          const pEmail = ($("#parentEmail").value || "").trim();
+          if (!pEmail) {
+            throw new Error("Укажите почту родителя: без неё аккаунт ребёнка не создать.");
+          }
+          if (!$("#consentParent").checked) {
+            throw new Error("Отметьте, что вы родитель или законный представитель, и даёте согласие.");
+          }
+          body.parent_email = pEmail;
+          body.consent_parent = 1;
+        } else {
+          body.consent_parent = 0;
+        }
       }
       const r = await api.post(`/api/auth/${authMode}`, body);
       // Гость уже заполнил анкету и подтвердил данные: сохраняем её в
@@ -1953,6 +2088,23 @@ if ($("#authForm")) {
     localStorage.removeItem("careerlab.profile");
     location.reload();
   };
+
+  // Письмо родителю могло не дойти или попасть в спам. Отправить заново
+  // может только владелец аккаунта — кнопка есть в его профиле.
+  const resend = $("#parentResend");
+  if (resend) {
+    resend.onclick = async () => {
+      resend.disabled = true;
+      try {
+        const r = await api.post("/api/auth/parent/resend", {});
+        notify(r.note || "готово", !r.sent);
+      } catch (e) {
+        notify(e.message, true);
+      } finally {
+        resend.disabled = false;
+      }
+    };
+  }
 
   // «Забыли пароль?» — просим ссылку на указанную почту. Если почта не
   // зарегистрирована, сервер ответит всё равно «отправили»: иначе форму
