@@ -23,9 +23,11 @@ import argparse
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request as request
 from dataclasses import dataclass, field
@@ -38,7 +40,11 @@ from playwright.sync_api import BrowserContext, Error as PWError, Page, sync_pla
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SHOTS = HERE / "shots"
-PORT = 8010
+# Свой порт и своя папка данных: проверка не должна зависеть от того, что
+# уже запущено на 8010. Раньше, если рядом стоял мультипользовательский
+# сервер, все вкладки после «Профиля» показывали пустой экран — тест ловил
+# не ошибку приложения, а чужой режим.
+PORT = 8012
 BASE = f"http://127.0.0.1:{PORT}"
 
 # The app reads these before first paint; without them every run starts on the
@@ -47,8 +53,9 @@ SEED = {
     "careerlab.profile": "aleksey-1989-11-18",
     "careerlab.portraitTests": "0",
 }
-BASE = f"http://127.0.0.1:{PORT}"
 VIEWS = ["profile", "tests", "portrait", "professions", "people", "matrix", "cosmos"]
+
+_DATA_DIR: Path | None = None
 
 
 # ------------------------------------------------------------------ server
@@ -60,8 +67,27 @@ def port_open(port: int = PORT) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _seed_data() -> Path:
+    """Копия анкет во временной папке: проверка не трогает рабочую базу."""
+    global _DATA_DIR
+    if _DATA_DIR and Path(_DATA_DIR).exists():
+        return Path(_DATA_DIR)
+    d = Path(tempfile.mkdtemp(prefix="careerlab_check_"))
+    for name in ("profiles", "index.json"):
+        src = ROOT / "data" / name
+        if not src.exists():
+            continue
+        dst = d / name
+        if src.is_dir():
+            shutil.copytree(src, dst)
+        else:
+            shutil.copy2(src, dst)
+    _DATA_DIR = d
+    return d
+
+
 def ensure_server(logfile: Path | None = None) -> subprocess.Popen | None:
-    """Start the app if it is not already up, so a check run is reproducible.
+    """Start the app on our own port with a copy of the data.
 
     The real app opens a browser tab on start; for checks that is noise, so we
     launch the same module with the browser step skipped via env.
@@ -72,9 +98,14 @@ def ensure_server(logfile: Path | None = None) -> subprocess.Popen | None:
     if not py.exists():
         py = Path(sys.executable)
     log = open(logfile or (HERE / "server.log"), "a", encoding="utf-8")
+    env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=str(_seed_data()),
+               PYTHONIOENCODING="utf-8")
+    # Локальный режим: иначе гость не видит анкет и вкладки пустые.
+    env.pop("KL_MULTIUSER", None)
     proc = subprocess.Popen(
         [str(py), str(ROOT / "app.py"), "--no-browser"],
         cwd=str(ROOT),
+        env=env,
         stdout=log,
         stderr=subprocess.STDOUT,
     )

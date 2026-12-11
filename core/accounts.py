@@ -73,6 +73,44 @@ def check_password(password: str) -> str | None:
 # а согласие на обработку данных даёт родитель.
 ADULT_AGE = 18
 
+# Сервис рассчитан на школьников: тесты, портрет и подбор профессий имеют
+# смысл, когда человек уже учится. Младше — анкета заполняется родителем
+# «за ребёнка», и получившийся расчёт ничего не объясняет. Границу можно
+# поменять здесь, она же проверяется и в браузере, и на сервере.
+MIN_AGE = 6
+MAX_AGE = 110
+
+
+def check_birth_date(value: str) -> str | None:
+    """Что не так с датой рождения. None — если всё в порядке.
+
+    Проверяется на сервере, а не только в браузере: атрибут max у поля типа
+    date браузер показывает как подсказку, но значение всё равно можно
+    вписать руками или отправить мимо формы. Один раз попавшая в базу дата
+    больше не меняется — поэтому проверка должна быть строгой.
+    """
+    raw = (value or "").strip()
+    if not raw:
+        return "нужна дата рождения"
+    if len(raw) != 10:
+        return "дата рождения указана неправильно — нужен год, месяц и день"
+    try:
+        born = date.fromisoformat(raw)
+    except ValueError:
+        return "дата рождения указана неправильно — нужен год, месяц и день"
+    today = date.today()
+    if born > today:
+        return "дата рождения не может быть в будущем"
+    years = today.year - born.year
+    if (today.month, today.day) < (born.month, born.day):
+        years -= 1
+    if years < MIN_AGE:
+        return (f"сервис рассчитан на школьников от {MIN_AGE} лет — "
+                f"по этой дате получается {years}")
+    if years > MAX_AGE:
+        return "проверьте год рождения — он выглядит ошибочным"
+    return None
+
 
 def age_of(birth_date: str, today: date | None = None) -> int | None:
     """Полных лет по дате рождения. None — если дата не задана или кривая.
@@ -116,6 +154,9 @@ def _row_user(row) -> dict:
         "parent_email": (row["parent_email"] if "parent_email" in keys else "") or "",
         "parent_confirmed_at": (row["parent_confirmed_at"]
                                 if "parent_confirmed_at" in keys else "") or "",
+        # Подтверждена ли его собственная почта. Пустая строка — нет.
+        "email_confirmed_at": (row["email_confirmed_at"]
+                               if "email_confirmed_at" in keys else "") or "",
     }
 
 
@@ -196,6 +237,9 @@ def register(email: str, password: str, name: str = "",
         return None, "эта почта уже зарегистрирована — войдите"
 
     birth_date = (birth_date or "").strip()[:10]
+    bad = check_birth_date(birth_date)
+    if bad:
+        return None, bad
     minor = age_of(birth_date) is not None and age_of(birth_date) < ADULT_AGE
     if minor:
         # Подросток не может зарегистрироваться без родителя: и потому, что
@@ -335,7 +379,7 @@ def set_birth_date(user_id: int, birth_date: str) -> bool:
     в годе, это разбирается через поддержку, а не кнопкой в интерфейсе.
     """
     value = (birth_date or "").strip()[:10]
-    if not value:
+    if not value or check_birth_date(value):
         return False
     conn = db._connect()
     row = conn.execute("SELECT birth_date FROM users WHERE id=?",
@@ -399,7 +443,88 @@ def consume_reset(token: str, new_password: str) -> str | None:
     set_password(row["user_id"], new_password)
     conn.execute("UPDATE password_resets SET used=1 WHERE token=?",
                  (_reset_hash(token),))
+    # Ссылка приходит в почту, значит владение ящиком доказано. Заодно
+    # закрываем вопрос неподтверждённой почты: человек, который забыл пароль
+    # и не успел подтвердить адрес, получает доступ обратно и подтверждение
+    # сразу — без второго письма и без потери аккаунта.
+    conn.execute(
+        """UPDATE users SET email_confirmed_at=? WHERE id=? AND email_confirmed_at IS NULL""",
+        (_now(), row["user_id"]))
     return None
+
+
+# ------------------------------------------------------- своя почта
+#
+# До этого момента проверка почты ограничивалась видом строки: зарегистрироваться
+# можно было на любой выдуманный адрес, и никто бы не заметил. Последствия:
+# сброс пароля уходит в пустоту, а чек по 54-ФЗ — тоже, и человек теряет
+# доступ, за который уже заплатил. Поэтому оплата закрыта до подтверждения
+# почты: бесплатный доступ работает сразу, деньги — нет.
+
+EMAIL_DAYS = 1
+
+
+def email_status(user: dict | None) -> dict:
+    """Подтверждена ли почта и нужно ли её подтверждать."""
+    if not user:
+        return {"needed": False, "confirmed": False, "email": "",
+                "confirmed_at": ""}
+    confirmed_at = user.get("email_confirmed_at") or ""
+    return {
+        "needed": True,
+        "confirmed": bool(confirmed_at),
+        "email": user.get("email") or "",
+        "confirmed_at": confirmed_at,
+    }
+
+
+def email_confirmed(user: dict | None) -> bool:
+    return bool((user or {}).get("email_confirmed_at"))
+
+
+def create_email_confirm(user_id: int) -> str | None:
+    """Создать ссылку подтверждения почты. None — если аккаунта нет."""
+    user = by_id(user_id)
+    if not user:
+        return None
+    if email_confirmed(user):
+        return None
+    token = secrets.token_urlsafe(32)
+    conn = db._connect()
+    # Прежние ссылки гасим: письмо могло не дойти, и новая ссылка не должна
+    # конфликтовать со старой.
+    conn.execute(
+        """UPDATE email_confirmations SET confirmed_at=?
+           WHERE user_id=? AND confirmed_at IS NULL""", (_now(), user_id))
+    conn.execute(
+        """INSERT INTO email_confirmations (token, user_id, email, created_at)
+           VALUES (?,?,?,?)""",
+        (_reset_hash(token), user_id, user["email"], _now()))
+    return token
+
+
+def confirm_email(token: str) -> dict | None:
+    """Отметить почту подтверждённой. None — если ссылка недействительна."""
+    if not token or len(token) > 200:
+        return None
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM email_confirmations WHERE token=?",
+                       (_reset_hash(token),)).fetchone()
+    if not row:
+        return None
+    if row["confirmed_at"]:
+        return {"user_id": row["user_id"], "email": row["email"],
+                "confirmed_at": row["confirmed_at"], "repeat": True}
+    created = datetime.strptime(row["created_at"], "%Y-%m-%dT%H:%M:%S")
+    if datetime.now() - created > timedelta(days=EMAIL_DAYS):
+        return None
+    now = _now()
+    conn.execute("UPDATE email_confirmations SET confirmed_at=? WHERE token=?",
+                 (now, row["token"]))
+    conn.execute("UPDATE users SET email_confirmed_at=? WHERE id=?",
+                 (now, row["user_id"]))
+    return {"user_id": row["user_id"], "email": row["email"],
+            "confirmed_at": now, "repeat": False}
 
 
 # ------------------------------------------------------- согласие родителя
@@ -436,6 +561,64 @@ def parent_status(user: dict | None) -> dict:
         "confirmed": confirmed,
         "confirmed_at": user.get("parent_confirmed_at") or "",
     }
+
+
+# ------------------------------------------------------- доступ к сервису
+#
+# Аккаунт может быть закрыт по двум причинам, и обе — не ошибка, а правило:
+#
+# 1. Человек вырос. Школьный тариф выдаётся по дате рождения, когда на
+#    момент регистрации меньше 18 лет. В день восемнадцатилетия основание
+#    исчезает: школьный доступ бесплатный именно для школьников. Данные не
+#    удаляются — человек выбирает взрослый тариф и продолжает с того же места.
+#    Раньше этого не было вовсе: зарегистрировался в 17 — и взрослый человек
+#    пользовался бесплатно сколько угодно.
+#
+# 2. Закончился оплаченный год. plan_until раньше записывался, но нигде не
+#    проверялся, то есть «оплата за год» фактически была бессрочной.
+
+def access_state(user: dict | None) -> dict:
+    """Можно ли пользователю пользоваться сервисом.
+
+    {"ok": True} — можно.
+    {"ok": False, "reason": ..., "message": ..., "action": ...} — нельзя.
+
+    Владелец не блокируется: это администратор сервиса, и закрывать ему
+    доступ к собственным анкетам не за что.
+    """
+    if not user:
+        return {"ok": True}
+    if (user.get("role") or "user") == "owner":
+        return {"ok": True}
+
+    plan = user.get("plan") or "free"
+    age = age_of(user.get("birth_date") or "")
+
+    # 1. Вырос из школьного тарифа.
+    if plan == "school" and age is not None and age >= ADULT_AGE:
+        return {
+            "ok": False,
+            "reason": "adult",
+            "message": ("Вам уже 18 — школьный тариф действует до "
+                        "совершеннолетия. Анкеты и ответы тестов на месте: "
+                        "выберите взрослый или семейный тариф, и доступ "
+                        "вернётся."),
+            "action": "plan",
+        }
+
+    # 2. Закончился оплаченный год. Школьный и бесплатный тариф срока не
+    # имеют — «школьный доступ бесплатный всегда» написано на витрине.
+    until = (user.get("plan_until") or "").strip()
+    if plan in ("adult", "family") and until and until < date.today().isoformat():
+        return {
+            "ok": False,
+            "reason": "expired",
+            "message": ("Оплаченный год закончился. Анкеты и ответы тестов "
+                        "на месте: продлите тариф, и доступ вернётся."),
+            "action": "plan",
+        }
+
+    return {"ok": True}
 
 
 def create_parent_consent(user_id: int) -> str | None:

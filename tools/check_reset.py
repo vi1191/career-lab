@@ -152,10 +152,12 @@ def main():
     try:
         # Владелец — первый зарегистрированный. Его удалять нельзя.
         call("/api/auth/register", {"email": "vladelec@test.ru",
-                                    "password": OLD, "name": "Владелец"})
+                                    "password": OLD, "name": "Владелец",
+                                    "birth_date": "1980-05-05"})
         code, j, cookie = call("/api/auth/register",
                                {"email": "zabyl@test.ru", "password": OLD,
-                                "name": "Забыл пароль"})
+                                "name": "Забыл пароль",
+                                "birth_date": "1990-05-05"})
         check(code == 200 and j.get("ok"), "второй аккаунт зарегистрирован")
 
         # Анкета этому аккаунту — проверим, что удалится вместе с аккаунтом.

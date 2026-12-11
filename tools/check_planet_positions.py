@@ -12,16 +12,61 @@ its position» for a body that was drawn exactly right. Comparing against the
 same frame without bodies removes the background entirely, so a failure now
 means a real coordinate bug, not a bright neighbour.
 
-Run:  python tools/check_planet_positions.py [inner|full]   (server on 8010)
+Run:  .venv\\Scripts\\python.exe tools/check_planet_positions.py [inner|full]
+
+Сервер поднимается сам: тест проверяет координаты тел, а не доступ, поэтому
+ему нужны настоящие анкеты, и он не должен зависеть от чужого процесса.
 """
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
+import time
+import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8010/?show=cosmos"
+ROOT = Path(__file__).resolve().parents[1]
+PORT = 8022
+BASE = f"http://127.0.0.1:{PORT}/?show=cosmos"
 OUT = Path("C:/Temp")
+
+
+def start_server():
+    """Сервер с копией анкет. Режим локальный: гость должен видеть список."""
+    data_dir = tempfile.mkdtemp(prefix="careerlab_planets_")
+    src = ROOT / "data"
+    for name in ("profiles", "index.json"):
+        s = src / name
+        if not s.exists():
+            continue
+        d = Path(data_dir) / name
+        if s.is_dir():
+            shutil.copytree(s, d)
+        else:
+            shutil.copy2(s, d)
+    env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
+               PYTHONIOENCODING="utf-8")
+    env.pop("KL_MULTIUSER", None)
+    py = ROOT / ".venv" / "Scripts" / "python.exe"
+    if not py.exists():
+        py = Path(sys.executable)
+    log = open(Path(data_dir) / "server.log", "w", encoding="utf-8")
+    proc = subprocess.Popen([str(py), str(ROOT / "app.py"), "--no-browser"],
+                            cwd=str(ROOT), env=env, stdout=log,
+                            stderr=subprocess.STDOUT)
+    for _ in range(80):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/auth/me",
+                                   timeout=2).read()
+            return proc, data_dir
+        except Exception:
+            time.sleep(0.25)
+    proc.terminate()
+    raise RuntimeError("сервер не поднялся")
 
 PROBE = """() => {
   const S = window.Cosmos.state;
@@ -96,7 +141,16 @@ def shoot(which: str):
 
 def main() -> int:
     which = sys.argv[1] if len(sys.argv) > 1 else "inner"
-    diff, rows = shoot(which)
+    proc, data_dir = start_server()
+    try:
+        diff, rows = shoot(which)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+        shutil.rmtree(data_dir, ignore_errors=True)
     px = diff.load()
     w, h = diff.size
 

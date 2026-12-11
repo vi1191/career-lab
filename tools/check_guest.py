@@ -132,13 +132,13 @@ def main() -> int:
             check(page.locator("#delProfileBtn").count() == 0,
                   "у гостя нет кнопки удаления анкеты")
 
-            # Пример нужен, пока результата нет: после «Показать результат»
-            # человек видит настоящие цифры, дублировать «вот так будет»
-            # незачем — и удваивающийся заголовок выглядит ошибкой.
+            # Пример нужен и после «Показать результат»: гость ещё решает,
+            # регистрироваться ли, и сравнение своего расчёта с примером
+            # ему на пользу. Пропадает он только после регистрации.
             page.evaluate("() => window.switchView('portrait')")
             page.wait_for_timeout(300)
-            check(page.locator("#portraitTeaser").is_hidden(),
-                  "после расчёта пример на «Портрете» больше не показывается")
+            check(page.locator("#portraitTeaser").is_visible(),
+                  "после расчёта пример на «Портрете» остаётся у гостя")
             page.evaluate("() => window.switchView('profile')")
             page.wait_for_timeout(300)
 
@@ -187,6 +187,18 @@ def main() -> int:
                   "анкета гостя сохранилась под тем же именем")
             date_ro = page.eval_on_selector("#birthDate", "el => el.readOnly")
             check(bool(date_ro), "дата рождения в аккаунте только для чтения")
+
+            # Примеры — только для гостя: у зарегистрированного свои данные.
+            page.evaluate("() => window.switchView('portrait')")
+            page.wait_for_timeout(300)
+            check(page.locator("#portraitTeaser").is_hidden(),
+                  "после регистрации пример на «Портрете» скрыт")
+            page.evaluate("() => window.switchView('professions')")
+            page.wait_for_timeout(300)
+            check(page.locator("#profTeaser").is_hidden(),
+                  "после регистрации пример на «Профессиях» скрыт")
+            page.evaluate("() => window.switchView('profile')")
+            page.wait_for_timeout(300)
 
             check(not errors, f"ошибок в консоли нет ({errors[:3]})")
             browser.close()

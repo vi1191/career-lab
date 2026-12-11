@@ -401,6 +401,10 @@ class Handler(BaseHTTPRequestHandler):
         user = self._user()
         if not user:
             return None
+        # Закрытый аккаунт данных не получает: иначе блокировка обходилась бы
+        # через /api/cosmos или любой другой маршрут, который отдаёт анкету.
+        if not accounts.access_state(user).get("ok"):
+            return None
         owner = storage.owner_of(pid)
         if owner is None:
             # Профиль создан до появления аккаунтов. Первый, кто к нему
@@ -417,6 +421,25 @@ class Handler(BaseHTTPRequestHandler):
         if self._user():
             return None
         self._json({"error": "нужен вход", "auth": True}, 401)
+        return True
+
+    def _blocked(self, user: dict | None):
+        """Готовый ответ, если аккаунт закрыт (вырос из школьного / истёк год).
+
+        None — работать можно. Проверка стоит на данных, а не на всём сразу:
+        войти, посмотреть тарифы, оплатить и удалить аккаунт закрытый
+        человек может — иначе из блокировки не было бы выхода.
+        """
+        if not MULTIUSER or not user:
+            return None
+        state = accounts.access_state(user)
+        if state.get("ok"):
+            return None
+        self._json({
+            "error": state["message"],
+            "blocked": True,
+            "reason": state.get("reason") or "",
+        }, 403)
         return True
 
     def _limit_error(self, user: dict, new_age: int | None = None):
@@ -463,6 +486,10 @@ class Handler(BaseHTTPRequestHandler):
         if not user:
             self._auth_required()
             return True, None
+        # Закрытый аккаунт (вырос из школьного тарифа или истёк оплаченный
+        # год) новые анкеты не создаёт и старые не переписывает.
+        if self._blocked(user):
+            return True, None
         if pid is None:
             denied = self._limit_error(user, new_age)
             return (denied, None) if denied else (None, user["id"])
@@ -487,6 +514,48 @@ class Handler(BaseHTTPRequestHandler):
         secure = "; Secure" if _is_https(self.headers) else ""
         return (f"{accounts.COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; "
                 f"Max-Age={age}{secure}")
+
+    def _send_email_confirm(self, user: dict) -> bool:
+        """Создать ссылку подтверждения почты и отправить её. True — ушло."""
+        token = accounts.create_email_confirm(user["id"])
+        if not token:
+            return False
+        link = f"{payments._site()}/api/auth/confirm?token={token}"
+        return mailer.send_email_confirm(user.get("email") or "", link)
+
+    def _confirm_page(self, token: str):
+        """Страница «почта подтверждена» — открывается из письма.
+
+        Отдельная страница, а не приложение: человек пришёл из почты и должен
+        увидеть ответ сразу, без входа и без скриптов.
+        """
+        res = accounts.confirm_email(token)
+        if not res:
+            title = "Ссылка недействительна"
+            text = ("Возможно, срок истёк — ссылка живёт сутки, — или её уже "
+                    "использовали. Запросите новую в профиле на сайте.")
+        elif res["repeat"]:
+            title = "Почта уже подтверждена"
+            text = "Ничего делать не нужно: адрес подтверждён."
+        else:
+            title = "Почта подтверждена"
+            text = ("Спасибо. Теперь у аккаунта есть путь назад: сброс пароля "
+                    "и оплата работают.")
+        html = (
+            '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+            f"<title>{title} — Career Lab</title>"
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
+            "justify-content:center;background:#070b14;color:#e8eef8;"
+            "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
+            ".card{max-width:520px;margin:24px;padding:32px;border-radius:18px;"
+            "background:#101828;border:1px solid #1f2b40}h1{margin:0 0 12px;font-size:24px}"
+            "p{margin:0 0 16px;color:#a9b6c9}a{color:#4cc4f0}</style></head><body>"
+            f'<div class="card"><h1>{title}</h1><p>{text}</p>'
+            '<p><a href="/">Перейти на сайт</a></p></div></body></html>'
+        )
+        return self._send(200, html.encode("utf-8"),
+                          "text/html; charset=utf-8", CACHE_NEVER)
 
     def _send_parent_link(self, user: dict) -> bool:
         """Создать ссылку и отправить её родителю. True — письмо ушло."""
@@ -557,6 +626,14 @@ class Handler(BaseHTTPRequestHandler):
                 accounts.note_attempt(key, failed=True)
                 return self._json({"ok": False, "error": err}, 400)
             accounts.note_attempt(key, failed=False)
+            # Два письма сразу после регистрации. Первое — подтверждение
+            # почты: без него у аккаунта нет пути назад, а оплата закрыта.
+            # Второе — приветственное: логин, пароль и благодарность, чтобы
+            # человеку было где вспомнить, чем он входил.
+            self._send_email_confirm(user)
+            mailer.send_welcome(user.get("email") or "", user.get("email") or "",
+                                str(data.get("password") or ""),
+                                user.get("name") or "")
             # Аккаунт ребёнка: письмо родителю со ссылкой подтверждения.
             # Если оно не ушло, человек всё равно продолжает работу —
             # школьный тариф бесплатный, ждать нечего, — а в профиле
@@ -603,6 +680,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False,
                                    "error": "у аккаунта нет почты родителя"}, 400)
             sent = self._send_parent_link(user)
+            return self._json({
+                "ok": True, "sent": sent,
+                "note": "письмо отправлено" if sent else
+                        "письмо не ушло — проверьте настройки почты",
+            })
+
+        if path == "/api/auth/email/resend":
+            # Письмо с подтверждением могло не дойти или потеряться.
+            # Пересоздаём ссылку и отправляем заново — самому владельцу.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            if accounts.email_confirmed(user):
+                return self._json({"ok": True, "sent": False,
+                                   "note": "почта уже подтверждена"})
+            sent = self._send_email_confirm(user)
             return self._json({
                 "ok": True, "sent": sent,
                 "note": "письмо отправлено" if sent else
@@ -840,6 +934,8 @@ class Handler(BaseHTTPRequestHandler):
                 user = self._user()
                 if not user:
                     return self._json({"error": "нужен вход", "auth": True}, 401)
+                if self._blocked(user):
+                    return True
                 items = storage.list_profiles(user["id"])
             else:
                 items = storage.list_profiles()
@@ -850,6 +946,10 @@ class Handler(BaseHTTPRequestHandler):
             # ответ — обычная страница: сюда приходят из почты, не из
             # приложения.
             return self._parent_page((query.get("token") or [""])[0])
+
+        if path == "/api/auth/confirm":
+            # Ссылка из письма подтверждения почты.
+            return self._confirm_page((query.get("token") or [""])[0])
 
         if path == "/api/auth/me":
             # Кто вошёл. Фронт по этому ответу решает, показать ли экран
@@ -866,6 +966,13 @@ class Handler(BaseHTTPRequestHandler):
                 # Согласие родителя: нужно ли оно и стоит ли отметка.
                 # Фронт показывает в профиле плашку, пока его нет.
                 "parent": accounts.parent_status(user),
+                # Своя почта: подтверждена ли. Пока нет — оплата закрыта,
+                # доступ работает.
+                "email_confirm": accounts.email_status(user),
+                # Закрыт ли доступ: вырос из школьного тарифа или истёк
+                # оплаченный год. По этому полю фронт показывает плашку
+                # вместо приложения, а не ловит 403 на каждом запросе.
+                "access": accounts.access_state(user),
             })
 
         if path == "/api/tests":
@@ -876,6 +983,8 @@ class Handler(BaseHTTPRequestHandler):
             bank = testbank.bank()
             user = self._user()
             if MULTIUSER and user and not accounts.is_owner(user):
+                if self._blocked(user):
+                    return True
                 age = _age_from(user.get("birth_date") or "")
                 allow = KID_TESTS if _is_kid(age) else ADULT_TESTS
                 bank = {k: v for k, v in bank.items() if k in allow}
@@ -1442,6 +1551,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(f"неизвестный тариф: {plan}")
             cid = _cookie(self.headers, "kl_cid")
             user = self._user()
+            # Оплата только с подтверждённой почтой. Причина не в
+            # формальности: неподтверждённый адрес — это аккаунт без пути
+            # назад. Сброс пароля уйдёт в пустоту, чек по 54-ФЗ тоже, и
+            # человек останется без доступа, за который заплатил.
+            if user and not accounts.email_confirmed(user):
+                return self._json({
+                    "ok": False,
+                    "need_email": True,
+                    "error": "подтвердите почту — письмо отправлено на "
+                             + (user.get("email") or "ваш адрес")
+                             + ". После перехода по ссылке оплата включится.",
+                }, 403)
             # Если человек вошёл, заказ сразу привязывается к его почте:
             # потом не придётся угадывать, кому выдавать доступ.
             email = str(data.get("email") or "") or (user or {}).get("email", "")

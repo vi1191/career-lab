@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -159,8 +160,17 @@ def test_server():
 
         code, _, jar = call("/api/auth/register", {
             "email": "plat@exam.test", "password": "kl-Test-2026",
-            "name": "Оплата"})
+            "name": "Оплата", "birth_date": "1990-05-01"})
         check(code == 200 and jar, f"аккаунт создан (код {code})")
+
+        # Почта считается подтверждённой: здесь проверяется оплата, а не
+        # подтверждение адреса (для него отдельный набор). Без отметки
+        # сервер заказ не создаст — и это правильно.
+        conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
+        conn.execute("UPDATE users SET email_confirmed_at=? WHERE email=?",
+                     (time.strftime("%Y-%m-%dT%H:%M:%S"), "plat@exam.test"))
+        conn.commit()
+        conn.close()
 
         code, me, _ = call("/api/auth/me", None, cookie=jar)
         before = ((me.get("user") or {}).get("plan")) or ""

@@ -73,6 +73,26 @@
   </div>
 </header>
 
+<!-- Аккаунт закрыт: школьный тариф закончился в 18 лет или прошёл
+     оплаченный год. Это не удаление — данные на месте, нужен новый тариф.
+     Экран закрывает приложение целиком, чтобы человек не ловил 403 на
+     каждой вкладке, но кнопки «Выйти» и «Выбрать тариф» остаются. -->
+<div id="blockedScreen" class="blockedScreen" hidden>
+  <div class="card blockedCard">
+    <h2 id="blockedTitle">Доступ приостановлен</h2>
+    <p id="blockedText"></p>
+    <div class="blockedActions">
+      <a class="primary" href="/prices" id="blockedPlan">Выбрать тариф</a>
+      <button type="button" class="ghost" id="blockedLogout">Выйти</button>
+    </div>
+    <p class="note" style="margin:14px 0 0">
+      Анкеты, ответы тестов и расчёты никуда не делись: как только тариф
+      будет оплачен, вы продолжите с того же места. Вопросы —
+      <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
+    </p>
+  </div>
+</div>
+
 <main class="layout">
 
   <!-- ======================================================= sidebar -->
@@ -104,6 +124,14 @@
         Согласие родителя ждёт подтверждения. Письмо отправлено на
         <b id="parentNoteEmail"></b>.
         <button type="button" class="linkBtn" id="parentResend">Отправить ещё раз</button>
+      </p>
+      <!-- Почта аккаунта. Пока не подтверждена, доступ работает, а оплата
+           закрыта: без пути назад брать деньги незачем. -->
+      <p class="hint parentNote" id="emailNote" hidden>
+        Подтвердите почту: письмо отправлено на <b id="emailNoteEmail"></b>.
+        Без перехода по ссылке оплата недоступна — это защита от аккаунта,
+        к которому нет доступа.
+        <button type="button" class="linkBtn" id="emailResend">Отправить ещё раз</button>
       </p>
       <label>Время рождения
         <input name="time" type="time" required>
@@ -413,11 +441,14 @@
       <input id="authName" type="text" autocomplete="name" maxlength="60">
     </label>
     <label>Пароль
-      <input id="authPassword" type="password" autocomplete="current-password" required minlength="8">
+      <!-- minlength убран намеренно: браузерная подсказка выглядит чужеродно
+           и не красным. Длину проверяет скрипт — сообщение встаёт в ту же
+           строку, куда встают все остальные ошибки формы. -->
+      <input id="authPassword" type="password" autocomplete="current-password" required>
     </label>
     <!-- Новый пароль нужен только при восстановлении по ссылке из письма. -->
     <label id="authNewRow" hidden>Новый пароль
-      <input id="authNew" type="password" autocomplete="new-password" minlength="8">
+      <input id="authNew" type="password" autocomplete="new-password">
     </label>
     <p class="authNote" id="authResetNote" hidden>
       Придумайте новый пароль — он заменит старый.
@@ -450,6 +481,12 @@
             обработку данных ребёнка. На эту почту придёт письмо со ссылкой
             подтверждения.</span>
         </label>
+        <!-- Честная оговорка: родство проверить нельзя, и обещать это в
+             интерфейсе было бы обманом. Она же защищает Оператора. -->
+        <p class="parentWhy" style="margin:8px 0 0">
+          Родство мы не проверяем: письмо уходит на адрес, который указал
+          пользователь, и согласие считается данным после перехода по ссылке.
+        </p>
       </div>
       <label class="check consent">
         <input id="consentNews" type="checkbox">

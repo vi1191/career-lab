@@ -231,9 +231,13 @@ def main():
 
         # Согласие сохраняется: без даты согласия нельзя доказать,
         # что его давали.
+        # Дата рождения обязательна и здесь: без неё сервер не может
+        # решить, школьник это или взрослый, а значит — нужно ли согласие
+        # родителя и какой тариф подходит.
         code, user, owner_jar = call("/api/auth/register", {
             "email": "soglasie@example.test", "password": "kl-Test-2026",
-            "name": "Тест", "consent_news": 1, "consent_parent": 0})
+            "name": "Тест", "consent_news": 1, "consent_parent": 0,
+            "birth_date": "1990-05-01"})
         check(code == 200, f"регистрация прошла (код {code})")
         email = (user.get("user") or {}).get("email")
         check(email == "soglasie@example.test", "аккаунт создан с указанной почтой")
@@ -276,7 +280,7 @@ def main():
         # Выгрузка разбора: Word и Excel вместо непонятного JSON.
         code, _, jar = call("/api/auth/register", {
             "email": "vygruzka@example.test", "password": "kl-Test-2026",
-            "name": "Выгрузка"})
+            "name": "Выгрузка", "birth_date": "1988-02-03"})
         check(code == 200 and jar, f"аккаунт для выгрузки создан (код {code})")
         code, prof_body, _ = call("/api/profiles", {
             "name": "Выгрузка", "date": "1988-02-03", "time": "12:00",

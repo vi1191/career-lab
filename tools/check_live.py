@@ -9,6 +9,7 @@ r"""Проверка живого сайта: что видит посетите
 Запуск:  .venv\Scripts\python.exe tools/check_live.py [https://адрес]
 """
 import sys
+from datetime import date
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -74,6 +75,32 @@ with sync_playwright() as p:
               "подростку показан блок согласия родителя")
         check("14" not in pg.inner_text("#authGate"),
               "галочки «мне нет 14 лет» больше нет")
+
+        # Пароль короче 8 символов: сообщение своё (не браузерная подсказка)
+        # и кнопка «Создать аккаунт» остаётся на виду. Раньше красная строка
+        # добавляла высоту, подвал уезжал за край карточки, и после
+        # исправления пароля нажать было нечего.
+        pg.fill("#authEmail", "proverka-live@example.test")
+        pg.fill("#authPassword", "123")
+        pg.evaluate("() => document.querySelector('#authSubmit').click()")
+        pg.wait_for_timeout(600)
+        check(pg.locator("#authError").is_visible(), "короткий пароль объяснён")
+        box = pg.eval_on_selector("#authSubmit", """el => {
+          const r = el.getBoundingClientRect();
+          const card = el.closest('.modalCard').getBoundingClientRect();
+          return {top: r.top, bottom: r.bottom, cardBottom: card.bottom,
+                  h: window.innerHeight};
+        }""")
+        check(box["bottom"] <= box["cardBottom"] + 1 and box["bottom"] <= box["h"],
+              "кнопка «Создать аккаунт» видна вместе с ошибкой", str(box))
+
+        # Будущая дата не должна приниматься: раньше так создавался аккаунт
+        # «Маша 2026 года рождения».
+        year = date.today().year + 1
+        pg.fill("#birthDate", f"{year}-01-01")
+        pg.wait_for_timeout(500)
+        check(not pg.locator("#parentBlock").is_visible(),
+              "будущая дата не считается школьным возрастом")
         pg.screenshot(path=f"{SHOT}/live-parent.png")
         pg.click("#authClose")
         pg.wait_for_timeout(500)

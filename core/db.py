@@ -71,7 +71,11 @@ CREATE TABLE IF NOT EXISTS users (
     -- подтверждении — когда он перешёл по ссылке. Пустое значение значит
     -- «родитель ещё не подтвердил».
     parent_email TEXT,
-    parent_confirmed_at TEXT
+    parent_confirmed_at TEXT,
+    -- Когда человек подтвердил свою почту переходом по ссылке. Пусто —
+    -- не подтверждена. Пока пусто, доступ работает, а оплата нет: иначе
+    -- деньги берутся за аккаунт, к которому нет пути назад.
+    email_confirmed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
@@ -119,6 +123,19 @@ CREATE TABLE IF NOT EXISTS parent_consents (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_parent_user ON parent_consents(user_id);
+
+-- Подтверждение собственной почты. Отдельная таблица, а не колонка: ссылку
+-- можно пересоздать, и видно историю — сколько раз просили подтверждение.
+-- Токен снова только отпечатком: утёкшая база не даёт готовых ссылок.
+CREATE TABLE IF NOT EXISTS email_confirmations (
+    token        TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL,
+    email        TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    confirmed_at TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_email_conf_user ON email_confirmations(user_id);
 """
 
 
@@ -195,6 +212,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN parent_email TEXT")
     if "parent_confirmed_at" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN parent_confirmed_at TEXT")
+
+    # Подтверждение собственной почты. У аккаунтов, созданных раньше, отметки
+    # нет — и это правильно: их почту никто не проверял. Появится она после
+    # перехода по ссылке из письма.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "email_confirmed_at" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN email_confirmed_at TEXT")
 
 
 def close_thread() -> None:

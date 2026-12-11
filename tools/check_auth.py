@@ -149,21 +149,26 @@ def test_register_validation():
 
 
 def test_two_users():
+    # Даты рождения совпадают с датами анкет в test_isolation: дата
+    # аккаунта задаётся один раз и не меняется, поэтому анкета обязана
+    # приходить с той же датой.
     code, j, c1 = call("/api/auth/register",
                        {"email": "pervaya@test.ru", "password": PASSWORD,
-                        "name": "Первая"})
+                        "name": "Первая", "birth_date": "1995-05-05"})
     check(code == 200 and j.get("ok"), "регистрация первой")
     if not c1:
         FAILED.append("регистрация не выдала куку сессии")
         return "", ""
 
     code, j, _ = call("/api/auth/register",
-                      {"email": "Pervaya@test.ru", "password": PASSWORD})
+                      {"email": "Pervaya@test.ru", "password": PASSWORD,
+                       "birth_date": "1995-05-05"})
     check(code == 400 and "уже зарегистрирована" in (j.get("error") or ""),
           "та же почта вторично — 400 (регистр не важен)")
 
     _, j, c2 = call("/api/auth/register",
-                    {"email": "vtoraya@test.ru", "password": PASSWORD})
+                    {"email": "vtoraya@test.ru", "password": PASSWORD,
+                     "birth_date": "1996-06-06"})
     check(bool(c2), "регистрация второй")
 
     code, j, _ = call("/api/auth/me", cookie=c1)

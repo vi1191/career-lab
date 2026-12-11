@@ -1705,15 +1705,43 @@ label.check input[type="checkbox"] {
 .portraitDetails[open] summary { margin-bottom: 10px; }
 .whyBody > .card { margin-top: 9px; }
 
+/* ------------------------------------------- закрытый аккаунт */
+/* Показывается вместо приложения, когда тариф закончился: вырос из
+   школьного или прошёл оплаченный год. */
+.blockedScreen {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.blockedScreen[hidden] { display: none; }
+.blockedCard {
+  width: min(520px, 100%);
+  padding: 26px 28px;
+}
+.blockedCard h2 { margin: 0 0 10px; font-size: 20px; }
+.blockedCard p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
+.blockedActions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.blockedActions .primary,
+.blockedActions .ghost { text-decoration: none; display: inline-block; }
+
 /* --------------------------------------------------- вход в аккаунт */
 
 .account { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .account span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Карточка регистрации длинная: поля, согласия, блок родителя. У .modalCard
+   стоит overflow:hidden (крестик не должен уезжать при прокрутке), и из-за
+   этого нижняя часть обрезалась вместе с кнопкой «Создать аккаунт» — особенно
+   после появления красного сообщения об ошибке: оно добавляло высоту, и
+   подвал уезжал за край. Поэтому карточка прокручивается сама, а подвал
+   прибит к низу и виден всегда. */
 .authCard {
   width: min(420px, 100%);
   padding: 22px 24px 0;
   gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .authCard h2 { margin: 0 0 2px; font-size: 19px; }
 .authCard label { display: block; margin-top: 10px; font-size: 12px; color: var(--muted); }
@@ -1725,7 +1753,10 @@ label.check input[type="checkbox"] {
   border: 1px solid var(--line); border-radius: 9px; font-size: 14px;
 }
 .authCard input:focus { outline: none; border-color: var(--accent); }
-.authCard .modalFoot { margin: 16px -24px 0; }
+.authCard .modalFoot {
+  margin: 16px -24px 0;
+  position: sticky; bottom: 0; z-index: 2;
+}
 .authCard .modalClose { top: 12px; right: 12px; }
 
 /* Блок «подтверждение родителя». Показывается сам, когда по дате рождения

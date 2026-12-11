@@ -19,6 +19,9 @@ const auth = {
   // Согласие родителя: {needed, email, confirmed}. Приходит с сервера —
   // возраст считается по дате рождения, а не по галочке в форме.
   parent: null,
+  // Доступ: {ok, reason, message}. Сервер закрывает аккаунт, когда человек
+  // вырос из школьного тарифа или закончился оплаченный год.
+  access: null,
 };
 // tests.js — отдельный файл и должен видеть тот же объект, а не свою копию
 // флагов: иначе «полный доступ» в одном месте включался бы, а в другом нет.
@@ -28,7 +31,13 @@ window.auth = auth;
 // иначе человек видит пустую страницу со словами «нужен вход».
 function apiFail(r, j) {
   if (r.status === 401 && j && j.auth) showAuth("Время входа истекло — войдите снова");
-  return new Error((j && j.error) || r.statusText);
+  const err = new Error((j && j.error) || r.statusText);
+  // Поля сервера (например need_email) переносим на ошибку: по одному
+  // тексту непонятно, что это правило, а не сбой.
+  if (j && typeof j === "object") {
+    for (const k of Object.keys(j)) if (!(k in err)) err[k] = j[k];
+  }
+  return err;
 }
 
 const api = {
@@ -1432,42 +1441,59 @@ async function submitForm(ev) {
 
 // ------------------------------------------------------------------ views
 
-// Космос тянет за собой three.js (654 КБ) и cosmos.js (153 КБ). Держать их
-// в <script> на каждой странице — значит заставлять телефон скачивать почти
-// мегабайт ради вкладки «Профиль». Грузим при первом открытии вкладки и
-// запоминаем промис: повторные клики не запускают вторую загрузку.
-let cosmosLoading = null;
+// Экран закрытого аккаунта. Текст приходит с сервера: правило «вырос из
+// школьного тарифа» и «закончился год» разные, и объяснять их должен тот,
+// кто их и применяет.
+function renderBlocked(state) {
+  const screen = $("#blockedScreen");
+  if (!screen) return;
+  const adult = (state.reason || "") === "adult";
+  $("#blockedTitle").textContent = adult
+    ? "Школьный тариф закончился"
+    : "Оплаченный год закончился";
+  $("#blockedText").textContent = state.message ||
+    "Выберите тариф, чтобы продолжить.";
+  screen.hidden = false;
+  // Приложение под экраном прячем: вкладки иначе остаются нажимаемыми и
+  // вместо объяснения показывают ошибки.
+  const layout = $(".layout");
+  const tabs = $(".tabs");
+  if (layout) layout.hidden = true;
+  if (tabs) tabs.hidden = true;
+  const out = $("#blockedLogout");
+  if (out) out.onclick = async () => {
+    try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
+    localStorage.removeItem("careerlab.profile");
+    location.reload();
+  };
+}
+
+// three.js (654 КБ) и cosmos.js (153 КБ) подключены лениво: на «Профиле»
+// они не нужны, а по мобильному интернету это почти мегабайт, который
+// откладывает первую отрисовку. Загрузка одна на всю страницу — повторный
+// вход на вкладку переиспользует её.
+let cosmosLoad = null;
 
 function ensureCosmos() {
   if (window.Cosmos) return Promise.resolve(window.Cosmos);
-  if (cosmosLoading) return cosmosLoading;
-  cosmosLoading = new Promise((resolve, reject) => {
-    const load = (src) => new Promise((ok, fail) => {
-      const s = document.createElement("script");
-      s.src = src;
-      s.onload = ok;
-      s.onerror = () => fail(new Error("не загрузился " + src));
-      document.body.appendChild(s);
-    });
-    load("vendor/three.min.js")
-      .then(() => load("cosmos.js"))
-      .then(() => resolve(window.Cosmos))
-      .catch((err) => { cosmosLoading = null; reject(err); });
+  if (cosmosLoad) return cosmosLoad;
+  const load = (src) => new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    // Без ?v=: тогда nginx отдаёт no-cache, и браузер сверяет файл с
+    // сервером, а не держит старую сцену после обновления.
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("не удалось загрузить " + src));
+    document.body.append(s);
   });
-  return cosmosLoading;
-}
-
-// Гость видит, что получит после регистрации: вместо пустого экрана —
-// пример портрета и подбора профессий. Иначе вкладки выглядят сломанными,
-// и человек уходит, так и не поняв, за что платит.
-// Пример нужен, пока результата нет: после «Показать результат» человек
-// видит настоящие цифры, и повторять «вот так будет» незачем.
-function paintTeasers() {
-  const guest = !!auth.guest && !state.guestProfile;
-  for (const id of ["#portraitTeaser", "#profTeaser"]) {
-    const el = $(id);
-    if (el) el.hidden = !guest;
-  }
+  cosmosLoad = load("vendor/three.min.js")
+    .then(() => load("cosmos.js"))
+    .then(() => {
+      if (!window.Cosmos) throw new Error("сцена не инициализировалась");
+      return window.Cosmos;
+    })
+    .catch((err) => { cosmosLoad = null; throw err; });
+  return cosmosLoad;
 }
 
 function switchView(name) {
@@ -1541,6 +1567,8 @@ async function boot() {
   auth.limits = me.limits || null;
   auth.usage = me.usage || null;
   auth.parent = me.parent || null;
+  auth.access = me.access || null;
+  auth.email_confirm = me.email_confirm || null;
   // Ссылка из письма «?reset=токен» — открываем форму нового пароля,
   // не пуская человека к анкетам до смены пароля.
   const resetToken = new URLSearchParams(location.search).get("reset");
@@ -1565,6 +1593,15 @@ async function boot() {
     return;
   }
   renderAccount();
+
+  // Аккаунт закрыт: вырос из школьного тарифа или закончился оплаченный год.
+  // Данные на месте, но пользоваться сервисом нельзя, пока не выбран тариф.
+  // Показываем экран сразу и не грузим анкеты: иначе человек получил бы
+  // 403 на каждой вкладке вместо внятного объяснения.
+  if (auth.access && !auth.access.ok) {
+    renderBlocked(auth.access);
+    return;
+  }
 
   if (!state.glossary) {
     try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }
@@ -1614,6 +1651,14 @@ async function startCheckout(plan) {
   try {
     order = await api.post("/api/orders", { plan });
   } catch (e) {
+    // Почта не подтверждена: доступ есть, оплата закрыта. Это не ошибка,
+    // а правило — показываем, что делать, а не просим войти заново.
+    if (e && e.need_email) {
+      notify(e.message, true);
+      renderAccount();
+      switchView("profile");
+      return;
+    }
     showAuth("Чтобы оформить доступ, войдите или создайте аккаунт.");
     return;
   }
@@ -1638,6 +1683,22 @@ async function startCheckout(plan) {
 // Что видит человек, который ещё не зарегистрирован. Он уже может заполнить
 // форму и получить расчёт: регистрация нужна, чтобы сохранить анкету, пройти
 // тесты и открыть платные разделы.
+// Гость видит, что получит после регистрации: вместо пустого экрана —
+// пример портрета и подбора профессий. Иначе вкладки выглядят сломанными,
+// и человек уходит, так и не поняв, за что платит.
+//
+// Скрываются только после успешной регистрации: у зарегистрированного
+// человека свои данные, и пример ему не нужен. До регистрации пример нужен
+// даже после «Показать результат» — человек ещё смотрит, стоит ли
+// регистрироваться, и сравнение своего расчёта с примером ему на пользу.
+function paintTeasers() {
+  const guest = !!auth.guest;
+  for (const id of ["#portraitTeaser", "#profTeaser"]) {
+    const el = $(id);
+    if (el) el.hidden = !guest;
+  }
+}
+
 function renderGuest() {
   const box = $("#view-profile");
   if (box) {
@@ -1701,15 +1762,13 @@ function renderGuestResult(prof) {
   const edit = $("#guestEdit");
   if (edit) edit.onclick = () => {
     if (box) box.innerHTML = "";
-    // Возврат к первым шагам: примера снова должно быть видно, пока
-    // человек выбирает, заполнять анкету или нет.
+    // Возврат к первым шагам: человек ещё выбирает, заполнять анкету или нет.
     state.guestProfile = null;
     renderGuest();
     paintTeasers();
     switchView("profile");
     $("#form").elements.name.focus();
   };
-  paintTeasers();
 }
 
 // ------------------------------------------------------------ вход
@@ -1793,6 +1852,29 @@ function yearsWord(n) {
   return "лет";
 }
 
+// Те же границы, что на сервере (accounts.check_birth_date). Браузер
+// подсказывает до отправки, сервер решает окончательно: атрибут max у поля
+// type=date — только подсказка, значение можно вписать руками.
+const MIN_AGE = 6;
+const MAX_AGE = 110;
+
+function birthError(value) {
+  const raw = (value || "").trim();
+  if (!raw) return "нужна дата рождения";
+  if (raw.length !== 10) return "дата рождения указана неправильно";
+  const born = new Date(raw + "T00:00:00");
+  if (isNaN(born.getTime())) return "дата рождения указана неправильно";
+  const now = new Date();
+  if (born > now) return "дата рождения не может быть в будущем";
+  const age = ageFromDate(raw);
+  if (age === null) return "проверьте год рождения";
+  if (age < MIN_AGE) {
+    return `сервис рассчитан на школьников от ${MIN_AGE} лет — по этой дате получается ${age}`;
+  }
+  if (age > MAX_AGE) return "проверьте год рождения — он выглядит ошибочным";
+  return "";
+}
+
 // Показывать ли блок «подтверждение родителя». Решает дата рождения, а не
 // галочка: раньше ребёнок сам ставил «мне нет 14», и это ничего не значило.
 function paintParentBlock() {
@@ -1859,6 +1941,18 @@ function renderAccount() {
     parentNote.hidden = !waiting;
     if (waiting) {
       $("#parentNoteEmail").textContent = p.email || "почту родителя";
+    }
+  }
+
+  // Почта аккаунта: пока не подтверждена, показываем кому ушло письмо.
+  // Доступ при этом работает — закрыта только оплата.
+  const emailNote = $("#emailNote");
+  if (emailNote) {
+    const e = auth.email_confirm || {};
+    const waiting = show && e.needed && !e.confirmed;
+    emailNote.hidden = !waiting;
+    if (waiting) {
+      $("#emailNoteEmail").textContent = e.email || "вашу почту";
     }
   }
 
@@ -2003,6 +2097,17 @@ if ($("#authForm")) {
     const btn = $("#authSubmit");
     const err = $("#authError");
     err.hidden = true;
+    err.classList.remove("ok");
+    // Длину пароля проверяем сами, а не через minlength у поля: браузерная
+    // подсказка выглядит чужеродно и не красным, а сообщение должно
+    // вставать в ту же строку, куда встают все остальные ошибки формы.
+    const pass = $("#authPassword").value;
+    if (authMode !== "reset" && pass && pass.length < 8) {
+      err.textContent = "пароль короче 8 символов";
+      err.hidden = false;
+      $("#authPassword").focus();
+      return;
+    }
     btn.disabled = true;
     try {
       // Сброс пароля по ссылке из письма: почта не нужна, нужен только
@@ -2039,6 +2144,8 @@ if ($("#authForm")) {
         if (!birth) {
           throw new Error("Сначала заполните дату рождения в анкете слева: по ней подбираются тесты и определяется тариф.");
         }
+        const badBirth = birthError(birth);
+        if (badBirth) throw new Error(badBirth);
         body.birth_date = birth;
         // До 18 лет — школьный тариф и согласие родителя. Возраст считает
         // и браузер (чтобы показать блок), и сервер (чтобы его нельзя было
@@ -2106,6 +2213,23 @@ if ($("#authForm")) {
     };
   }
 
+  // Письмо с подтверждением почты могло не дойти или попасть в спам.
+  // Отправить заново может только владелец аккаунта — кнопка в его профиле.
+  const emailResend = $("#emailResend");
+  if (emailResend) {
+    emailResend.onclick = async () => {
+      emailResend.disabled = true;
+      try {
+        const r = await api.post("/api/auth/email/resend", {});
+        notify(r.note || "готово", !r.sent);
+      } catch (e) {
+        notify(e.message, true);
+      } finally {
+        emailResend.disabled = false;
+      }
+    };
+  }
+
   // «Забыли пароль?» — просим ссылку на указанную почту. Если почта не
   // зарегистрирована, сервер ответит всё равно «отправили»: иначе форму
   // можно использовать, чтобы узнать, кто есть в базе.
@@ -2140,6 +2264,17 @@ if ($("#authForm")) {
 
 
 $("#form").addEventListener("submit", submitForm);
+
+// Дата рождения не может быть в будущем. Подсказка браузеру — чтобы календарь
+// не давал выбрать завтрашний день; сервер проверяет это сам, потому что
+// значение можно вписать руками.
+(() => {
+  const el = $("#birthDate");
+  if (!el) return;
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  el.max = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+})();
 
 $("#newPerson").onclick = () => {
   const f = $("#form").elements;
