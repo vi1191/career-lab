@@ -1,0 +1,91 @@
+r"""Проверка живого сайта: что видит посетитель снаружи.
+
+Локальные проверки проходят на копии кода, а до посетителя доходит то,
+что реально лежит на сервере. Именно так однажды вышло: код обновлён и
+протестирован, а сайт показывал старый — потому что install.sh копирует
+файлы ИЗ СВОЕЙ папки, и запускать его надо из свежего клона, а не из
+/opt/careerlab.
+
+Запуск:  .venv\Scripts\python.exe tools/check_live.py [https://адрес]
+"""
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "https://kariernayalab.ru"
+SHOT = str(Path(__file__).resolve().parent / "shots")
+
+fails = []
+
+
+def check(ok, name, detail=""):
+    print(("  ok   " if ok else "  FAIL ") + name + (f"  [{detail}]" if detail else ""))
+    if not ok:
+        fails.append(name)
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(args=["--disable-gpu"])
+    ctx = b.new_context(viewport={"width": 1400, "height": 950},
+                        bypass_csp=True)
+    pg = ctx.new_page()
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+
+    pg.goto(BASE, wait_until="networkidle", timeout=60000)
+    pg.wait_for_timeout(2000)
+
+    # 1. Гость видит пример вместо пустой вкладки.
+    pg.evaluate("() => window.switchView('portrait')")
+    pg.wait_for_timeout(1200)
+    check(pg.locator("#portraitTeaser").is_visible(),
+          "гостю на «Портрете» показан пример")
+    check(pg.eval_on_selector("#portraitTeaser img",
+                              "el => el.complete && el.naturalWidth > 0"),
+          "картинка примера загрузилась")
+
+    # 2. Космос открыт без анкеты.
+    pg.evaluate("() => window.switchView('cosmos')")
+    pg.wait_for_timeout(7000)
+    check(pg.locator("#cosmosLoading").evaluate("el => el.style.display") == "none",
+          "космос открылся гостю")
+    check(pg.locator("#czDateBirth").is_hidden(),
+          "у гостя нет кнопки «К рождению»")
+    pg.screenshot(path=f"{SHOT}/live-cosmos.png")
+
+    # 3. Регистрация: крестик и блок родителя по возрасту.
+    pg.evaluate("() => window.switchView('profile')")
+    pg.wait_for_timeout(400)
+    # Гость ещё не заполнял анкету, поэтому кнопки «зарегистрироваться»
+    # в плашке нет. Открываем окно через «У меня есть аккаунт» и
+    # переключаем его в режим регистрации — форма та же самая.
+    pg.evaluate("() => { const b=document.querySelector('#guestLogin');"
+                " if (b) b.click(); }")
+    pg.wait_for_timeout(800)
+    if pg.locator("#authGate").is_visible():
+        pg.click("#authSwitch")
+        pg.wait_for_timeout(500)
+        check(pg.locator("#authClose").is_visible(), "в окне регистрации есть крестик")
+        pg.fill("#birthDate", "2011-04-18")
+        pg.wait_for_timeout(500)
+        check(pg.locator("#parentBlock").is_visible(),
+              "подростку показан блок согласия родителя")
+        check("14" not in pg.inner_text("#authGate"),
+              "галочки «мне нет 14 лет» больше нет")
+        pg.screenshot(path=f"{SHOT}/live-parent.png")
+        pg.click("#authClose")
+        pg.wait_for_timeout(500)
+        check(pg.locator("#authGate").is_hidden(), "крестик закрывает окно")
+    else:
+        check(False, "окно регистрации открылось")
+
+    check(not errs, "ошибок в консоли нет", str(errs[:3]))
+    b.close()
+
+print()
+print("ПРОВАЛОВ:" if fails else "все проверки пройдены")
+for f in fails:
+    print("  -", f)
+raise SystemExit(1 if fails else 0)
