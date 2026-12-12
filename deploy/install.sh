@@ -63,10 +63,10 @@ rsync -a --delete \
   --exclude 'data' --exclude 'data_demo' --exclude 'data_server' \
   --exclude '.git' --exclude 'tools/shots' \
   "$SRC"/ "$APP"/
-# Звёздный каталог — не пользовательские данные, а часть программы:
-# вкладка «Космос» читает его из папки проекта.
+# Статичные справочники — не пользовательские данные, а часть программы:
+# «Космос» читает звёздный каталог, справочник городов — data/cities.json.
 mkdir -p "$APP/data"
-for f in sky_stars.json sky_lines.json; do
+for f in sky_stars.json sky_lines.json cities.json; do
   if [ -f "$SRC/data/$f" ]; then
     cp "$SRC/data/$f" "$APP/data/$f"
   fi
