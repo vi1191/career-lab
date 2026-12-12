@@ -1535,6 +1535,8 @@ async function submitForm(ev) {
       if (window.Matrix) window.Matrix.onProfile();
       if (window.Cosmos) window.Cosmos.onProfile();
       switchView("profile");
+      // Кнопка «Данные верны — зарегистрироваться» ниже «Показать результат».
+      showGuestRegisterButton();
       return;
     }
     const prof = await api.post("/api/profiles", body);
@@ -1553,6 +1555,38 @@ async function submitForm(ev) {
   } finally {
     btn.disabled = false;
     btn.textContent = auth.guest ? "Показать результат" : "Сохранить профиль";
+  }
+}
+
+// Кнопка «Данные верны — зарегистрироваться» ниже «Показать результат» в форме.
+// Появляется после того, как гость увидел результат. При нажатии открывает
+// форму регистрации без поля имени (имя уже в анкете).
+function showGuestRegisterButton() {
+  const form = $("#form");
+  if (!form) return;
+  // Удаляем старую кнопку, если она уже есть.
+  const old = $("#guestRegisterInline");
+  if (old) old.remove();
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "guestRegisterInline";
+  btn.className = "primary";
+  btn.style.marginTop = "8px";
+  btn.textContent = "Данные верны — зарегистрироваться";
+  btn.onclick = () => {
+    // Имя из анкеты подставляем в форму регистрации, чтобы не спрашивать дважды.
+    const prof = state.guestProfile;
+    const name = (prof && prof.birth && prof.birth.name) || "";
+    $("#authName").value = name;
+    setAuthMode("register", true);  // fromProfile=true — скрыть поле имени
+    showAuth();
+  };
+  // Вставляем кнопку после основной кнопки формы.
+  const submit = form.querySelector("button.primary");
+  if (submit && submit.nextSibling) {
+    form.insertBefore(btn, submit.nextSibling);
+  } else {
+    form.appendChild(btn);
   }
 }
 
@@ -1673,6 +1707,10 @@ async function boot() {
   // иначе после регистрации человек оказался бы в пустом приложении и должен
   // был бы искать тариф заново.
   const planParam = new URLSearchParams(location.search).get("plan");
+  // Подтверждение почты из письма (ребёнок): показать тост.
+  if (new URLSearchParams(location.search).get("confirmed") === "1") {
+    notify("Почта подтверждена. Добро пожаловать!");
+  }
 
   // Сначала — кто смотрит. Без этого на сервере чужие анкеты могли бы
   // мелькнуть на экране до ответа «нужен вход».
@@ -1850,8 +1888,6 @@ function renderGuest() {
   }
   const submit = $("#form button.primary");
   if (submit) submit.textContent = "Показать результат";
-  const newBtn = $("#newPerson");
-  if (newBtn) newBtn.hidden = true;
 }
 
 // После предпросмотра: показать результат и предложить сохранить его
@@ -1920,7 +1956,7 @@ function hideAuth() {
   if (gate) gate.classList.add("hidden");
 }
 
-function setAuthMode(mode) {
+function setAuthMode(mode, fromProfile) {
   authMode = mode;
   const reg = mode === "register";
   const reset = mode === "reset";
@@ -1931,7 +1967,9 @@ function setAuthMode(mode) {
     : reg
       ? "Анкеты будут видны только вам. Пароль — от 8 символов."
       : "Анкеты видны только вам.";
-  $("#authNameRow").hidden = !reg;
+  // Поле имени скрыто, когда регистрация идёт после анкеты (имя уже введено).
+  // При обычной регистрации имя нужно.
+  $("#authNameRow").hidden = !reg || !!fromProfile;
   // При сбросе почта уже известна из ссылки — поле не нужно и не обязательно.
   const emailRow = $("#authEmailRow");
   if (emailRow) emailRow.hidden = reset;
@@ -2373,6 +2411,18 @@ if ($("#authForm")) {
         state.pendingBody = null;
         localStorage.removeItem("careerlab.pendingPlan");
       }
+      // После регистрации взрослого (≥18) перенаправить на страницу тарифов:
+      // ему нужно выбрать и оплатить тариф, чтобы получить доступ.
+      // Ребёнок (<18) остаётся в приложении — школьный тариф бесплатный.
+      if (authMode === "register") {
+        const birth = $("#birthDate") ? $("#birthDate").value : "";
+        const age = ageFromDate(birth);
+        if (age !== null && age >= 18) {
+          // Взрослый: на тарифы с параметром, что нужно подтвердить почту.
+          location.href = "/prices?registered=1";
+          return;
+        }
+      }
       location.reload();
     } catch (e) {
       err.textContent = e.message;
@@ -2467,25 +2517,6 @@ $("#form").addEventListener("submit", submitForm);
   const pad = (n) => String(n).padStart(2, "0");
   el.max = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 })();
-
-$("#newPerson").onclick = () => {
-  const f = $("#form").elements;
-  f.name.value = "";
-  f.date.value = "";
-  f.time.value = "";
-  $("#city").value = "";
-  // Координаты и пояс — от прошлого города: если оставить их, новая анкета
-  // молча достанется чужим координатам (а пустой город уходит как «Москва»
-  // с чужой широтой и долготой).
-  f.lat.value = "";
-  f.lon.value = "";
-  f.utc.value = "3";
-  const auto = $("#utcAuto");
-  if (auto) auto.checked = true;
-  f.gender.value = "";
-  f.name.focus();
-  switchView("profile");
-};
 
 // ------------------------------------------------------- окно подтверждения
 // Кнопки живут вне формы, поэтому подключаются один раз при загрузке.

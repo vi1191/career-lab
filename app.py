@@ -590,36 +590,50 @@ class Handler(BaseHTTPRequestHandler):
     def _confirm_page(self, token: str):
         """Страница «почта подтверждена» — открывается из письма.
 
-        Отдельная страница, а не приложение: человек пришёл из почты и должен
-        увидеть ответ сразу, без входа и без скриптов.
+        После подтверждения:
+        - взрослый (≥18) → редирект на /prices?confirmed=1 (выбрать тариф);
+        - ребёнок → редирект на /?confirmed=1 (пользоваться школьным тарифом);
+        - ссылка недействительна → показать страницу с объяснением.
         """
         res = accounts.confirm_email(token)
         if not res:
             title = "Ссылка недействительна"
             text = ("Возможно, срок истёк — ссылка живёт сутки, — или её уже "
                     "использовали. Запросите новую в профиле на сайте.")
-        elif res["repeat"]:
-            title = "Почта уже подтверждена"
-            text = "Ничего делать не нужно: адрес подтверждён."
+            html = (
+                '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+                f"<title>{title} — Career Lab</title>"
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
+                "justify-content:center;background:#070b14;color:#e8eef8;"
+                "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
+                ".card{max-width:520px;margin:24px;padding:32px;border-radius:18px;"
+                "background:#101828;border:1px solid #1f2b40}h1{margin:0 0 12px;font-size:24px}"
+                "p{margin:0 0 16px;color:#a9b6c9}a{color:#4cc4f0}</style></head><body>"
+                f'<div class="card"><h1>{title}</h1><p>{text}</p>'
+                '<p><a href="/">Перейти на сайт</a></p></div></body></html>'
+            )
+            return self._send(200, html.encode("utf-8"),
+                              "text/html; charset=utf-8", CACHE_NEVER)
+
+        # Определить возраст пользователя, чтобы выбрать редирект.
+        user = accounts.by_id(res["user_id"])
+        age = accounts.age_of(user.get("birth_date") or "") if user else None
+        is_adult = age is not None and age >= 18
+
+        if is_adult:
+            # Взрослый → на страницу тарифов с параметром confirmed=1.
+            target = "/prices?confirmed=1"
         else:
-            title = "Почта подтверждена"
-            text = ("Спасибо. Теперь у аккаунта есть путь назад: сброс пароля "
-                    "и оплата работают.")
-        html = (
-            '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-            f"<title>{title} — Career Lab</title>"
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
-            "justify-content:center;background:#070b14;color:#e8eef8;"
-            "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
-            ".card{max-width:520px;margin:24px;padding:32px;border-radius:18px;"
-            "background:#101828;border:1px solid #1f2b40}h1{margin:0 0 12px;font-size:24px}"
-            "p{margin:0 0 16px;color:#a9b6c9}a{color:#4cc4f0}</style></head><body>"
-            f'<div class="card"><h1>{title}</h1><p>{text}</p>'
-            '<p><a href="/">Перейти на сайт</a></p></div></body></html>'
-        )
-        return self._send(200, html.encode("utf-8"),
-                          "text/html; charset=utf-8", CACHE_NEVER)
+            # Ребёнок → на главную (школьный тариф бесплатный, доступа достаточно).
+            target = "/?confirmed=1"
+
+        # Редирект 302.
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        return
 
     def _send_parent_link(self, user: dict) -> bool:
         """Создать ссылку и отправить её родителю. True — письмо ушло."""

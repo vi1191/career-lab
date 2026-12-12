@@ -124,5 +124,30 @@
 </p>
 
 </main>
+<script>
+// Баннеры после регистрации/подтверждения почты.
+(function () {
+  var params = new URLSearchParams(location.search);
+  var main = document.querySelector("main.legal");
+  if (!main) return;
+  var text = "";
+  var color = "rgba(76,196,240,.1)";
+  var border = "rgba(76,196,240,.35)";
+  if (params.get("confirmed") === "1") {
+    text = "<b>Почта подтверждена.</b> Теперь выберите тариф — после оплаты откроется полный доступ ко всем разделам.";
+  } else if (params.get("registered") === "1") {
+    text = "<b>Аккаунт создан.</b> На вашу почту отправлено письмо со ссылкой подтверждения. Перейдите по ней, чтобы активировать аккаунт и выбрать тариф.";
+    color = "rgba(251,191,36,.1)";
+    border = "rgba(251,191,36,.35)";
+  }
+  if (!text) return;
+  var banner = document.createElement("div");
+  banner.className = "confirmBanner";
+  banner.style.cssText = "margin:0 0 20px;padding:16px 18px;border-radius:12px;" +
+    "background:" + color + ";border:1px solid " + border + ";";
+  banner.innerHTML = text;
+  main.insertBefore(banner, main.firstChild);
+})();
+</script>
 </body>
 </html>
