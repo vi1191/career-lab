@@ -43,32 +43,35 @@
   <div class="brand"><span class="dot"></span> CAREER&nbsp;LAB</div>
 
   <nav class="tabs">
-    <button class="tab on" data-view="profile">Профиль</button>
-    <button class="tab" data-view="tests">Тесты</button>
-    <button class="tab" data-view="portrait">Портрет</button>
-    <button class="tab" data-view="professions">Профессии</button>
+    <button class="tab on" data-view="profile" data-i18n="nav.profile">Профиль</button>
+    <button class="tab" data-view="tests" data-i18n="nav.tests">Тесты</button>
+    <button class="tab" data-view="portrait" data-i18n="nav.portrait">Портрет</button>
+    <button class="tab" data-view="professions" data-i18n="nav.professions">Профессии</button>
     <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
          Скрыта по умолчанию: решает renderAccount() в app.js. -->
-    <button class="tab" data-view="people" hidden>Семья</button>
-    <button class="tab" data-view="matrix">Матрица</button>
-    <button class="tab" data-view="cosmos">Космос</button>
+    <button class="tab" data-view="people" hidden data-i18n="nav.people">Семья</button>
+    <button class="tab" data-view="matrix" data-i18n="nav.matrix">Матрица</button>
+    <button class="tab" data-view="cosmos" data-i18n="nav.cosmos">Космос</button>
 
   </nav>
 
   <div class="who">
-    <a class="ghost" href="/prices" title="Тарифы и оплата"
+    <a class="ghost" href="/prices" title="Тарифы и оплата" data-i18n="nav.prices"
        style="font-size:11px;padding:3px 8px;text-decoration:none;">Тарифы</a>
+    <!-- Переключатель языка -->
+    <button id="langSwitch" class="ghost" title="Switch language"
+            style="font-size:11px;padding:3px 8px;min-width:40px;">🌐 RU</button>
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
     <button id="masterToggle" class="ghost" hidden title="Показывать все тесты или только свою возрастную группу" style="font-size:11px;padding:3px 8px;">🔓</button>
     <span id="account" class="account" hidden>
       <button id="liveBtn" class="ghost" title="Живые показатели сайта: нагрузка, посещения, оплата" hidden
-              style="font-size:11px;padding:3px 8px;">Пульс</button>
+              style="font-size:11px;padding:3px 8px;" data-i18n="nav.pulse">Пульс</button>
       <a id="adminLink" class="ghost" href="/admin" target="_blank" rel="noopener"
          title="Консоль управления: нагрузка, статистика, оплата" hidden
-         style="font-size:11px;padding:3px 8px;text-decoration:none;">Консоль</a>
+         style="font-size:11px;padding:3px 8px;text-decoration:none;" data-i18n="nav.admin">Консоль</a>
       <span id="accountEmail"></span>
-      <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;">Выйти</button>
+      <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;" data-i18n="nav.logout">Выйти</button>
     </span>
   </div>
 </header>
@@ -97,19 +100,19 @@
 
   <!-- ======================================================= sidebar -->
   <aside class="sidebar">
-    <h2>Данные рождения</h2>
+    <h2 data-i18n="profile.title">Данные рождения</h2>
     <form id="form" autocomplete="off">
-      <label>Имя
+      <label><span data-i18n="profile.name">Имя</span>
         <input name="name" type="text" placeholder="Как вас зовут" required>
       </label>
-      <label>Пол
+      <label><span data-i18n="profile.gender">Пол</span>
         <select name="gender" id="gender">
           <option value="">Определить по имени</option>
-          <option value="male">Мужской</option>
-          <option value="female">Женский</option>
+          <option value="male" data-i18n="profile.male">Мужской</option>
+          <option value="female" data-i18n="profile.female">Женский</option>
         </select>
       </label>
-      <label>Дата рождения
+      <label><span data-i18n="profile.birthDate">Дата рождения</span>
         <input name="date" id="birthDate" type="date" required>
       </label>
       <p class="hint birthLocked" id="birthLocked" hidden>
@@ -133,10 +136,15 @@
         к которому нет доступа.
         <button type="button" class="linkBtn" id="emailResend">Отправить ещё раз</button>
       </p>
-      <label>Время рождения
+      <label><span data-i18n="profile.birthTime">Время рождения</span>
         <input name="time" type="time" required>
       </label>
-      <label>Место рождения
+      <label><span data-i18n="profile.country">Страна</span>
+        <select name="country" id="country" autocomplete="country">
+          <option value="">— не выбрана —</option>
+        </select>
+      </label>
+      <label><span data-i18n="profile.birthPlace">Место рождения</span>
         <!-- autocomplete=off: иначе мобильный Chrome подставляет сюда
              сохранённые адреса вместо списка городов и перекрывает datalist. -->
         <input name="place" id="city" type="text" list="cityList"
@@ -145,23 +153,23 @@
         <datalist id="cityList"></datalist>
       </label>
       <div class="row">
-        <label>Широта
+        <label><span data-i18n="profile.latitude">Широта</span>
           <input name="lat" type="number" step="0.0001" placeholder="55.7558">
         </label>
-        <label>Долгота
+        <label><span data-i18n="profile.longitude">Долгота</span>
           <input name="lon" type="number" step="0.0001" placeholder="37.6173">
         </label>
       </div>
       <label class="check">
         <input name="utc_auto" id="utcAuto" type="checkbox" checked>
-        Пояс по дате рождения (исторический)
+        <span data-i18n="profile.utcAuto">Пояс по дате рождения (исторический)</span>
       </label>
-      <label>Часовой пояс (UTC+)
+      <label><span data-i18n="profile.utcZone">Часовой пояс (UTC+)</span>
         <input name="utc" type="number" step="1" min="-12" max="14" value="3">
       </label>
 
-      <button type="submit" class="primary">Сохранить профиль</button>
-      <button type="button" id="newPerson" class="ghost">Новый человек</button>
+      <button type="submit" class="primary" data-i18n="profile.saveProfile">Сохранить профиль</button>
+      <button type="button" id="newPerson" class="ghost" data-i18n="profile.newPerson">Новый человек</button>
     </form>
 
     <div class="hint">
@@ -181,7 +189,7 @@
     <!-- ------------------------------------------------------ tests -->
     <div id="view-tests" class="view hidden">
       <div class="card">
-        <h3>Тесты <span class="tag" id="testsStatus"></span></h3>
+        <h3><span data-i18n="nav.tests">Тесты</span> <span class="tag" id="testsStatus"></span></h3>
         <p class="note" style="margin:0 0 14px">
           Набор подбирается по году рождения профиля.
           <b>Взрослым</b> — Big Five (50 утверждений), RIASEC (60 занятий),
@@ -199,7 +207,7 @@
     <!-- --------------------------------------------------- portrait -->
     <div id="view-portrait" class="view hidden">
       <div class="card">
-        <h3>Портрет <span class="tag" id="portraitMode"></span></h3>
+        <h3><span data-i18n="nav.portrait">Портрет</span> <span class="tag" id="portraitMode"></span></h3>
         <div class="seg" id="portraitToggle">
           <button data-mode="0" class="on">Без тестов</button>
           <button data-mode="1">С тестами</button>
@@ -228,7 +236,7 @@
     <!-- ----------------------------------------------------- professions -->
     <div id="view-professions" class="view hidden">
       <div class="card">
-        <h3>Профессии <span class="tag" id="profStatus"></span></h3>
+        <h3><span data-i18n="nav.professions">Профессии</span> <span class="tag" id="profStatus"></span></h3>
         <p class="note">
           Справочник: 645 профессий по 20 направлениям.
           Названия — из классификаторов ОКЗ / ISCO-08.
@@ -269,7 +277,7 @@
     <!-- ----------------------------------------------------- family -->
     <div id="view-people" class="view hidden">
       <div class="card">
-        <h3>Семья <span class="tag" id="peopleCount"></span></h3>
+        <h3><span data-i18n="nav.people">Семья</span> <span class="tag" id="peopleCount"></span></h3>
         <p class="note" style="margin:0 0 14px">
           Семейный тариф — до десяти человек в одном аккаунте. Каждый человек —
           отдельная анкета: имя, дата рождения и город. Анкету можно скачать
@@ -289,7 +297,7 @@
   <!-- ----------------------------------------------------- matrix -->
     <div id="view-matrix" class="view hidden">
       <div class="card">
-        <h3>Матрица судьбы <span class="tag" id="spaceStatus"></span></h3>
+        <h3><span data-i18n="matrix.title">Матрица судьбы</span> <span class="tag" id="spaceStatus"></span></h3>
         <p class="note" id="spaceNote" style="margin:0 0 8px"></p>
         <!-- Панель над колесом: сброс выбора и справка. -->
         <div class="spaceTools" id="spaceTools">
@@ -447,18 +455,27 @@
       <!-- minlength убран намеренно: браузерная подсказка выглядит чужеродно
            и не красным. Длину проверяет скрипт — сообщение встаёт в ту же
            строку, куда встают все остальные ошибки формы. -->
-      <input id="authPassword" type="password" autocomplete="current-password" required>
+      <span class="pwWrap">
+        <input id="authPassword" type="password" autocomplete="current-password" required>
+        <button type="button" class="pwToggle" data-pw="authPassword" title="Показать пароль" aria-label="Показать пароль">👁</button>
+      </span>
     </label>
     <!-- Новый пароль нужен только при восстановлении по ссылке из письма. -->
     <label id="authNewRow" hidden>Новый пароль
-      <input id="authNew" type="password" autocomplete="new-password">
+      <span class="pwWrap">
+        <input id="authNew" type="password" autocomplete="new-password">
+        <button type="button" class="pwToggle" data-pw="authNew" title="Показать пароль" aria-label="Показать пароль">👁</button>
+      </span>
     </label>
     <!-- Повтор пароля — только при создании аккаунта. Опечатка в первом
          вводе тогда заметна сразу, а не после первого же неудачного входа:
          пароль в открытом виде не хранится, и «забыл» здесь означает
          «набрал не то, что думал». -->
     <label id="authConfirmRow" hidden>Повторите пароль
-      <input id="authConfirm" type="password" autocomplete="new-password">
+      <span class="pwWrap">
+        <input id="authConfirm" type="password" autocomplete="new-password">
+        <button type="button" class="pwToggle" data-pw="authConfirm" title="Показать пароль" aria-label="Показать пароль">👁</button>
+      </span>
     </label>
     <p class="authNote" id="authResetNote" hidden>
       Придумайте новый пароль — он заменит старый.
@@ -492,12 +509,6 @@
             обработку данных ребёнка. На эту почту придёт письмо со ссылкой
             подтверждения.</span>
         </label>
-        <!-- Честная оговорка: родство проверить нельзя, и обещать это в
-             интерфейсе было бы обманом. Она же защищает Оператора. -->
-        <p class="parentWhy" style="margin:8px 0 0">
-          Родство мы не проверяем: письмо уходит на адрес, который указал
-          пользователь, и согласие считается данным после перехода по ссылке.
-        </p>
       </div>
       <label class="check consent">
         <input id="consentNews" type="checkbox">
@@ -577,6 +588,7 @@
      открыта вкладка «Космос»: на «Профиле» они не нужны, а по мобильному
      интернету это почти мегабайт, который откладывал первую отрисовку.
      Загрузку запускает ensureCosmos() в app.js. -->
+<script src="i18n.js?v=__ASSET_V__"></script>
 <script src="app.js?v=__ASSET_V__"></script>
 <script src="tests.js?v=__ASSET_V__"></script>
 <script src="matrix.js?v=__ASSET_V__"></script>

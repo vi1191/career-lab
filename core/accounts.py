@@ -295,26 +295,32 @@ def register(email: str, password: str, name: str = "",
     # где за компьютером сидит один человек.
     owner_email = (os.environ.get("KL_OWNER_EMAIL") or "").strip().lower()
     make_owner = (email == owner_email) if owner_email else first
+    # Стартовый тариф по возрасту. Незрелому — школьный (бесплатный и
+    # подходящий), взрослому — взрослый (платный): «free» в PLANS нет, а
+    # access_state считает его бесплатным и без ограничений, из-за чего
+    # взрослый получал полный доступ без оплаты. Владелец получает school:
+    # за администратора тариф не платят, и блокировать его не за что.
+    if make_owner:
+        start_plan = "school"
+    elif minor:
+        start_plan = "school"
+    else:
+        start_plan = "adult"
     conn.execute("BEGIN IMMEDIATE")
     try:
         cur = conn.execute(
             """INSERT INTO users (email, pass_hash, salt, name, plan, created_at,
                                   role, consent_at, consent_news, consent_parent,
                                   birth_date, parent_email)
-               VALUES (?,?,?,?,'free',?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
-             _now(), "owner" if make_owner else "user",
+             start_plan, _now(), "owner" if make_owner else "user",
              # consent_at — момент согласия на обработку ПДн, а не момент
              # создания аккаунта: пишется только когда согласие есть.
              _now() if consent else None,
              1 if consent_news else 0, stored_parent,
              birth_date, p_email))
         user_id = cur.lastrowid
-        # Школьнику тариф школьный сразу: взрослый платный ему не подходит,
-        # и заставлять человека выбирать тариф, которого он не может купить,
-        # незачем.
-        if minor:
-            conn.execute("UPDATE users SET plan='school' WHERE id=?", (user_id,))
         # Владелец забирает профили, созданные до появления аккаунтов:
         # иначе на сервере они станут ничьими и пропадут из интерфейса.
         if make_owner:
@@ -637,6 +643,23 @@ def access_state(user: dict | None) -> dict:
     plan = user.get("plan") or "free"
     age = age_of(user.get("birth_date") or "")
 
+    # 0. План не из витрины (например, устаревший «free») — это не
+    # бесплатное состояние, а «тариф не выбран». Полный доступ без оплаты
+    # не даём: иначе взрослый с таким планом пользовался бы сервисом даром.
+    try:
+        from core import billing as _billing
+        known = set(_billing.PLANS)
+    except Exception:
+        known = {"school", "adult", "family"}
+    if plan not in known:
+        return {
+            "ok": False,
+            "reason": "noplan",
+            "message": ("Тариф не выбран. Выберите школьный (бесплатно) или "
+                        "один из платных, и доступ вернётся."),
+            "action": "plan",
+        }
+
     # 1. Вырос из школьного тарифа.
     if plan == "school" and age is not None and age >= ADULT_AGE:
         return {
@@ -649,9 +672,23 @@ def access_state(user: dict | None) -> dict:
             "action": "plan",
         }
 
-    # 2. Закончился оплаченный год. Школьный и бесплатный тариф срока не
-    # имеют — «школьный доступ бесплатный всегда» написано на витрине.
+    # 2. Платный тариф без оплаченного срока. Взрослый или семейный тариф
+    # доступен только после оплаты: plan_until проставляется при выдаче
+    # тарифа (grant_plan) и хранит дату конца оплаченного года. Пустой
+    # plan_until значит «тариф не оплачен» — полный доступ без оплаты не
+    # даём. Это и есть защита от «аккаунт авторизовался без оплаты».
     until = (user.get("plan_until") or "").strip()
+    if plan in ("adult", "family") and not until:
+        return {
+            "ok": False,
+            "reason": "noplan",
+            "message": ("Тариф не оплачен. Выберите школьный (бесплатно) или "
+                        "оплатите взрослый/семейный, и доступ вернётся."),
+            "action": "plan",
+        }
+
+    # 3. Закончился оплаченный год. Школьный тариф срока не имеет —
+    # «школьный доступ бесплатный всегда» написано на витрине.
     if plan in ("adult", "family") and until and until < date.today().isoformat():
         return {
             "ok": False,

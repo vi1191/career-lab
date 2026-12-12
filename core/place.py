@@ -263,6 +263,35 @@ def datalist_cities(min_world_pop: int = WORLD_DATALIST_MIN_POP) -> dict[str, di
     return dict(sorted(out.items()))
 
 
+def cities_by_country(code: str, limit: int = 2000) -> dict[str, dict]:
+    """Города одной страны для подсказок: сначала крупные.
+
+    Россия берётся из cities.json (1090 городов с русскими названиями), все
+    прочие — из мирового справочника GeoNames. limit ограничивает размер
+    ответа: в крупных странах тысячи городов, и отдавать их все не нужно —
+    человек всё равно вводит название, а не листает список.
+    """
+    code = (code or "").strip().upper()
+    out: dict[str, dict] = {}
+    if code == "RU":
+        # Россия: датасет (русские названия) + курируемая таблица.
+        for name, (la, lo, u) in DATASET.items():
+            out[name] = {"lat": la, "lon": lo, "utc": u}
+        for name, (la, lo, u) in CITIES.items():
+            out[name] = {"lat": la, "lon": lo, "utc": u}
+        items = sorted(out.items())
+    else:
+        rows = [
+            (name, m) for name, m in WORLD.items()
+            if (m.get("country") or "").upper() == code
+        ]
+        rows.sort(key=lambda kv: -kv[1]["pop"])  # крупные города первыми
+        for name, m in rows[:limit]:
+            out[name] = {"lat": m["lat"], "lon": m["lon"], "utc": m["utc"]}
+        items = list(out.items())
+    return dict(items)
+
+
 def _norm(name: str) -> str:
     """Регистр и ё→е: люди пишут «олёкминск», «Олекминск» и «Олёкминск»."""
     return (name or "").strip().lower().replace("ё", "е")

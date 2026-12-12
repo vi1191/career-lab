@@ -25,7 +25,8 @@ sys.path.insert(0, HERE)
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
-from core.place import datalist_cities                               # noqa: E402
+from core.place import datalist_cities, cities_by_country            # noqa: E402
+from core import countries                                          # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
@@ -251,14 +252,18 @@ def _is_kid(age: int | None) -> bool:
 
 
 def _limits_for(plan: str) -> dict:
-    """Сколько анкет и взрослых допускает тариф."""
-    p = billing.PLANS.get(plan or "", billing.PLANS["school"])
+    """Сколько анкет и взрослых допускает тариф.
+
+    Для плана вне витрины (устаревший «free» и т.п.) возвращаем name=None:
+    интерфейс не должен рисовать «Школьный» у аккаунта без выбранного тарифа.
+    """
+    p = billing.PLANS.get(plan or "")
     return {
-        "plan": plan or "school",
-        "name": p["name"],
-        "profiles": int(p.get("profiles", 1)),
-        "adults": int(p.get("adults", 1)),
-        "period_days": int(p.get("period_days", billing.PERIOD_DAYS)),
+        "plan": plan or "",
+        "name": p["name"] if p else None,
+        "profiles": int(p.get("profiles", 1)) if p else 1,
+        "adults": int(p.get("adults", 1)) if p else 1,
+        "period_days": int(p.get("period_days", billing.PERIOD_DAYS)) if p else billing.PERIOD_DAYS,
     }
 
 
@@ -1064,12 +1069,16 @@ class Handler(BaseHTTPRequestHandler):
             # Кто вошёл. Фронт по этому ответу решает, показать ли экран
             # входа. В локальном режиме multiuser=false — экрана нет.
             user = self._user()
+            # План показываем как есть (без подстановки «school» по умолчанию):
+            # иначе у аккаунта без тарифа в интерфейсе светился бы
+            # «Школьный», хотя на самом деле тариф не выбран.
+            user_plan = (user or {}).get("plan") or ""
             return self._json({
                 "multiuser": MULTIUSER,
                 "user": user,
                 # Владелец — не по флагу в браузере, а по роли в базе.
                 "owner": accounts.is_owner(user),
-                "limits": _limits_for((user or {}).get("plan") or "school")
+                "limits": _limits_for(user_plan)
                 if user else None,
                 "usage": _usage(user["id"]) if user else None,
                 # Согласие родителя: нужно ли оно и стоит ли отметка.
@@ -1106,7 +1115,17 @@ class Handler(BaseHTTPRequestHandler):
             # Для автокомплита: Россия полностью + крупные города мира.
             # Полный мировой справочник (31 тыс.) лежит в резолве (place),
             # но в datalist его не льём — браузер утонет в опциях.
+            # ?country=XX — только города выбранной страны (для привязки
+            # «страна -> её города» в анкете).
+            code = str(query.get("country", [""])[0]).strip().upper()
+            if code:
+                return self._json(cities_by_country(code))
             return self._json(datalist_cities())
+
+        if path == "/api/countries":
+            # Справочник стран для поля «Страна»: ISO-код, русское название,
+            # центроид (чтобы сразу предложить крупнейший город страны).
+            return self._json(countries.countries_list())
 
         if path == "/api/default":
             return self._json(_default_profile())

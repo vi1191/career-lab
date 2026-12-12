@@ -1753,6 +1753,17 @@ label.check input[type="checkbox"] {
   border: 1px solid var(--line); border-radius: 9px; font-size: 14px;
 }
 .authCard input:focus { outline: none; border-color: var(--accent); }
+/* «Глазик» показа пароля: обёртка .pwWrap даёт Relative, кнопка .pwToggle
+   стоит справа внутри поля и переключает type password <-> text. */
+.pwWrap { position: relative; display: block; }
+.pwWrap input { padding-right: 38px; }
+.pwToggle {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 28px; height: 28px; border: 0; background: transparent;
+  color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1;
+  border-radius: 7px; padding: 0;
+}
+.pwToggle:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
 .authCard .modalFoot {
   margin: 16px -24px 0;
   position: sticky; bottom: 0; z-index: 2;

@@ -1,0 +1,132 @@
+{
+  "nav": {
+    "profile": "Profile",
+    "tests": "Tests",
+    "portrait": "Portrait",
+    "professions": "Professions",
+    "people": "Family",
+    "matrix": "Matrix",
+    "cosmos": "Cosmos",
+    "prices": "Pricing",
+    "admin": "Console",
+    "logout": "Logout",
+    "pulse": "Pulse"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "close": "Close",
+    "back": "Back",
+    "next": "Next",
+    "loading": "Loading…",
+    "error": "Error",
+    "success": "Success",
+    "confirm": "Confirm",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "auth": {
+    "login": "Login",
+    "register": "Register",
+    "email": "Email",
+    "password": "Password",
+    "name": "Name",
+    "forgot": "Forgot password?",
+    "noAccount": "No account?",
+    "haveAccount": "Already have an account?",
+    "confirmEmail": "Confirm your email",
+    "emailSent": "Email sent to",
+    "loginRequired": "Session expired — please log in again",
+    "logoutConfirm": "Logout from account?"
+  },
+  "profile": {
+    "title": "Birth details",
+    "name": "Name",
+    "newPerson": "New person",
+    "birthDate": "Birth date",
+    "birthTime": "Birth time",
+    "country": "Country",
+    "birthPlace": "Birth place",
+    "city": "City",
+    "gender": "Gender",
+    "male": "Male",
+    "female": "Female",
+    "noTime": "Don't know",
+    "autoUTC": "Detect timezone automatically",
+    "manualUTC": "Specify timezone manually",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "utcAuto": "Timezone by birth date (historical)",
+    "utcZone": "Timezone (UTC+)",
+    "saveProfile": "Save profile",
+    "profileSaved": "Profile saved",
+    "deleteProfile": "Delete profile",
+    "deleteConfirm": "Delete profile permanently?"
+  },
+  "tests": {
+    "title": "Tests",
+    "notCompleted": "Tests not completed",
+    "completed": "Tests completed",
+    "startTest": "Start test",
+    "continueTest": "Continue test",
+    "retakeTest": "Retake test",
+    "testResults": "Test results",
+    "ageGroup": "Age group"
+  },
+  "portrait": {
+    "title": "Portrait",
+    "notAvailable": "Portrait unavailable",
+    "notAvailableReason": "Complete tests and save profile to get portrait",
+    "generating": "Generating portrait…",
+    "download": "Download portrait",
+    "share": "Share portrait"
+  },
+  "professions": {
+    "title": "Professions",
+    "notAvailable": "Professions unavailable",
+    "notAvailableReason": "Complete tests and save profile to get profession matches",
+    "matching": "Matching professions",
+    "searchPlaceholder": "Search profession…",
+    "filters": "Filters",
+    "growth": "Growth tree"
+  },
+  "matrix": {
+    "title": "Destiny Matrix",
+    "notAvailable": "Matrix unavailable",
+    "notAvailableReason": "Save profile to get destiny matrix",
+    "sectors": "Matrix sectors"
+  },
+  "cosmos": {
+    "title": "Cosmos",
+    "notAvailable": "Cosmos unavailable",
+    "notAvailableReason": "Save profile with birth date to see the sky",
+    "skyAbove": "Sky above",
+    "planetPositions": "Planet positions",
+    "constellations": "Constellations"
+  },
+  "prices": {
+    "title": "Pricing",
+    "school": "School",
+    "adult": "Adult",
+    "family": "Family",
+    "free": "Free",
+    "perYear": "per year",
+    "forever": "forever",
+    "choose": "Choose",
+    "openFree": "Open free",
+    "currentPlan": "Current plan",
+    "upgrade": "Upgrade plan"
+  },
+  "account": {
+    "title": "Account",
+    "plan": "Plan",
+    "expires": "Valid until",
+    "noExpiry": "Permanent",
+    "paid": "Paid",
+    "free": "Free",
+    "expired": "Expired",
+    "owner": "Owner"
+  }
+}

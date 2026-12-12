@@ -1,0 +1,132 @@
+{
+  "nav": {
+    "profile": "档案",
+    "tests": "测试",
+    "portrait": "画像",
+    "professions": "职业",
+    "people": "家庭",
+    "matrix": "矩阵",
+    "cosmos": "宇宙",
+    "prices": "定价",
+    "admin": "控制台",
+    "logout": "登出",
+    "pulse": "脉搏"
+  },
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "edit": "编辑",
+    "close": "关闭",
+    "back": "返回",
+    "next": "下一步",
+    "loading": "加载中…",
+    "error": "错误",
+    "success": "成功",
+    "confirm": "确认",
+    "yes": "是",
+    "no": "否"
+  },
+  "auth": {
+    "login": "登录",
+    "register": "注册",
+    "email": "电子邮件",
+    "password": "密码",
+    "name": "姓名",
+    "forgot": "忘记密码？",
+    "noAccount": "没有账户？",
+    "haveAccount": "已有账户？",
+    "confirmEmail": "确认您的电子邮件",
+    "emailSent": "邮件已发送到",
+    "loginRequired": "会话已过期 — 请重新登录",
+    "logoutConfirm": "退出账户？"
+  },
+  "profile": {
+    "title": "出生信息",
+    "name": "姓名",
+    "newPerson": "新建档案",
+    "birthDate": "出生日期",
+    "birthTime": "出生时间",
+    "country": "国家",
+    "birthPlace": "出生地",
+    "city": "城市",
+    "gender": "性别",
+    "male": "男",
+    "female": "女",
+    "noTime": "不知道",
+    "autoUTC": "自动检测时区",
+    "manualUTC": "手动指定时区",
+    "latitude": "纬度",
+    "longitude": "经度",
+    "utcAuto": "按出生日期确定时区（历史）",
+    "utcZone": "时区 (UTC+)",
+    "saveProfile": "保存档案",
+    "profileSaved": "档案已保存",
+    "deleteProfile": "删除档案",
+    "deleteConfirm": "永久删除档案？"
+  },
+  "tests": {
+    "title": "测试",
+    "notCompleted": "测试未完成",
+    "completed": "测试已完成",
+    "startTest": "开始测试",
+    "continueTest": "继续测试",
+    "retakeTest": "重新测试",
+    "testResults": "测试结果",
+    "ageGroup": "年龄组"
+  },
+  "portrait": {
+    "title": "画像",
+    "notAvailable": "画像不可用",
+    "notAvailableReason": "完成测试并保存档案以获取画像",
+    "generating": "生成画像中…",
+    "download": "下载画像",
+    "share": "分享画像"
+  },
+  "professions": {
+    "title": "职业",
+    "notAvailable": "职业不可用",
+    "notAvailableReason": "完成测试并保存档案以获取职业匹配",
+    "matching": "匹配的职业",
+    "searchPlaceholder": "搜索职业…",
+    "filters": "筛选",
+    "growth": "成长树"
+  },
+  "matrix": {
+    "title": "命运矩阵",
+    "notAvailable": "矩阵不可用",
+    "notAvailableReason": "保存档案以获取命运矩阵",
+    "sectors": "矩阵扇区"
+  },
+  "cosmos": {
+    "title": "宇宙",
+    "notAvailable": "宇宙不可用",
+    "notAvailableReason": "保存带出生日期的档案以查看天空",
+    "skyAbove": "上空",
+    "planetPositions": "行星位置",
+    "constellations": "星座"
+  },
+  "prices": {
+    "title": "定价",
+    "school": "学校",
+    "adult": "成人",
+    "family": "家庭",
+    "free": "免费",
+    "perYear": "每年",
+    "forever": "永久",
+    "choose": "选择",
+    "openFree": "免费打开",
+    "currentPlan": "当前套餐",
+    "upgrade": "升级套餐"
+  },
+  "account": {
+    "title": "账户",
+    "plan": "套餐",
+    "expires": "有效期至",
+    "noExpiry": "永久",
+    "paid": "已支付",
+    "free": "免费",
+    "expired": "已过期",
+    "owner": "所有者"
+  }
+}

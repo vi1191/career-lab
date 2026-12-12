@@ -166,6 +166,9 @@ const state = {
   portraitMode: localStorage.getItem("careerlab.portraitTests") === "1",
   cities: {},
   citiesIndex: {},
+  // Страны для поля «Страна» и текущий список городов выбранной страны.
+  countries: [],
+  countryCities: {},
   glossary: {},
   tests: {},
   testList: null,
@@ -1350,6 +1353,12 @@ async function loadPeople() {
     .join("");
   if (state.profileId) sel.value = state.profileId;
   sel.onchange = () => selectProfile(sel.value);
+  // Селект со стрелкой нужен только когда профилей больше одного: при одном
+  // профиле и, тем более, без профилей вариантов нет — стрелка сбивала бы
+  // с толку («куда она ведёт?»). Прячем и disable, чтобы не кликалась.
+  const many = state.profiles.length > 1;
+  sel.hidden = !many;
+  sel.disabled = !many;
 }
 
 // ------------------------------------------------------------------ form
@@ -1364,6 +1373,12 @@ function fillForm(b) {
   f.lon.value = b.lon;
   f.utc.value = b.utc;
   f.gender.value = b.gender || "";
+  // Страна: восстановить выбор и подгрузить именно её города, чтобы
+  // datalist соответствовал анкете. Пусто у старых профилей — ок.
+  if (f.country) {
+    f.country.value = b.country || "";
+    if (f.country.value) loadCitiesForCountry(f.country.value);
+  }
 }
 
 async function loadCities() {
@@ -1378,7 +1393,50 @@ async function loadCities() {
   const dl = $("#cityList");
   dl.innerHTML = Object.keys(state.cities)
     .map((c) => `<option value="${esc(c)}">`).join("");
+  loadCountries();  // список стран нужен независимо от выбранных городов
   bindCityEvents();
+}
+
+// Страны загружаем один раз при старте: их немного, они нужны всегда.
+async function loadCountries() {
+  if (state.countries.length) return;
+  try {
+    state.countries = await api.get("/api/countries");
+  } catch (_) {
+    state.countries = [];
+  }
+  const sel = $("#country");
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">— не выбрана —</option>` +
+      state.countries.map((c) =>
+        `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join("");
+    if (cur) sel.value = cur;
+  }
+}
+
+// Перестроить список городов под выбранную страну. Россия — локальный
+// справочник, прочие страны — их города из мирового датасета. Пусто —
+// показываем весь мировой справочник (как раньше).
+async function loadCitiesForCountry(code) {
+  const dl = $("#cityList");
+  if (!dl) return;
+  if (!code) {
+    dl.innerHTML = Object.keys(state.cities)
+      .map((c) => `<option value="${esc(c)}">`).join("");
+    return;
+  }
+  let cities = state.countryCities[code];
+  if (!cities) {
+    try {
+      cities = await api.get("/api/cities?country=" + encodeURIComponent(code));
+    } catch (_) {
+      cities = {};
+    }
+    state.countryCities[code] = cities;
+  }
+  dl.innerHTML = Object.keys(cities)
+    .map((c) => `<option value="${esc(c)}">`).join("");
 }
 
 // Слушатель вешается один раз за страницу. Раньше loadCities() добавляла
@@ -1392,6 +1450,18 @@ function bindCityEvents() {
   cityEventsBound = true;
   const input = $("#city");
   if (!input) return;
+  // Смена страны: перестроить список городов и очистить поле города —
+  // старый город из другой страны не имеет смысла.
+  const country = $("#country");
+  if (country) {
+    country.addEventListener("change", () => {
+      input.value = "";
+      const f = $("#form").elements;
+      f.lat.value = "";
+      f.lon.value = "";
+      loadCitiesForCountry(country.value);
+    });
+  }
   // Choosing a known city fills coordinates; a free-form city keeps them
   // empty and the server geocodes it through Nominatim.
   input.addEventListener("input", () => {
@@ -1419,7 +1489,18 @@ function findCity(val) {
   const head = val.split(",")[0];
   const key = (state.citiesIndex || {})[norm(val)]
     || (state.citiesIndex || {})[norm(head)];
-  return key ? state.cities[key] : null;
+  if (key) return state.cities[key];
+  // Города выбранной страны: если страна задана, основной справочник —
+  // её список, и координаты надо брать оттуда, а не искать по миру.
+  const code = ($("#country") || {}).value;
+  const local = code ? state.countryCities[code] : null;
+  if (local) {
+    if (local[val]) return local[val];
+    for (const name of Object.keys(local)) {
+      if (norm(name) === norm(val) || norm(name) === norm(head)) return local[name];
+    }
+  }
+  return null;
 }
 
 async function submitForm(ev) {
@@ -1432,6 +1513,7 @@ async function submitForm(ev) {
     date: f.date.value,
     time: f.time.value,
     place: place,
+    country: (f.country && f.country.value) || null,
     lat: parseFloat(f.lat.value) || 0,
     lon: parseFloat(f.lon.value) || 0,
     utc: auto ? null : (parseInt(f.utc.value, 10) || 0),
@@ -1482,10 +1564,11 @@ async function submitForm(ev) {
 function renderBlocked(state) {
   const screen = $("#blockedScreen");
   if (!screen) return;
-  const adult = (state.reason || "") === "adult";
-  $("#blockedTitle").textContent = adult
-    ? "Школьный тариф закончился"
+  const reason = state.reason || "";
+  const title = reason === "adult" ? "Школьный тариф закончился"
+    : reason === "noplan" ? "Тариф не выбран"
     : "Оплаченный год закончился";
+  $("#blockedTitle").textContent = title;
   $("#blockedText").textContent = state.message ||
     "Выберите тариф, чтобы продолжить.";
   screen.hidden = false;
@@ -1741,6 +1824,9 @@ function paintTeasers() {
 }
 
 function renderGuest() {
+  // У гостя профилей нет — селект активного профиля со стрелкой прячем.
+  const who = $("#who");
+  if (who) { who.hidden = true; who.disabled = true; }
   const box = $("#view-profile");
   if (box) {
     box.innerHTML = `<div class="card guestCard">
@@ -1864,6 +1950,19 @@ function setAuthMode(mode) {
   if (confirmRow) confirmRow.hidden = !reg;
   const confirmInput = $("#authConfirm");
   if (confirmInput) confirmInput.value = "";
+  // Пароль всегда снова скрыт при смене режима: показанный при регистрации
+  // пароль не должен оставаться видимым на форме входа.
+  for (const id of ["authPassword", "authNew", "authConfirm"]) {
+    const inp = document.getElementById(id);
+    if (!inp) continue;
+    inp.type = "password";
+    const eye = document.querySelector(`.pwToggle[data-pw="${id}"]`);
+    if (eye) {
+      eye.textContent = "👁";
+      eye.title = "Показать пароль";
+      eye.setAttribute("aria-label", "Показать пароль");
+    }
+  }
   const note = $("#authResetNote");
   if (note) note.hidden = !reset;
   const forgot = $("#authForgot");
@@ -1944,7 +2043,8 @@ function paintParentBlock() {
     if (box) box.checked = false;
     return;
   }
-  $("#parentWhy").textContent =
+  const why = $("#parentWhy");
+  if (why) why.textContent =
     `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
     "даёт родитель или законный представитель. Письмо со ссылкой подтверждения " +
     "уйдёт на указанную почту; аккаунт при этом создаётся сразу, школьный тариф " +
@@ -2117,6 +2217,21 @@ async function refreshLive() {
 if ($("#authForm")) {
   setAuthMode("login");
   $("#authSwitch").onclick = () => setAuthMode(authMode === "login" ? "register" : "login");
+
+  // «Глазик»: показать/скрыть пароль. Кнопка[data-pw] переключает тип
+  // связанного поля и саму иконку. Слушаем клик на форме — работает и для
+  // полей, которые появляются/скрываются сменой режима.
+  $("#authForm").addEventListener("click", (ev) => {
+    const btn = ev.target.closest(".pwToggle");
+    if (!btn) return;
+    const input = document.getElementById(btn.dataset.pw);
+    if (!input) return;
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    btn.textContent = show ? "🙈" : "👁";
+    btn.title = show ? "Скрыть пароль" : "Показать пароль";
+    btn.setAttribute("aria-label", btn.title);
+  });
 
   // Крестик и Escape закрывают окно: оно открывается поверх анкеты, и
   // человек должен иметь возможность вернуться к ней, ничего не заполняя.
@@ -2779,7 +2894,51 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeDirMenu();
 });
 
+// ------------------------------------------------- i18n language switch
+//
+// Кнопка 🌐 в шапке переключает язык: RU → EN → ZH → RU.
+// После смены языка перезагружаем страницу, чтобы все тексты обновились.
 
+const LANG_LABELS = { ru: 'RU', en: 'EN', zh: '中文' };
+const LANG_NEXT = { ru: 'en', en: 'zh', zh: 'ru' };
+
+function updateLangBtn() {
+  const btn = $('#langSwitch');
+  if (!btn) return;
+  const cur = window.i18n ? window.i18n.lang : 'ru';
+  btn.textContent = '🌐 ' + (LANG_LABELS[cur] || 'RU');
+}
+
+function initLangSwitch() {
+  const btn = $('#langSwitch');
+  if (!btn) return;
+  
+  updateLangBtn();
+  
+  // i18n.init() асинхронный: к моменту первого вызова язык ещё может быть
+  // дефолтным 'ru'. Обновляем кнопку, когда словари реально загрузятся.
+  window.addEventListener('langchange', updateLangBtn);
+  
+  btn.addEventListener('click', async () => {
+    const cur = window.i18n ? window.i18n.lang : 'ru';
+    const next = LANG_NEXT[cur] || 'en';
+    
+    if (window.i18n) {
+      await window.i18n.switchTo(next);
+      // Перезагрузить страницу, чтобы применить переводы везде
+      location.reload();
+    }
+  });
+}
+
+// Инициализировать переключатель после загрузки i18n
+if (window.i18n) {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initLangSwitch);
+  } else {
+    initLangSwitch();
+  }
+}
 
 initTooltips();
 boot();

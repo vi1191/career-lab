@@ -199,6 +199,10 @@ def build(data: dict) -> dict:
             "utc_note": utc_note,
             "place_source": res["source"],
             "gender": gender,
+            # Страна (ISO-код), если выбрана в анкете. Нужна, чтобы список
+            # городов в профиле фильтровался по стране. У старых профилей
+            # поля нет — тогда пусто.
+            "country": (data.get("country") or "") or None,
         },
         "matrix": {"raw": mat, "labels": mat_labels},
         "sky": sky,
