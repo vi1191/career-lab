@@ -69,12 +69,12 @@ with sync_playwright() as p:
         pg.click("#authSwitch")
         pg.wait_for_timeout(500)
         check(pg.locator("#authClose").is_visible(), "в окне регистрации есть крестик")
-        pg.fill("#birthDate", "2011-04-18")
+        pg.fill("#birthDate", "2016-04-18")
         pg.wait_for_timeout(500)
         check(pg.locator("#parentBlock").is_visible(),
-              "подростку показан блок согласия родителя")
-        check("14" not in pg.inner_text("#authGate"),
-              "галочки «мне нет 14 лет» больше нет")
+              "младше 14 показан блок согласия родителя")
+        check("мне нет 14" not in pg.inner_text("#authGate"),
+              "старой галочки «мне нет 14 лет» больше нет")
 
         # Пароль короче 8 символов: сообщение своё (не браузерная подсказка)
         # и кнопка «Создать аккаунт» остаётся на виду. Раньше красная строка

@@ -164,6 +164,7 @@ const state = {
   profiles: [],
   portraitMode: localStorage.getItem("careerlab.portraitTests") === "1",
   cities: {},
+  citiesIndex: {},
   glossary: {},
   tests: {},
   testList: null,
@@ -1366,15 +1367,35 @@ function fillForm(b) {
 
 async function loadCities() {
   state.cities = await api.get("/api/cities");
+  // Индекс для поиска без учёта регистра и ё/е: города перебором на каждый
+  // символ вводить дорого, а «олёкминск» и «Олекминск» — один город.
+  state.citiesIndex = {};
+  for (const key of Object.keys(state.cities)) {
+    const norm = key.toLowerCase().replace(/ё/g, "е");
+    if (!(norm in state.citiesIndex)) state.citiesIndex[norm] = key;
+  }
   const dl = $("#cityList");
   dl.innerHTML = Object.keys(state.cities)
     .map((c) => `<option value="${esc(c)}">`).join("");
+  bindCityEvents();
+}
 
+// Слушатель вешается один раз за страницу. Раньше loadCities() добавляла
+// его при каждом вызове, а boot() вызывается не только на загрузке (после
+// удаления анкеты, после импорта) — слушатели накапливались, и на каждый
+// ввод обработчик срабатывал по несколько раз.
+let cityEventsBound = false;
+
+function bindCityEvents() {
+  if (cityEventsBound) return;
+  cityEventsBound = true;
+  const input = $("#city");
+  if (!input) return;
   // Choosing a known city fills coordinates; a free-form city keeps them
   // empty and the server geocodes it through Nominatim.
-  $("#city").addEventListener("input", () => {
-    const val = $("#city").value.trim();
-    const c = state.cities[val];
+  input.addEventListener("input", () => {
+    const val = input.value.trim();
+    const c = findCity(val);
     const f = $("#form").elements;
     if (c) {
       f.lat.value = c.lat;
@@ -1385,6 +1406,19 @@ async function loadCities() {
       f.lon.value = "";
     }
   });
+}
+
+// Поиск города без учёта регистра, ё/е и «Москва, Россия»: человек вводит
+// имя так, как хочет, а точное совпадение по строке теряло бы координаты.
+function findCity(val) {
+  if (!val) return null;
+  const direct = state.cities[val];
+  if (direct) return direct;
+  const norm = (s) => s.trim().toLowerCase().replace(/ё/g, "е");
+  const head = val.split(",")[0];
+  const key = (state.citiesIndex || {})[norm(val)]
+    || (state.citiesIndex || {})[norm(head)];
+  return key ? state.cities[key] : null;
 }
 
 async function submitForm(ev) {
@@ -1857,6 +1891,10 @@ function yearsWord(n) {
 // type=date — только подсказка, значение можно вписать руками.
 const MIN_AGE = 6;
 const MAX_AGE = 110;
+// С 14 лет согласие на обработку данных человек даёт сам (ч. 6 ст. 9
+// 152-ФЗ); подтверждение родителя нужно только младше 14. Та же граница —
+// в PARENT_CONSENT_AGE на сервере.
+const PARENT_CONSENT_AGE = 14;
 
 function birthError(value) {
   const raw = (value || "").trim();
@@ -1877,23 +1915,26 @@ function birthError(value) {
 
 // Показывать ли блок «подтверждение родителя». Решает дата рождения, а не
 // галочка: раньше ребёнок сам ставил «мне нет 14», и это ничего не значило.
+// Блок нужен только младше 14: с 14 лет согласие человек даёт сам
+// (ч. 6 ст. 9 152-ФЗ), и спрашивать родителя не у кого и незачем.
 function paintParentBlock() {
   const block = $("#parentBlock");
   if (!block) return;
   const reg = authMode === "register";
   const dateInput = $("#birthDate");
   const age = dateInput ? ageFromDate(dateInput.value) : null;
-  const minor = reg && age !== null && age < 18;
-  block.hidden = !minor;
-  if (!minor) {
+  const needsParent = reg && age !== null && age < PARENT_CONSENT_AGE;
+  block.hidden = !needsParent;
+  if (!needsParent) {
     const box = $("#consentParent");
     if (box) box.checked = false;
     return;
   }
   $("#parentWhy").textContent =
-    `Вам ${age} ${yearsWord(age)} — аккаунт создаётся со школьным тарифом, ` +
-    "а данные ребёнка обрабатываются с согласия родителя. Письмо со ссылкой " +
-    "уйдёт на указанную почту.";
+    `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
+    "даёт родитель или законный представитель. Письмо со ссылкой подтверждения " +
+    "уйдёт на указанную почту; аккаунт при этом создаётся сразу, школьный тариф " +
+    "бесплатный и ждать подтверждения не нужно.";
 }
 
 function renderAccount() {
@@ -2147,11 +2188,12 @@ if ($("#authForm")) {
         const badBirth = birthError(birth);
         if (badBirth) throw new Error(badBirth);
         body.birth_date = birth;
-        // До 18 лет — школьный тариф и согласие родителя. Возраст считает
-        // и браузер (чтобы показать блок), и сервер (чтобы его нельзя было
+        // Младше 14 — согласие даёт законный представитель; 14 и старше
+        // человек согласен сам (ч. 6 ст. 9 152-ФЗ). Возраст считает и
+        // браузер (чтобы показать блок), и сервер (чтобы его нельзя было
         // обойти, убрав блок из разметки).
         const age = ageFromDate(birth);
-        if (age !== null && age < 18) {
+        if (age !== null && age < PARENT_CONSENT_AGE) {
           const pEmail = ($("#parentEmail").value || "").trim();
           if (!pEmail) {
             throw new Error("Укажите почту родителя: без неё аккаунт ребёнка не создать.");
@@ -2282,6 +2324,15 @@ $("#newPerson").onclick = () => {
   f.date.value = "";
   f.time.value = "";
   $("#city").value = "";
+  // Координаты и пояс — от прошлого города: если оставить их, новая анкета
+  // молча достанется чужим координатам (а пустой город уходит как «Москва»
+  // с чужой широтой и долготой).
+  f.lat.value = "";
+  f.lon.value = "";
+  f.utc.value = "3";
+  const auto = $("#utcAuto");
+  if (auto) auto.checked = true;
+  f.gender.value = "";
   f.name.focus();
   switchView("profile");
 };

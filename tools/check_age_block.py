@@ -186,6 +186,25 @@ def main():
         check((r.get("user") or {}).get("plan") == "school",
               "тариф школьный сразу")
 
+        # 14 и старше согласие человек даёт сам (ч. 6 ст. 9 152-ФЗ): почта
+        # родителя не нужна. Младше 14 без неё аккаунт не создаётся.
+        code, r, _ = call("/api/auth/register", {
+            "email": "samostoyatelny@example.test", "password": "kl-Test-2026",
+            "name": "Самостоятельный", "birth_date": born_aged(15),
+            "consent_data": 1,
+        }, method="POST")
+        check(code == 200,
+              f"15 лет без почты родителя создаётся (код {code})")
+        code, r, _ = call("/api/auth/register", {
+            "email": "desyatiletniy@example.test", "password": "kl-Test-2026",
+            "name": "Малыш2", "birth_date": born_aged(10),
+            "consent_data": 1,
+        }, method="POST")
+        check(code == 400,
+              f"10 лет без почты родителя не создаётся (код {code})")
+        check("родителя" in (r.get("error") or ""),
+              f"сервер объяснил причину: {r.get('error')}")
+
         # Дата в будущем и «младше школьного» — на регистрации.
         code, r, _ = call("/api/auth/register", {
             "email": "budushchee@example.test", "password": "kl-Test-2026",

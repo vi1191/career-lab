@@ -38,6 +38,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # с базой (KL_DATA_DIR), а не в папке кода, которая доступна только на чтение.
 DATA = os.environ.get("KL_DATA_DIR") or os.path.join(HERE, "..", "data")
 CACHE_FILE = os.path.join(DATA, "place_cache.json")
+# Справочник городов — статичный справочник, он едет вместе с кодом
+# (data/cities.json генерит tools/make_cities.py), а не с данными инстанса:
+# KL_DATA_DIR может быть пустым, а города нужны всегда.
+DATASET_FILE = os.path.join(HERE, "..", "data", "cities.json")
 
 # ---------------------------------------------------------------------------
 # City table: name -> (lat, lon, UTC offset today)
@@ -159,6 +163,50 @@ _last_call = 0.0
 _MIN_INTERVAL = 1.1  # Nominatim usage policy
 _NOMINATIM_TIMEOUT = 6  # seconds: too long an offline hang
 
+# ---------------------------------------------------------------- dataset
+#
+# Расширенный справочник: 1090 городов России с координатами и поясом
+# (data/cities.json, генерит tools/make_cities.py из открытого датасета
+# ФИАС+Википедия). Курируемая таблица CITIES выше важнее: в ней сверены
+# пояса и есть соседние страны, которых в датасете нет.
+
+def _load_dataset() -> dict[str, tuple[float, float, int]]:
+    if not os.path.isfile(DATASET_FILE):
+        return {}
+    try:
+        with open(DATASET_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+        out: dict[str, tuple[float, float, int]] = {}
+        for name, row in raw.items():
+            lat, lon, utc = row.get("lat"), row.get("lon"), row.get("utc")
+            if lat is None or lon is None or utc is None:
+                continue
+            out[name] = (float(lat), float(lon), int(utc))
+        return out
+    except Exception:
+        return {}
+
+
+DATASET = _load_dataset()
+
+# Общий справочник: датасет + курируемая таблица. Курируемая важнее.
+ALL_CITIES: dict[str, tuple[float, float, int]] = {**DATASET, **CITIES}
+
+
+def all_cities() -> dict[str, tuple[float, float, int]]:
+    """Справочник для API: отсортирован по имени — datalist удобнее."""
+    return dict(sorted(ALL_CITIES.items()))
+
+
+def _norm(name: str) -> str:
+    """Регистр и ё→е: люди пишут «олёкминск», «Олекминск» и «Олёкминск»."""
+    return (name or "").strip().lower().replace("ё", "е")
+
+
+_NORM_INDEX: dict[str, str] = {}
+for _city in ALL_CITIES:
+    _NORM_INDEX.setdefault(_norm(_city), _city)
+
 # Защита от каскадных зависаний: если Nominatim не ответил,
 # не дергать его снова 5 минут.
 _offline_until = 0.0
@@ -177,16 +225,13 @@ FOREIGN = {
 
 def _is_russian(place: str) -> bool:
     """True when the decree-time model should be applied."""
-    key = (place or "").lower().strip()
+    key = _norm(place)
     for city in FOREIGN:
-        if key == city.lower():
+        if key == _norm(city):
             return False
     # Unknown cities resolved through Nominatim: treat as Russian only if
     # the name is in the local table (all local entries are RU/CIS).
-    for city in CITIES:
-        if key == city.lower():
-            return True
-    return False
+    return _norm(place) in _NORM_INDEX
 
 
 # ------------------------------------------------------------------- cache
@@ -255,15 +300,16 @@ def _nominatim(query: str) -> dict | None:
 # ------------------------------------------------------------- local table
 
 def _lookup_local(place: str) -> tuple[float, float, int] | None:
-    key = place.lower().strip()
-    for city, (lat, lon, utc) in CITIES.items():
-        if key == city.lower():
-            return lat, lon, utc
+    key = _norm(place)
+    # Точное совпадение (быстрый путь: датасет уже нормализован при индексации).
+    canonical = _NORM_INDEX.get(key)
+    if canonical:
+        return ALL_CITIES[canonical]
     # "Москва, Россия" -> "Москва"
     head = key.split(",")[0].strip()
-    for city, (lat, lon, utc) in CITIES.items():
-        if head == city.lower():
-            return lat, lon, utc
+    canonical = _NORM_INDEX.get(head)
+    if canonical:
+        return ALL_CITIES[canonical]
     return None
 
 

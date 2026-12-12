@@ -309,14 +309,14 @@ def main():
         KID = {"riasec_k1", "riasec_k2"}
         ADULT = {"bigfive", "riasec", "anchors", "learning", "temperament"}
         for mail, born, want, label, minor in (
-                ("shkola@example.test", "2012-05-01", KID, "школьнику", True),
+                ("shkola@example.test", "2016-05-01", KID, "школьнику", True),
                 ("vzroslyj@example.test", "1990-05-01", ADULT, "взрослому", False)):
             ck = ""
             body = {"email": mail, "password": "kl-Test-2026", "name": "Тест",
                     "birth_date": born}
             if minor:
-                # Ребёнок без почты родителя не создаётся: согласие должно
-                # быть у взрослого, а не стоять галочкой у самого ребёнка.
+                # Младше 14 без почты родителя не создаётся: согласие даёт
+                # законный представитель, а не галочка самого ребёнка.
                 code, j, _ = call("/api/auth/register", body)
                 check(code == 400 and not ck,
                       f"{label} без почты родителя не создаётся (код {code})")
@@ -328,6 +328,20 @@ def main():
             got = set((bank or {}).keys())
             check(code == 200 and got == want,
                   f"{label} сервер отдаёт только его набор ({sorted(got)})")
+
+        # 14 и старше: согласие человек даёт сам (ч. 6 ст. 9 152-ФЗ), почта
+        # родителя для регистрации не нужна. Школьный тариф при этом остаётся.
+        code, j, ck_teen = call("/api/auth/register", {
+            "email": "podrostok@example.test", "password": "kl-Test-2026",
+            "name": "Подросток", "birth_date": "2010-05-01"})
+        check(code == 200 and ck_teen,
+              f"14 и старше регистрируется без родителя (код {code})")
+        code, me_teen, _ = call("/api/auth/me", None, cookie=ck_teen)
+        p_teen = me_teen.get("parent") or {}
+        check(p_teen.get("needed") is False,
+              "14 и старше подтверждение родителя не требуется")
+        check((me_teen.get("user") or {}).get("plan") == "school",
+              "14 и старше всё ещё школьный тариф — до 18 лет")
 
         # Школьнику тариф школьный сразу: взрослый платный ему не подходит.
         code, me, ck = call("/api/auth/login",

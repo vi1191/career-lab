@@ -1,0 +1,29 @@
+@echo off
+rem ============================================================
+rem  Переменные окружения сервера — ШАБЛОН.
+rem
+rem  Скопируйте этот файл в env_server.bat и впишите свои значения.
+rem  env_server.bat перечислен в .gitignore: секреты не попадают
+rem  в репозиторий. run_server.bat подхватывает файл автоматически.
+rem
+rem  Ключи ЮKassa: магазин → Настройки → ключи API.
+rem  Секрет вида test_... — тестовый, live_... — боевой.
+rem  Боевой ключ видят все, у кого есть доступ к этому файлу.
+rem ============================================================
+
+rem Магазин ЮKassa (номер магазина, не секрет)
+set KL_YOOKASSA_SHOP_ID=1560453
+
+rem Секретный ключ ЮKassa (СЕКРЕТ: в git не копировать, перевыпустить,
+rem если ключ где-то засветился)
+set KL_YOOKASSA_SECRET=
+
+rem Адрес сайта: по нему ЮKassa строит ссылки на оплату и возврат.
+set KL_SITE=https://kariernayalab.ru
+
+rem Почта для чеков и писем (необязательно, но лучше задать):
+rem KL_SMTP_HOST=smtp.example.ru
+rem KL_SMTP_PORT=465
+rem KL_SMTP_USER=info@kariernayalab.ru
+rem KL_SMTP_PASS=пароль-приложения
+rem KL_SMTP_FROM=info@kariernayalab.ru

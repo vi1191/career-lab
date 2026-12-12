@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
+from core.place import all_cities                                    # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
@@ -994,8 +995,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(glossary.dump())
 
         if path == "/api/cities":
+            # Расширенный справочник: 1090 городов РФ (data/cities.json)
+            # плюс курируемая таблица с соседними странами.
             return self._json({k: {"lat": v[0], "lon": v[1], "utc": v[2]}
-                               for k, v in CITIES.items()})
+                               for k, v in all_cities().items()})
 
         if path == "/api/default":
             return self._json(_default_profile())

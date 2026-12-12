@@ -114,13 +114,19 @@ def main():
             page.wait_for_timeout(200)
             check(not page.is_visible("#parentBlock"),
                   "взрослому блок родителя не показывается")
-            page.fill("#birthDate", "2012-04-18")
+            page.fill("#birthDate", "2016-04-18")
             page.wait_for_timeout(200)
             check(page.is_visible("#parentBlock"),
-                  "подростку блок родителя показывается сам")
+                  "младше 14 блок родителя показывается сам")
             why = page.inner_text("#parentWhy")
-            check("школьным тарифом" in why and "согласия родителя" in why,
+            check("законный представитель" in why and "школьный тариф" in why,
                   "в блоке объяснено, почему он появился")
+            # 14 и старше: согласие человек даёт сам (ч. 6 ст. 9 152-ФЗ),
+            # блок родителя не показывается.
+            page.fill("#birthDate", "2011-04-18")
+            page.wait_for_timeout(200)
+            check(not page.is_visible("#parentBlock"),
+                  "15-летнему блок родителя не показывается: согласие он даёт сам")
             page.fill("#birthDate", "1990-04-18")
             page.wait_for_timeout(200)
 
