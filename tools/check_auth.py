@@ -137,15 +137,28 @@ def test_guest():
 
 
 def test_register_validation():
-    code, _, _ = call("/api/auth/register", {"email": "нет-собаки", "password": PASSWORD})
+    code, _, _ = call("/api/auth/register",
+                      {"email": "нет-собаки", "password": PASSWORD,
+                       "consent_data": 1})
     check(code == 400, "регистрация без @ — 400")
 
-    code, j, _ = call("/api/auth/register", {"email": "a@b.ru", "password": "123"})
+    code, j, _ = call("/api/auth/register",
+                      {"email": "a@b.ru", "password": "123",
+                       "consent_data": 1})
     check(code == 400 and "8" in (j.get("error") or ""),
           "короткий пароль — 400 с объяснением")
 
-    code, _, _ = call("/api/auth/register", {"email": "a@b.ru", "password": "12345678"})
+    code, _, _ = call("/api/auth/register",
+                      {"email": "a@b.ru", "password": "12345678",
+                       "consent_data": 1})
     check(code == 400, "пароль из одних цифр — 400")
+
+    # Без согласия на обработку ПДн аккаунт не создаётся: галочку
+    # проверяет сервер, а не только браузер.
+    code, j, _ = call("/api/auth/register",
+                      {"email": "sobitie@test.ru", "password": PASSWORD})
+    check(code == 400 and "согласие" in (j.get("error") or "").lower(),
+          f"регистрация без согласия — 400 (код {code})")
 
 
 def test_two_users():
@@ -154,7 +167,8 @@ def test_two_users():
     # приходить с той же датой.
     code, j, c1 = call("/api/auth/register",
                        {"email": "pervaya@test.ru", "password": PASSWORD,
-                        "name": "Первая", "birth_date": "1995-05-05"})
+                        "name": "Первая", "birth_date": "1995-05-05",
+                        "consent_data": 1})
     check(code == 200 and j.get("ok"), "регистрация первой")
     if not c1:
         FAILED.append("регистрация не выдала куку сессии")
@@ -162,13 +176,13 @@ def test_two_users():
 
     code, j, _ = call("/api/auth/register",
                       {"email": "Pervaya@test.ru", "password": PASSWORD,
-                       "birth_date": "1995-05-05"})
+                       "birth_date": "1995-05-05", "consent_data": 1})
     check(code == 400 and "уже зарегистрирована" in (j.get("error") or ""),
           "та же почта вторично — 400 (регистр не важен)")
 
     _, j, c2 = call("/api/auth/register",
                     {"email": "vtoraya@test.ru", "password": PASSWORD,
-                     "birth_date": "1996-06-06"})
+                     "birth_date": "1996-06-06", "consent_data": 1})
     check(bool(c2), "регистрация второй")
 
     code, j, _ = call("/api/auth/me", cookie=c1)

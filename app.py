@@ -305,8 +305,17 @@ PAGES = {
 
 
 
+class _TooLarge(Exception):
+    """Тело запроса больше допустимого. Отдельный класс, чтобы _post
+    отвечал 413, а не 400 «плохой JSON»."""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CareerLab/1.0"
+    # Потолок тела запроса. Тот же, что client_max_body_size в nginx:
+    # приложение не должно зависеть от прокси — локально nginx нет, и без
+    # этого лимита один запрос на несколько гигабайт положил бы сервер.
+    MAX_BODY = 4 * 1024 * 1024
     # HTTP/1.1 включает keep-alive: один TCP-канал на пачку запросов вместо
     # нового рукопожатия на каждый файл. Content-Length отдаём везде, поэтому
     # соединение не зависает в ожидании конца тела.
@@ -359,10 +368,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _not_modified(self, etag: str, cache: str,
                       extra: list[tuple[str, str]] | None = None):
-        # 304 не имеет тела: браузер берёт файл из своего кэша.
+        # 304 не имеет тела: браузер берёт файл из своего кэша. Заголовки
+        # безопасности ставим и на него: браузер применяет их к кэшированной
+        # копии, и без них защита зависит от того, какой ответ дошёл раньше.
         self.send_response(304)
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", cache)
+        for key, value in _security_headers(self.headers):
+            self.send_header(key, value)
         for key, value in (extra or []):
             self.send_header(key, value)
         self.end_headers()
@@ -374,9 +387,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
+        if length > self.MAX_BODY:
+            raise _TooLarge()
         if not length:
             return {}
         return json.loads(self.rfile.read(length).decode("utf-8"))
+
+    def _fail(self, exc: Exception, code: int = 500,
+              msg: str = "внутренняя ошибка сервера"):
+        """Ошибка клиенту — нейтральная, детали — только в журнал сервера.
+
+        Тип исключения и его текст выдают наружу пути к файлам, имена
+        библиотек и фрагменты SQL: по ним строят дальнейшие атаки.
+        """
+        self.log_message("error: %s: %s", type(exc).__name__, exc)
+        self._error(msg, code)
 
     def _error(self, msg: str, code: int = 400):
         self._json({"error": msg}, code)
@@ -408,9 +433,14 @@ class Handler(BaseHTTPRequestHandler):
             return None
         owner = storage.owner_of(pid)
         if owner is None:
-            # Профиль создан до появления аккаунтов. Первый, кто к нему
-            # обратился, становится владельцем — иначе старые данные
-            # остались бы ничьими.
+            # Профиль создан до появления аккаунтов. Забрать его может
+            # только владелец: адрес анкеты предсказуем (имя и дата
+            # рождения), и по правилу «первому пришедшему» любой
+            # зарегистрированный мог бы присвоить чужие старые данные.
+            # Первый зарегистрированный аккаунт получает все такие анкеты
+            # сразу при регистрации (см. accounts.register).
+            if user.get("role") != "owner":
+                return None
             storage.claim(pid, user["id"])
             return prof
         return prof if owner == user["id"] else None
@@ -619,6 +649,7 @@ class Handler(BaseHTTPRequestHandler):
             user, err = accounts.register(str(data.get("email") or ""),
                                           str(data.get("password") or ""),
                                           str(data.get("name") or ""),
+                                          consent=bool(data.get("consent_data")),
                                           consent_news=bool(data.get("consent_news")),
                                           consent_parent=bool(data.get("consent_parent")),
                                           birth_date=str(data.get("birth_date") or ""),
@@ -734,7 +765,11 @@ class Handler(BaseHTTPRequestHandler):
             token = accounts.create_reset(email)
             accounts.note_attempt(key, failed=False)
             if token:
-                link = self._origin() + "?reset=" + token
+                # Ссылка берётся из KL_SITE, а не из заголовка Host: иначе
+                # атакующий подменяет Host в своём запросе и получает письмо
+                # со ссылкой сброса пароля на свой домен — вместе с токеном.
+                # Как у ссылок подтверждения почты и согласия родителя.
+                link = payments._site() + "/?reset=" + token
                 mailer.send_reset(email, link)
             # Ответ одинаков при любой почте: иначе форма превращается
             # в проверялку, кто зарегистрирован на сайте.
@@ -772,7 +807,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             payment = payments.fetch_payment(pid)
         except Exception as exc:
-            return self._error(f"не удалось проверить платёж: {exc}", 502)
+            # Детали ошибки платёжной системы — в журнал, клиенту — нейтрально.
+            self.log_message("webhook: fetch failed: %s: %s",
+                             type(exc).__name__, exc)
+            return self._error("не удалось проверить платёж", 502)
         if not payment:
             return self._json({"ok": True})
 
@@ -781,6 +819,13 @@ class Handler(BaseHTTPRequestHandler):
         if not order:
             audit.log("pay_ok", who="yookassa", ip=self._ip(),
                       order=order_id, note="заказ не найден")
+            return self._json({"ok": True})
+
+        if str(order.get("status") or "") == "paid":
+            # Заказ уже оплачен. ЮKassa может прислать одно и то же
+            # уведомление повторно (ретраи, дубли) — без этой проверки
+            # каждый повтор продлевал бы тариф ещё на год бесплатно:
+            # grant_plan считает срок от текущего plan_until.
             return self._json({"ok": True})
 
         if not payments.is_paid(payment):
@@ -900,7 +945,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as exc:
             try:
-                self._error(f"{type(exc).__name__}: {exc}", 500)
+                self._fail(exc)
             except Exception:
                 pass
             # Ответ мог оборваться на середине: соединение закрываем,
@@ -1076,7 +1121,7 @@ class Handler(BaseHTTPRequestHandler):
                     utc_override=float(utc_raw) if utc_raw not in (None, "") else None,
                     include_sky=False)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
             return self._json(payload)
 
 
@@ -1152,7 +1197,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._json(typology.build(prof))
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
 
         m = RE_SPACE.match(path)
         if m:
@@ -1167,7 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
                     time_str=query.get("time", [None])[0],
                     utc_override=float(utc_raw) if utc_raw not in (None, "") else None)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
             return self._json(scene)
 
         m = RE_FORECAST.match(path)
@@ -1181,7 +1226,7 @@ class Handler(BaseHTTPRequestHandler):
                 d = _date.fromisoformat(date_iso) if date_iso else _date.today()
                 f = forecast.build(prof, on_date=d)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
             return self._json(f)
 
         m = RE_EXPORT.match(path)
@@ -1234,8 +1279,13 @@ class Handler(BaseHTTPRequestHandler):
                 extra = [("Set-Cookie", cookie)]
 
         rel = os.path.normpath(path.lstrip("/")).replace("\\", "/")
-        full = os.path.join(WEB, rel)
-        if not os.path.abspath(full).startswith(os.path.abspath(WEB)) or not os.path.isfile(full):
+        # Соседняя папка с общим префиксом («webadmin» для «web») проходит
+        # проверку через startswith без разделителя — сверяемся с путём
+        # каталога целиком, с учётом разделителя.
+        web_root = os.path.abspath(WEB)
+        full = os.path.abspath(os.path.join(WEB, rel))
+        if (full != web_root
+                and not full.startswith(web_root + os.sep)) or not os.path.isfile(full):
             return self._send(404, b"not found")
         ext = os.path.splitext(full)[1].lower()
         cache = _cache_for(ext)
@@ -1395,7 +1445,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 item = backup.make(note="из консоли")
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}", 500)
+                return self._fail(exc)
             audit.log("backup", who=self._who(), ip=self._ip(),
                       size=item.get("size_human") or item.get("size"))
             return self._json({"ok": True,
@@ -1478,7 +1528,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as exc:
             try:
-                self._error(f"{type(exc).__name__}: {exc}", 500)
+                self._fail(exc)
             except Exception:
                 pass
             # Ответ мог оборваться на середине: соединение закрываем,
@@ -1487,20 +1537,34 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post(self):
         path = unquote(urlparse(self.path).path)
+
+        # Вебхук платёжной системы. Приходит снаружи: без куки, без Origin
+        # и со своим JSON, поэтому стоит до проверки same-origin — ЮKassa
+        # этих заголовков не шлёт, и проверять ей нечего. Доверять телу
+        # нельзя: по номеру платежа сервер сам переспрашивает ЮKassa и
+        # только тогда выдаёт доступ.
+        if path == "/api/payments/webhook":
+            try:
+                data = self._body()
+            except _TooLarge:
+                self.close_connection = True
+                return self._error("тело запроса слишком большое", 413)
+            except Exception:
+                return self._error("плохой JSON", 400)
+            return self._payment_webhook(data)
+
         if not self._same_origin():
             return self._error("запрос с чужого сайта отклонён", 403)
 
         try:
             data = self._body()
-        except Exception as exc:
-            return self._error(f"плохой JSON: {exc}")
-
-        # Вебхук платёжной системы. Приходит снаружи, без куки и без Origin,
-        # поэтому стоит до всех проверок входа. Доверять телу нельзя: по
-        # номеру платежа сервер сам переспрашивает ЮKassa и только тогда
-        # выдаёт доступ.
-        if path == "/api/payments/webhook":
-            return self._payment_webhook(data)
+        except _TooLarge:
+            # Тело не прочитано до конца: на keep-alive соединении остаток
+            # принялся бы за начало следующего запроса. Закрываем канал.
+            self.close_connection = True
+            return self._error("тело запроса слишком большое", 413)
+        except Exception:
+            return self._error("плохой JSON", 400)
 
         if path.startswith("/api/admin/"):
             return self._admin_post(path, data)
@@ -1527,7 +1591,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prof = build(data)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
             # id не даём: это ещё не сохранённая анкета.
             prof.pop("id", None)
             return self._json({"profile": prof, "saved": False})
@@ -1546,14 +1610,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._error("демонстрационный режим: изменения выключены", 403)
 
         if path == "/api/orders":
-            # Создание заказа. Пока платёжная система не подключена,
-            # заказ остаётся в статусе created и доступа не даёт:
-            # так нельзя «купить» себе полный доступ через F12.
+            # Создание заказа. Оплата требует входа: иначе деньги могут
+            # быть приняты, а выдавать доступ некому — вебхук не найдёт
+            # аккаунт анонимного заказа, и человек останется без тарифа,
+            # за который заплатил.
+            need = self._auth_required()
+            if need:
+                return need
             plan = str(data.get("plan") or "")
             if plan not in billing.PLANS:
                 return self._error(f"неизвестный тариф: {plan}")
             cid = _cookie(self.headers, "kl_cid")
             user = self._user()
+            # Младше 14 платные тарифы не оформляются: сделки за малолетних
+            # совершает законный представитель (ст. 28 ГК РФ), и покупка
+            # тарифа — не мелкая бытовая сделка. Родитель оформляет тариф
+            # на свой аккаунт. Школьный тариф бесплатный и доступен всем —
+            # его блокировка не нужна.
+            if billing.price(plan) > 0 and accounts.needs_parent(user):
+                return self._json({
+                    "error": "платные тарифы недоступны пользователям младше "
+                             "14 лет. Родитель может оформить тариф на свой "
+                             "аккаунт. Школьный тариф бесплатный и уже открыт.",
+                    "parent": True,
+                }, 403)
             # Оплата только с подтверждённой почтой. Причина не в
             # формальности: неподтверждённый адрес — это аккаунт без пути
             # назад. Сброс пароля уйдёт в пустоту, чек по 54-ФЗ тоже, и
@@ -1566,9 +1646,10 @@ class Handler(BaseHTTPRequestHandler):
                              + (user.get("email") or "ваш адрес")
                              + ". После перехода по ссылке оплата включится.",
                 }, 403)
-            # Если человек вошёл, заказ сразу привязывается к его почте:
-            # потом не придётся угадывать, кому выдавать доступ.
-            email = str(data.get("email") or "") or (user or {}).get("email", "")
+            # Почта берётся только из аккаунта: почта из тела запроса не
+            # проверена, и через неё к заказу и чеку можно привязать
+            # чужой адрес.
+            email = (user or {}).get("email", "")
             row = billing.create(plan, cid=cid if analytics.valid_cid(cid) else "",
                                  email=email, user_id=(user or {}).get("id"))
 
@@ -1585,9 +1666,12 @@ class Handler(BaseHTTPRequestHandler):
                     url = (pay.get("confirmation") or {}).get("confirmation_url")
                     note = "перейдите на страницу оплаты"
                 except Exception as exc:
-                    # Заказ остаётся созданным: оплату можно повторить, а
-                    # человек видит причину, а не пустой экран.
-                    note = f"платёжная система недоступна: {exc}"
+                    # Заказ остаётся созданным: оплату можно повторить.
+                    # Детали ошибки ЮKassa — в журнал, клиенту — нейтрально.
+                    self.log_message("order: payment failed: %s: %s",
+                                     type(exc).__name__, exc)
+                    note = ("платёжная система временно недоступна — "
+                            "попробуйте позже")
             return self._json({
                 "order": row["order"], "plan": row["plan"],
                 "amount": row["price"], "status": row["status"],
@@ -1609,13 +1693,27 @@ class Handler(BaseHTTPRequestHandler):
             denied, uid = self._writable(pid, new_age=age)
             if denied:
                 return denied
+
+            # Данные ребёнка не сохраняются до подтверждения родителем:
+            # младше 14 согласие даёт законный представитель (ч. 6 ст. 9
+            # 152-ФЗ). Пока ссылка подтверждения не пройдена, в базу не
+            # пишется ничего — предпросмотр расчёта остаётся доступен.
+            user = self._user()
+            if (MULTIUSER and user and accounts.needs_parent(user)
+                    and not accounts.parent_status(user)["confirmed"]):
+                return self._json({
+                    "error": "попросите родителя подтвердить согласие — до "
+                             "этого данные ребёнка не сохраняются. "
+                             "Предпросмотр расчёта остаётся доступен.",
+                    "parent": True,
+                }, 403)
+
             old = self._profile(pid)
 
             # Дата рождения аккаунта задаётся один раз. Для школьного и
             # взрослого тарифа это дата единственного человека: поменять её —
             # значит получить другой набор тестов и другой расчёт. В семейном
             # тарифе у каждого своя дата, там проверки нет.
-            user = self._user()
             if MULTIUSER and user:
                 fixed = (user.get("birth_date") or "").strip()
                 plan = user.get("plan") or "school"
@@ -1637,7 +1735,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prof = build(data)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
             if old:
                 prof["id"] = pid
             return self._json(storage.save_profile(prof, owner_id=uid))
@@ -1654,7 +1752,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prof = storage.import_profile(data, owner_id=uid)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
             return self._json(prof)
 
         m = RE_TESTS.match(path)
@@ -1682,7 +1780,7 @@ class Handler(BaseHTTPRequestHandler):
                     stored[key] = scores
                     saved_keys.append(key)
             except Exception as exc:
-                return self._error(f"{type(exc).__name__}: {exc}")
+                return self._fail(exc, 400, "не удалось выполнить запрос")
 
             if not saved_keys:
                 return self._error("в запросе нет известных ключей тестов")
@@ -1703,7 +1801,7 @@ class Handler(BaseHTTPRequestHandler):
             self._delete()
         except Exception as exc:
             try:
-                self._error(f"{type(exc).__name__}: {exc}", 500)
+                self._fail(exc)
             except Exception:
                 pass
             # Ответ мог оборваться на середине: соединение закрываем,
@@ -1821,6 +1919,9 @@ def main():
     storage._ensure()
     storage.migrate_legacy()
     accounts.purge_expired()
+    # Журнал событий старше 12 месяцев удаляется: политика обещает этот
+    # срок, и обещание должно выполняться самим сервером, а не рукой.
+    analytics.purge_old()
 
     # Копия раз в сутки. В демонстрации она не нужна: там вымышленный
     # профиль, восстанавливать нечего.

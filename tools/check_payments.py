@@ -160,7 +160,8 @@ def test_server():
 
         code, _, jar = call("/api/auth/register", {
             "email": "plat@exam.test", "password": "kl-Test-2026",
-            "name": "Оплата", "birth_date": "1990-05-01"})
+            "name": "Оплата", "birth_date": "1990-05-01",
+            "consent_data": 1})
         check(code == 200 and jar, f"аккаунт создан (код {code})")
 
         # Почта считается подтверждённой: здесь проверяется оплата, а не

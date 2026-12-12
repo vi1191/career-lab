@@ -89,6 +89,12 @@ MAX_TRIES = 8
 def locked_out(key: str) -> int:
     """Сколько секунд ждать, или 0 если можно пробовать."""
     now = time.time()
+    # Ключей может накопиться много (по одному на IP). Устаревшие убираем,
+    # иначе память долгоиграющего сервера растёт без ограничения.
+    if len(_ATTEMPTS) > 256:
+        for k in [k for k, v in _ATTEMPTS.items()
+                  if not v or now - v[-1] > LOCK_SECONDS]:
+            _ATTEMPTS.pop(k, None)
     tries = [t for t in _ATTEMPTS.get(key, []) if now - t < LOCK_SECONDS]
     _ATTEMPTS[key] = tries
     if len(tries) < MAX_TRIES:
@@ -152,23 +158,50 @@ def _sign(payload: str) -> str:
 
 
 def issue_token() -> str:
-    """Пропуск на 7 дней: «до какого времени» + подпись."""
-    until = int(time.time()) + SESSION_DAYS * 86400
-    payload = f"admin:{until}"
-    return f"{until}.{_sign(payload)}"
+    """Пропуск на 7 дней: «до какого времени» + время выдачи + подпись.
+
+    Время выдачи нужно, чтобы смена пароля гасила старые сессии: пропуск,
+    выданный до смены, перестаёт считаться действительным.
+    """
+    now = int(time.time())
+    until = now + SESSION_DAYS * 86400
+    payload = f"admin:{until}:{now}"
+    return f"{until}.{now}.{_sign(payload)}"
+
+
+def _changed_epoch() -> float:
+    """Когда пароль меняли последний раз, в секундах epoch.
+
+    Сессии, выданные раньше этого момента, не действительны: если куку
+    украли, смена пароля — единственный способ её гасить, а пропуски
+    здесь не хранятся в базе и сами о себе не забудут.
+    """
+    try:
+        with open(ADMIN_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return time.mktime(time.strptime(data["changed_at"],
+                                         "%Y-%m-%dT%H:%M:%S"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
 
 
 def token_valid(token: str) -> bool:
-    if not token or "." not in token:
+    if not token:
         return False
-    until_s, sig = token.rsplit(".", 1)
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    until_s, iat_s, sig = parts
     try:
         until = int(until_s)
+        iat = int(iat_s)
     except ValueError:
         return False
     if until < time.time():
         return False
-    return hmac.compare_digest(sig, _sign(f"admin:{until}"))
+    if iat < _changed_epoch():
+        return False
+    return hmac.compare_digest(sig, _sign(f"admin:{until}:{iat}"))
 
 
 def from_cookie(header: str | None) -> bool:

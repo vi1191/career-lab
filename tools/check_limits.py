@@ -104,7 +104,8 @@ def main() -> int:
 
         code, _, jar = call("/api/auth/register", {
             "email": "sem@exam.test", "password": "kl-Test-2026",
-            "name": "Семья", "birth_date": "1985-03-01"})
+            "name": "Семья", "birth_date": "1985-03-01",
+            "consent_data": 1})
         check(code == 200 and jar, f"аккаунт создан (код {code})")
 
         # Школьный тариф: одна анкета, один взрослый.

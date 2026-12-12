@@ -106,6 +106,7 @@ def main() -> int:
         code, reg, jar = call("/api/auth/register", {
             "email": "pochta@example.test", "password": "kl-Test-2026",
             "name": "Почта", "birth_date": "1990-05-01",
+            "consent_data": 1,
         }, method="POST")
         check(code == 200 and jar, f"аккаунт создан (код {code})")
 
@@ -173,6 +174,7 @@ def main() -> int:
         code, reg2, jar2 = call("/api/auth/register", {
             "email": "zabyl@example.test", "password": "kl-Test-2026",
             "name": "Забыл", "birth_date": "1988-03-03",
+            "consent_data": 1,
         }, method="POST")
         check(code == 200, f"второй аккаунт создан (код {code})")
         call("/api/auth/forgot", {"email": "zabyl@example.test"}, method="POST")

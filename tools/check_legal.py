@@ -236,7 +236,8 @@ def main():
         # родителя и какой тариф подходит.
         code, user, owner_jar = call("/api/auth/register", {
             "email": "soglasie@example.test", "password": "kl-Test-2026",
-            "name": "Тест", "consent_news": 1, "consent_parent": 0,
+            "name": "Тест", "consent_data": 1,
+            "consent_news": 1, "consent_parent": 0,
             "birth_date": "1990-05-01"})
         check(code == 200, f"регистрация прошла (код {code})")
         email = (user.get("user") or {}).get("email")
@@ -256,7 +257,21 @@ def main():
                   "отметка родителя сохранена как «нет»")
 
         # Заказ с тарифа: создаётся, но доступ сам по себе не включает.
-        code, order = post("/api/orders", {"plan": "adult"})
+        # Анонимный заказ не принимается: иначе деньги могут быть приняты,
+        # а выдавать доступ некому — вебхук не найдёт аккаунт.
+        code, j, _ = call("/api/orders", {"plan": "adult"})
+        check(code == 401 and j.get("auth"),
+              f"анонимный заказ отклонён (код {code})")
+        # Оплата требует подтверждённой почты: отметку ставим напрямую,
+        # здесь проверяется сам заказ, а не подтверждение адреса.
+        conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
+        conn.execute("UPDATE users SET email_confirmed_at=? WHERE email=?",
+                     (time.strftime("%Y-%m-%dT%H:%M:%S"),
+                      "soglasie@example.test"))
+        conn.commit()
+        conn.close()
+        code, order, _ = call("/api/orders", {"plan": "adult"},
+                              cookie=owner_jar)
         check(code == 200, f"заказ создан (код {code})")
         check(order.get("status") == "created",
               f"заказ не оплачен сам собой ({order.get('status')})")
@@ -280,7 +295,8 @@ def main():
         # Выгрузка разбора: Word и Excel вместо непонятного JSON.
         code, _, jar = call("/api/auth/register", {
             "email": "vygruzka@example.test", "password": "kl-Test-2026",
-            "name": "Выгрузка", "birth_date": "1988-02-03"})
+            "name": "Выгрузка", "birth_date": "1988-02-03",
+            "consent_data": 1})
         check(code == 200 and jar, f"аккаунт для выгрузки создан (код {code})")
         code, prof_body, _ = call("/api/profiles", {
             "name": "Выгрузка", "date": "1988-02-03", "time": "12:00",
@@ -313,7 +329,7 @@ def main():
                 ("vzroslyj@example.test", "1990-05-01", ADULT, "взрослому", False)):
             ck = ""
             body = {"email": mail, "password": "kl-Test-2026", "name": "Тест",
-                    "birth_date": born}
+                    "birth_date": born, "consent_data": 1}
             if minor:
                 # Младше 14 без почты родителя не создаётся: согласие даёт
                 # законный представитель, а не галочка самого ребёнка.
@@ -333,7 +349,8 @@ def main():
         # родителя для регистрации не нужна. Школьный тариф при этом остаётся.
         code, j, ck_teen = call("/api/auth/register", {
             "email": "podrostok@example.test", "password": "kl-Test-2026",
-            "name": "Подросток", "birth_date": "2010-05-01"})
+            "name": "Подросток", "birth_date": "2010-05-01",
+            "consent_data": 1})
         check(code == 200 and ck_teen,
               f"14 и старше регистрируется без родителя (код {code})")
         code, me_teen, _ = call("/api/auth/me", None, cookie=ck_teen)
@@ -382,6 +399,45 @@ def main():
         code, me, _ = call("/api/auth/me", None, cookie=ck)
         check((me.get("parent") or {}).get("confirmed") is True,
               "после подтверждения отметка стоит")
+
+        # Младше 14: платные тарифы не оформляются вовсе (ст. 28 ГК РФ —
+        # сделку совершает родитель на своём аккаунте), а данные ребёнка
+        # не сохраняются, пока родитель не подтвердил согласие.
+        code, j, ck_kid = call("/api/auth/register", {
+            "email": "malysh2@example.test", "password": "kl-Test-2026",
+            "name": "Малыш2", "birth_date": "2016-05-01",
+            "parent_email": "roditel-malysh2@example.test",
+            "consent_data": 1, "consent_parent": 1})
+        check(code == 200 and ck_kid,
+              f"ребёнок младше 14 зарегистрирован (код {code})")
+        code, j, _ = call("/api/orders", {"plan": "adult"}, cookie=ck_kid)
+        check(code == 403 and j.get("parent"),
+              f"платный тариф младше 14 отклонён (код {code})")
+        code, j, _ = call("/api/profiles", {
+            "name": "Малыш2", "date": "2016-05-01", "time": "10:00",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3},
+            cookie=ck_kid)
+        check(code == 403 and j.get("parent"),
+              f"анкета до подтверждения родителя не сохраняется (код {code})")
+        # После подтверждения родителя анкета сохраняется.
+        conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
+        conn.execute("UPDATE users SET parent_confirmed_at=?, "
+                     "email_confirmed_at=? WHERE email=?",
+                     (time.strftime("%Y-%m-%dT%H:%M:%S"),
+                      time.strftime("%Y-%m-%dT%H:%M:%S"),
+                      "malysh2@example.test"))
+        conn.commit()
+        conn.close()
+        code, prof, _ = call("/api/profiles", {
+            "name": "Малыш2", "date": "2016-05-01", "time": "10:00",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3},
+            cookie=ck_kid)
+        check(code == 200 and prof.get("id"),
+              f"после подтверждения анкета сохраняется (код {code})")
+        # И платный тариф по-прежнему закрыт: младше 14 не покупают вовсе.
+        code, j, _ = call("/api/orders", {"plan": "adult"}, cookie=ck_kid)
+        check(code == 403 and j.get("parent"),
+              f"платный тариф младше 14 отклонён и после подтверждения (код {code})")
 
         code, bank, _ = call("/api/tests", None, cookie=owner_jar)
         got = set((bank or {}).keys())

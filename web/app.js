@@ -3,8 +3,9 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
-  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+            "'": "&#39;" }[c]));
 
 // Кто смотрит страницу. На сервере анкеты лежат в одной базе, поэтому
 // перед показом спрашиваем, кто вошёл. Локально сервер отвечает
@@ -1693,6 +1694,12 @@ async function startCheckout(plan) {
       switchView("profile");
       return;
     }
+    // Младше 14 без подтверждения родителя: платный тариф не оформится,
+    // но входить заново не нужно — объясняем, что сделать.
+    if (e && e.parent) {
+      notify(e.message, true);
+      return;
+    }
     showAuth("Чтобы оформить доступ, войдите или создайте аккаунт.");
     return;
   }
@@ -2176,6 +2183,9 @@ if ($("#authForm")) {
         if (!$("#consentData").checked) {
           throw new Error("Поставьте галочку согласия на обработку данных — без неё сервис не может работать.");
         }
+        // Согласие уходит на сервер: галочку в браузере подделать проще,
+        // чем запрос, поэтому без него регистрация не создаётся.
+        body.consent_data = 1;
         body.consent_news = $("#consentNews").checked ? 1 : 0;
         // Дата рождения берётся из анкеты, которую человек только что
         // заполнил. Она задаётся один раз и больше не меняется. Без неё
@@ -2210,15 +2220,24 @@ if ($("#authForm")) {
       const r = await api.post(`/api/auth/${authMode}`, body);
       // Гость уже заполнил анкету и подтвердил данные: сохраняем её в
       // созданный аккаунт, чтобы ничего не набирать заново.
+      // Исключение — дети младше 14: до подтверждения родителем сервер
+      // не сохраняет их данные, и это правильно, а не сбой.
       if (authMode === "register" && state.pendingBody) {
-        try {
-          const prof = await api.post("/api/profiles", state.pendingBody);
-          state.profileId = prof.id;
-          localStorage.setItem("careerlab.profile", prof.id);
-        } catch (e) {
-          // Аккаунт есть, анкета не сохранилась — скажем прямо,
-          // а не делаем вид, что всё прошло гладко.
-          notify("Аккаунт создан, но анкета не сохранилась: " + e.message, true);
+        if (r.parent && r.parent.needed && !r.parent.confirmed) {
+          notify("Аккаунт создан. Родителю отправлена ссылка подтверждения: "
+                 + "до её перехода данные ребёнка не сохраняются — "
+                 + "предпросмотр доступен. После подтверждения заполните "
+                 + "анкету и сохраните её заново.", true);
+        } else {
+          try {
+            const prof = await api.post("/api/profiles", state.pendingBody);
+            state.profileId = prof.id;
+            localStorage.setItem("careerlab.profile", prof.id);
+          } catch (e) {
+            // Аккаунт есть, анкета не сохранилась — скажем прямо,
+            // а не делаем вид, что всё прошло гладко.
+            notify("Аккаунт создан, но анкета не сохранилась: " + e.message, true);
+          }
         }
         state.pendingBody = null;
         localStorage.removeItem("careerlab.pendingPlan");

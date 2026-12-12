@@ -215,10 +215,17 @@ def owners() -> list[dict]:
 
 
 def register(email: str, password: str, name: str = "",
+             consent: bool = False,
              consent_news: bool = False, consent_parent: bool = False,
              birth_date: str = "", parent_email: str = ""
              ) -> tuple[dict | None, str | None]:
     """Создать аккаунт. Возвращает (пользователь, ошибка).
+
+    consent — согласие на обработку персональных данных (152-ФЗ). Обязательно:
+    без него нет законного основания обрабатывать данные, поэтому регистрация
+    отклоняется. Галочку ставит человек в браузере, но проверить её должен
+    сервер: иначе согласие остаётся лишь галочкой в вёрстке, и в споре
+    нечем подтвердить, что человек его поставил.
 
     consent_news — отдельное согласие на письма о новинках (38-ФЗ «О рекламе»),
     по умолчанию False: молчание не считается согласием.
@@ -239,6 +246,11 @@ def register(email: str, password: str, name: str = "",
     не указан и подтверждения нет».
     """
     email = (email or "").strip().lower()
+    # Согласие на обработку ПДн — первое, что проверяется: без него
+    # аккаунт не создаётся вообще, даже с валидной почтой и паролем.
+    if not consent:
+        return None, ("нужно согласие на обработку персональных данных — "
+                      "отметьте галочку")
     bad = check_email(email) or check_password(password)
     if bad:
         return None, bad
@@ -282,7 +294,10 @@ def register(email: str, password: str, name: str = "",
                                   birth_date, parent_email)
                VALUES (?,?,?,?,'free',?,?,?,?,?,?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
-             _now(), "owner" if first else "user", _now(),
+             _now(), "owner" if first else "user",
+             # consent_at — момент согласия на обработку ПДн, а не момент
+             # создания аккаунта: пишется только когда согласие есть.
+             _now() if consent else None,
              1 if consent_news else 0, stored_parent,
              birth_date, p_email))
         user_id = cur.lastrowid
@@ -721,22 +736,16 @@ def user_by_token(token: str) -> dict | None:
     if not token or len(token) > 100:
         return None
     conn = db._connect()
+    # Только отпечаток. Сессии, заведённые до перехода на хэши, лежали в
+    # базе открытым текстом; приём таких токенов оставлял бы их живыми
+    # после утечки базы. Все они уже истекли (сессия живёт 30 дней), а
+    # drop_session ниже досчитывает хвост открытых строк при выходе.
     row = conn.execute(
         """SELECT u.*, s.token AS _tok FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token=? AND s.expires_at > ?""",
         (_token_hash(token), _now())).fetchone()
     if not row:
-        # Сессия, заведённая до перехода на хэши. Принимаем её и сразу
-        # перезаписываем отпечатком, чтобы открытых токенов в базе
-        # оставалось всё меньше.
-        row = conn.execute(
-            """SELECT u.*, s.token AS _tok FROM sessions s JOIN users u ON u.id = s.user_id
-               WHERE s.token=? AND s.expires_at > ?""",
-            (token, _now())).fetchone()
-        if not row:
-            return None
-        conn.execute("UPDATE sessions SET token=? WHERE token=?",
-                     (_token_hash(token), token))
+        return None
     return _row_user(row)
 
 
