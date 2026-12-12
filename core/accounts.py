@@ -818,3 +818,77 @@ def hit(key: str) -> int:
         if len(tries) <= MAX_TRIES:
             return 0
         return int(LOCK_SECONDS - (now - tries[0])) + 1
+
+
+# --------------------------------------------------------------- посетители
+#
+# Таблица для консоли: у кого есть аккаунт, когда зарегистрировался,
+# оплатил ли и до какого числа действует доступ. Это ответ на вопрос
+# «кто у меня на сайте» — раньше консоль знала только суммы и графики,
+# а поимённо никого нельзя было увидеть.
+
+def visitors(since: str = "", until: str = "") -> list[dict]:
+    """Список аккаунтов с оплатой и сроком доступа, от новых к старым.
+
+    since/until — границы по дате регистрации в виде «ГГГГ-ММ-ДД»
+    (обе включительно). Пустая граница значит «без ограничения».
+    """
+    conn = db._connect()
+    sql = "SELECT * FROM users"
+    where, args = [], []
+    if since:
+        where.append("substr(created_at,1,10) >= ?")
+        args.append(since[:10])
+    if until:
+        where.append("substr(created_at,1,10) <= ?")
+        args.append(until[:10])
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY created_at DESC, id DESC"
+    rows = conn.execute(sql, args).fetchall()
+
+    today = date.today().isoformat()
+    out = []
+    for row in rows:
+        user = _row_user(row)
+        plan = user.get("plan") or "free"
+        until_plan = (user.get("plan_until") or "").strip()
+        # Оплаченный тариф — «adult»/«family» с непросроченным сроком.
+        # Школьный и бесплатный денег не приносили, хотя школьный и есть
+        # витрина: в таблице он помечен отдельно, не как «оплачено».
+        paid = plan in ("adult", "family")
+        active = paid and (not until_plan or until_plan >= today)
+        out.append({
+            "id": user["id"],
+            "name": user.get("name") or "",
+            "email": user.get("email") or "",
+            "role": user.get("role") or "user",
+            "plan": plan,
+            "plan_name": _plan_name(plan),
+            "plan_until": until_plan,
+            "paid": paid,
+            "active": active,
+            "price": _plan_price(plan),
+            "created_at": user.get("created_at") or "",
+            "last_seen": (row["last_seen"] if "last_seen" in row.keys()
+                          else "") or "",
+            "email_confirmed": bool(user.get("email_confirmed_at")),
+            "birth_date": user.get("birth_date") or "",
+        })
+    return out
+
+
+def _plan_name(plan: str) -> str:
+    try:
+        from core import billing
+        return billing.PLANS.get(plan, {}).get("name", plan)
+    except Exception:
+        return plan
+
+
+def _plan_price(plan: str) -> int:
+    try:
+        from core import billing
+        return billing.price(plan)
+    except Exception:
+        return 0

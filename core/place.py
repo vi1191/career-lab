@@ -42,6 +42,10 @@ CACHE_FILE = os.path.join(DATA, "place_cache.json")
 # (data/cities.json генерит tools/make_cities.py), а не с данными инстанса:
 # KL_DATA_DIR может быть пустым, а города нужны всегда.
 DATASET_FILE = os.path.join(HERE, "..", "data", "cities.json")
+# Мировой справочник иностранных городов: data/cities_world.json, генерит
+# tools/make_world_cities.py из GeoNames (CC-BY 4.0). Россию не содержит —
+# её полнее и точнее покрывает cities.json (см. datalist_cities ниже).
+WORLD_FILE = os.path.join(HERE, "..", "data", "cities_world.json")
 
 # ---------------------------------------------------------------------------
 # City table: name -> (lat, lon, UTC offset today)
@@ -165,10 +169,14 @@ _NOMINATIM_TIMEOUT = 6  # seconds: too long an offline hang
 
 # ---------------------------------------------------------------- dataset
 #
-# Расширенный справочник: 1090 городов России с координатами и поясом
-# (data/cities.json, генерит tools/make_cities.py из открытого датасета
-# ФИАС+Википедия). Курируемая таблица CITIES выше важнее: в ней сверены
-# пояса и есть соседние страны, которых в датасете нет.
+# Три уровня справочников (по убыванию важности):
+#   1. CITIES   — курируемая таблица выше: сверенные пояса + соседние страны.
+#   2. DATASET  — 1090 городов России (data/cities.json, tools/make_cities.py
+#                 из ФИАС+Википедия), русские названия и выверенные пояса.
+#   3. WORLD    — иностранные города (data/cities_world.json, GeoNames):
+#                 локальные названия, пояс из IANA-зоны. России там нет.
+# Мировой справочник огромен (31 тыс.), поэтому в <datalist> он не льётся
+# целиком — только крупные города (datalist_cities), а резолвится весь.
 
 def _load_dataset() -> dict[str, tuple[float, float, int]]:
     if not os.path.isfile(DATASET_FILE):
@@ -187,15 +195,72 @@ def _load_dataset() -> dict[str, tuple[float, float, int]]:
         return {}
 
 
-DATASET = _load_dataset()
+def _load_world() -> dict[str, dict]:
+    """Иностранные города с полной метаинформацией (страна, население).
 
-# Общий справочник: датасет + курируемая таблица. Курируемая важнее.
-ALL_CITIES: dict[str, tuple[float, float, int]] = {**DATASET, **CITIES}
+    Храним словарь, а не кортежи: для datalist_cities нужен отсев по
+    населению, а для резолва берём из него же lat/lon/utc.
+    """
+    if not os.path.isfile(WORLD_FILE):
+        return {}
+    try:
+        with open(WORLD_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+        out: dict[str, dict] = {}
+        for name, row in raw.items():
+            lat, lon, utc = row.get("lat"), row.get("lon"), row.get("utc")
+            if lat is None or lon is None or utc is None:
+                continue
+            out[name] = {
+                "lat": float(lat), "lon": float(lon), "utc": int(utc),
+                "country": row.get("country", ""), "pop": int(row.get("pop", 0) or 0),
+            }
+        return out
+    except Exception:
+        return {}
+
+
+DATASET = _load_dataset()
+WORLD = _load_world()
+
+# Координаты мира для резолва: name -> (lat, lon, utc).
+_WORLD_COORDS: dict[str, tuple[float, float, int]] = {
+    name: (m["lat"], m["lon"], m["utc"]) for name, m in WORLD.items()
+}
+
+# Общий справочник для резолва: мир + датасет + курируемая таблица.
+# Курируемая и датасет важнее мира (перекрывают при совпадении имён).
+ALL_CITIES: dict[str, tuple[float, float, int]] = {
+    **_WORLD_COORDS, **DATASET, **CITIES
+}
+
+# Порог населения для попадания мирового города в <datalist>. Полный список
+# (31 тыс.) браузер не переварит; мелкие и средние города резолвятся на
+# сервере при вводе вручную, поэтому в списке нужны только крупные.
+WORLD_DATALIST_MIN_POP = 100_000
 
 
 def all_cities() -> dict[str, tuple[float, float, int]]:
-    """Справочник для API: отсортирован по имени — datalist удобнее."""
+    """Полный справочник (резолв): отсортирован по имени."""
     return dict(sorted(ALL_CITIES.items()))
+
+
+def datalist_cities(min_world_pop: int = WORLD_DATALIST_MIN_POP) -> dict[str, dict]:
+    """Справочник для <datalist>: Россия полностью + крупные города мира.
+
+    В отличие от all_cities() (весь справочник для резолва), здесь мировой
+    слой урезан по населению, чтобы автокомплит не тонул в десятках тысяч
+    опций. Формат значения — {lat, lon, utc}, как ожидает фронт.
+    """
+    out: dict[str, dict] = {}
+    for name, m in WORLD.items():
+        if m["pop"] >= min_world_pop:
+            out[name] = {"lat": m["lat"], "lon": m["lon"], "utc": m["utc"]}
+    for name, (la, lo, u) in DATASET.items():
+        out[name] = {"lat": la, "lon": lo, "utc": u}
+    for name, (la, lo, u) in CITIES.items():
+        out[name] = {"lat": la, "lon": lo, "utc": u}
+    return dict(sorted(out.items()))
 
 
 def _norm(name: str) -> str:
@@ -212,8 +277,8 @@ for _city in ALL_CITIES:
 _offline_until = 0.0
 _OFFLINE_COOLDOWN = 300  # 5 минут
 
-# Cities where the Soviet/Russian decree-time model does NOT apply.
-# Everything else in CITIES is treated as Russian.
+# Города, где советская/русская декретная модель времени НЕ применяется.
+# Всё остальное в курируемой таблице CITIES и в датасете РФ — российское.
 FOREIGN = {
     "Минск", "Гомель", "Брест", "Витебск",
     "Киев", "Харьков", "Одесса", "Львов", "Днепр",
@@ -222,16 +287,27 @@ FOREIGN = {
     "Рига", "Вильнюс", "Таллин",
 }
 
+# Российские города (нормализованные имена), к которым применяется декретная
+# модель времени: датасет РФ + курируемая таблица без FOREIGN. Мировой
+# справочник сюда НЕ входит — иностранные города российскими не являются.
+_RUSSIAN = {_norm(k) for k in DATASET}
+_RUSSIAN |= {_norm(k) for k in CITIES if k not in FOREIGN}
+
 
 def _is_russian(place: str) -> bool:
-    """True when the decree-time model should be applied."""
+    """True when the Soviet/Russian decree-time model should be applied.
+
+    Иностранные города (мировой справочник) и неизвестные места модель не
+    получают: для них historical_utc() возвращает текущий пояс. Раньше
+    проверка сводилась к «есть ли имя в индексе», но после подключения
+    мирового справочника это ошибочно помечало Париж или Токио российскими.
+    """
     key = _norm(place)
-    for city in FOREIGN:
-        if key == _norm(city):
-            return False
-    # Unknown cities resolved through Nominatim: treat as Russian only if
-    # the name is in the local table (all local entries are RU/CIS).
-    return _norm(place) in _NORM_INDEX
+    head = key.split(",")[0].strip()
+    canonical = _NORM_INDEX.get(key) or _NORM_INDEX.get(head)
+    if canonical is None:
+        return False
+    return _norm(canonical) in _RUSSIAN
 
 
 # ------------------------------------------------------------------- cache

@@ -57,8 +57,31 @@ STATUSES = {"created", "paid", "failed", "refunded"}
 RE_ORDER = re.compile(r"^o_[a-z0-9]{10,20}$")
 
 
+def _test_price() -> int | None:
+    """Тестовая цена 1 ₽ для платных тарифов при KL_TEST_PRICE=1.
+
+    Нужна, чтобы прогнать несколько реальных оплат через ЮKassa, не списывая
+    полную сумму. Значения в PLANS не трогаем: достаточно выключить переменную
+    окружения и перезапустить службу — цены вернутся к боевым. Школьный тариф
+    (price=0) остаётся бесплатным.
+    """
+    raw = (os.environ.get("KL_TEST_PRICE") or "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return 1
+    return None
+
+
 def price(plan: str) -> int:
-    return int(PLANS.get(plan, {}).get("price", 0))
+    base = int(PLANS.get(plan, {}).get("price", 0))
+    override = _test_price()
+    if override is not None and base > 0:
+        return override
+    return base
+
+
+def per_month(plan: str) -> int:
+    """Ориентировочная цена в месяц для витрины: годовая / 12."""
+    return round(price(plan) / 12)
 
 
 def new_order_id() -> str:

@@ -123,6 +123,37 @@ td.money{color:var(--warn);font-weight:600}
 .empty{color:var(--muted);font-size:13.5px;padding:20px 0;text-align:center}
 .hint{color:var(--muted);font-size:12.5px;line-height:1.5;margin-top:10px}
 
+/* ---------------------------------------------------------- посетители */
+/* Фильтр периода: пресеты-чипы слева, свой диапазон дат справа. На узком
+   экране всё сворачивается в столбик, чтобы кнопки не липли друг к другу. */
+.visFilter{display:flex;align-items:flex-end;justify-content:space-between;
+  gap:14px;flex-wrap:wrap;margin:4px 0 16px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12.5px;padding:6px 12px;border-radius:8px;border:1px solid
+  var(--line);background:var(--panel2);color:var(--muted);cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+.chip.on{background:var(--accent);color:#04202e;border-color:var(--accent);
+  font-weight:600}
+.visRange{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.visRange label{display:flex;flex-direction:column;gap:4px;font-size:11px;
+  text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.visRange input[type=date]{width:auto;padding:7px 10px;font-size:13.5px;
+  border-radius:8px;background:var(--panel2);border:1px solid var(--line);
+  color:var(--text);color-scheme:dark}
+.visRange button{padding:8px 12px;font-size:13px}
+/* Таблица посетителей: колонка оплаты выделяется цветом. */
+#visTable{overflow-x:auto}
+#visTable table{min-width:640px}
+#visTable td.name{font-weight:600}
+#visTable td.muted{color:var(--muted)}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;
+  font-weight:600;white-space:nowrap}
+.pill.paid{background:#14351f;color:var(--ok)}
+.pill.free{background:#1b2740;color:var(--muted)}
+.pill.expired{background:#3a1616;color:var(--bad)}
+.pill.owner{background:#241a3a;color:var(--violet)}
+.sub{color:var(--muted);font-size:13px}
+
 /* ------------------------------------------------------------- нагрузка */
 .loadTop{display:flex;align-items:center;gap:9px;margin-bottom:12px;flex-wrap:wrap}
 .loadTop b{font-size:15px;font-weight:600}
@@ -197,6 +228,7 @@ td.money{color:var(--warn);font-weight:600}
     <button class="on" data-tab="now">Сейчас</button>
     <button data-tab="money">Деньги</button>
     <button data-tab="people">Люди</button>
+    <button data-tab="visitors">Посетители</button>
   </div>
 
   <!-- ---------------------------------------------------------- сейчас -->
@@ -359,6 +391,34 @@ td.money{color:var(--warn);font-weight:600}
         Кто входил, что менял и когда. Пароли и ключи сюда не записываются.
         Журнал лежит в <b>data/audit/</b>, по файлу на месяц.
       </p>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------- посетители -->
+  <section id="tab-visitors" class="hide">
+    <div class="panel">
+      <h2>Аккаунты и оплата</h2>
+      <p class="sub" id="visitorsSub">Кто зарегистрирован и кто платил.</p>
+
+      <!-- Фильтр по периоду регистрации: пресеты + свой диапазон дат. -->
+      <div class="visFilter">
+        <div class="chips" id="visChips">
+          <button type="button" class="chip" data-period="week">Неделя</button>
+          <button type="button" class="chip" data-period="month">Месяц</button>
+          <button type="button" class="chip" data-period="year">Год</button>
+          <button type="button" class="chip on" data-period="all">Всё время</button>
+        </div>
+        <div class="visRange">
+          <label>с <input type="date" id="visFrom"></label>
+          <label>по <input type="date" id="visTo"></label>
+          <button type="button" class="ghost" id="visApply">Показать</button>
+          <button type="button" class="ghost" id="visReset">Сбросить</button>
+        </div>
+      </div>
+
+      <div class="cards" id="visCards"></div>
+      <div id="visTable"></div>
+      <p class="hint" id="visHint"></p>
     </div>
   </section>
 </div>

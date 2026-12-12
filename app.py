@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 import webbrowser
-from datetime import date
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
-from core.place import all_cities                                    # noqa: E402
+from core.place import datalist_cities                               # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
@@ -134,6 +134,29 @@ def _asset_version() -> str:
             continue
         total = (total * 31 + int(st.st_mtime) + st.st_size) & 0xFFFFFFFF
     return format(total, "x")
+
+
+def _rub(amount: int) -> str:
+    """Цена для витрины: 1490 -> «1 490 ₽» (пробел как разделитель тысяч)."""
+    return f"{int(amount):,}".replace(",", " ") + " ₽"
+
+
+def _inject_prices(data: bytes) -> bytes:
+    """Подставить актуальные цены в HTML витрины тарифов.
+
+    В prices.html вместо чисел стоят метки __PRICE_ADULT__, __PERMONTH_ADULT__
+    и т.п. — их заполняем из billing, чтобы страница и касса не разошлись
+    (особенно в тестовом режиме KL_TEST_PRICE=1, когда всё по 1 ₽).
+    """
+    for plan in ("adult", "family"):
+        tag = plan.upper()
+        data = data.replace(
+            f"__PRICE_{tag}__".encode("ascii"),
+            _rub(billing.price(plan)).encode("utf-8"))
+        data = data.replace(
+            f"__PERMONTH_{tag}__".encode("ascii"),
+            _rub(billing.per_month(plan)).encode("utf-8"))
+    return data
 
 
 # ----------------------------------------------------------------- analytics
@@ -1080,10 +1103,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(glossary.dump())
 
         if path == "/api/cities":
-            # Расширенный справочник: 1090 городов РФ (data/cities.json)
-            # плюс курируемая таблица с соседними странами.
-            return self._json({k: {"lat": v[0], "lon": v[1], "utc": v[2]}
-                               for k, v in all_cities().items()})
+            # Для автокомплита: Россия полностью + крупные города мира.
+            # Полный мировой справочник (31 тыс.) лежит в резолве (place),
+            # но в datalist его не льём — браузер утонет в опциях.
+            return self._json(datalist_cities())
 
         if path == "/api/default":
             return self._json(_default_profile())
@@ -1370,6 +1393,12 @@ class Handler(BaseHTTPRequestHandler):
         if ext == ".html" and b"__ASSET_V__" in data:
             data = data.replace(b"__ASSET_V__", _asset_version().encode("ascii"))
 
+        # Цены на странице тарифов берутся из billing, а не вписаны в вёрстку:
+        # витрина и касса всегда показывают одно и то же, в том числе в
+        # тестовом режиме KL_TEST_PRICE=1 (тогда везде 1 ₽).
+        if ext == ".html" and b"__PRICE_" in data:
+            data = _inject_prices(data)
+
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
                    cache, etag, extra=extra)
 
@@ -1417,6 +1446,25 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/admin/orders":
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(billing.revenue(days))
+        if path == "/api/admin/visitors":
+            # Таблица посетителей: имя, почта, дата регистрации, оплата.
+            # Фильтр по дате регистрации: from/to («ГГГГ-ММ-ДД», включительно)
+            # или period=week|month|year|all. Пустой период — все аккаунты.
+            frm = str(query.get("from", [""])[0]).strip()
+            to = str(query.get("to", [""])[0]).strip()
+            period = str(query.get("period", ["all"])[0]).strip().lower()
+            today = date.today()
+            if not frm and period in ("week", "month", "year"):
+                back = {"week": 7, "month": 30, "year": 365}[period]
+                frm = (today - timedelta(days=back - 1)).isoformat()
+            try:
+                items = accounts.visitors(since=frm, until=to)
+            except Exception as exc:
+                return self._fail(exc)
+            paid = sum(1 for u in items if u["paid"])
+            return self._json({"items": items, "total": len(items),
+                               "paid": paid, "free": len(items) - paid,
+                               "from": frm, "to": to})
         if path == "/api/admin/backups":
             # Только имена и размеры: путь на сервере наружу не нужен.
             items = [{k: v for k, v in it.items() if k != "path"}

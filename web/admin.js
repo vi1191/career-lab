@@ -137,7 +137,8 @@ function cards(el, list) {
 }
 
 // ---------------------------------------------------------------- данные
-let state = { days: 30, stats: null, orders: null, backups: null, audit: [] };
+let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
+              visitors: { period: "all", from: "", to: "", data: null } };
 
 async function load() {
   const [stats, orders, backups, audit] = await Promise.all([
@@ -321,6 +322,118 @@ function renderAudit() {
     </div>`;
   }).join("");
 }
+
+// ------------------------------------------------------- посетители
+// Таблица аккаунтов: имя, почта, дата регистрации, оплата. Фильтр по
+// периоду регистрации. Данные приходят с /api/admin/visitors.
+
+async function loadVisitors() {
+  const q = new URLSearchParams();
+  const f = state.visitors.from, t = state.visitors.to;
+  if (f) q.set("from", f);
+  if (t) q.set("to", t);
+  if (!f && !t) q.set("period", state.visitors.period || "all");
+  let data;
+  try {
+    data = await api.get("/api/admin/visitors?" + q.toString());
+  } catch (err) {
+    $("#visTable").innerHTML =
+      `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
+    return;
+  }
+  state.visitors.data = data;
+  renderVisitors();
+}
+
+function renderVisitors() {
+  const data = state.visitors.data;
+  if (!data) return;
+  const items = data.items || [];
+
+  cards($("#visCards"), [
+    { k: "Аккаунтов", v: fmt(data.total), d: "в выбранном периоде" },
+    { k: "Оплатили", v: fmt(data.paid), d: "платный тариф", cls: "good" },
+    { k: "Бесплатно", v: fmt(data.free), d: "школьный или без тарифа" },
+  ]);
+
+  if (!items.length) {
+    $("#visTable").innerHTML =
+      `<div class="empty">За этот период аккаунтов нет</div>`;
+    $("#visHint").textContent = "";
+    return;
+  }
+
+  $("#visTable").innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Имя</th><th>Почта</th><th>Регистрация</th>
+        <th>Тариф</th><th>Оплата</th>
+      </tr></thead>
+      <tbody>${items.map(rowVisitor).join("")}</tbody>
+    </table>`;
+  $("#visHint").textContent =
+    `Всего ${fmt(data.total)} · оплачено ${fmt(data.paid)} · ` +
+    `бесплатно ${fmt(data.free)}. Цветом выделено: зелёный — оплачен, ` +
+    `красный — срок истёк, серый — бесплатно.`;
+}
+
+function rowVisitor(u) {
+  const name = esc(u.name || "—");
+  const email = esc(u.email);
+  const reg = esc((u.created_at || "").slice(0, 10).split("-").reverse().join("."));
+  const plan = esc(u.plan_name || u.plan);
+  let pill;
+  if (u.role === "owner") {
+    pill = `<span class="pill owner">владелец</span>`;
+  } else if (u.paid && u.active) {
+    pill = `<span class="pill paid">оплачен</span>`;
+  } else if (u.paid && !u.active) {
+    pill = `<span class="pill expired">истёк</span>`;
+  } else {
+    pill = `<span class="pill free">бесплатно</span>`;
+  }
+  const until = u.plan_until
+    ? ` · до ${esc(u.plan_until.split("-").reverse().join("."))}` : "";
+  return `<tr>
+    <td class="name">${name}</td>
+    <td class="muted">${email}</td>
+    <td class="muted">${reg}</td>
+    <td>${plan}${until}</td>
+    <td>${pill}</td>
+  </tr>`;
+}
+
+// Пресеты периода и свой диапазон дат.
+document.querySelectorAll("#visChips .chip").forEach((b) => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#visChips .chip").forEach((x) =>
+      x.classList.toggle("on", x === b));
+    state.visitors.period = b.dataset.period;
+    state.visitors.from = "";
+    state.visitors.to = "";
+    $("#visFrom").value = "";
+    $("#visTo").value = "";
+    loadVisitors();
+  });
+});
+$("#visApply").addEventListener("click", () => {
+  state.visitors.from = $("#visFrom").value;
+  state.visitors.to = $("#visTo").value;
+  // Свой диапазон снимает выделение с пресетов: иначе непонятно, что
+  // фильтрует — кнопка «Неделя» или введённые даты.
+  document.querySelectorAll("#visChips .chip").forEach((x) => x.classList.remove("on"));
+  loadVisitors();
+});
+$("#visReset").addEventListener("click", () => {
+  state.visitors.period = "all";
+  state.visitors.from = "";
+  state.visitors.to = "";
+  $("#visFrom").value = "";
+  $("#visTo").value = "";
+  document.querySelectorAll("#visChips .chip").forEach((x) =>
+    x.classList.toggle("on", x.dataset.period === "all"));
+  loadVisitors();
+});
 
 // ---------------------------------------------------------------- нагрузка
 
@@ -618,12 +731,15 @@ document.querySelectorAll(".tabs button").forEach((b) => {
   b.addEventListener("click", () => {
     document.querySelectorAll(".tabs button").forEach((x) =>
       x.classList.toggle("on", x === b));
-    ["now", "money", "people"].forEach((k) =>
+    ["now", "money", "people", "visitors"].forEach((k) =>
       $("#tab-" + k).classList.toggle("hide", k !== b.dataset.tab));
     // Графики пересчитываются после показа: у скрытого блока ширина 0.
     if (state.stats) setTimeout(render, 0);
     // Показания нагрузки и оплата нужны только на вкладке «Сейчас».
     if (b.dataset.tab === "now") { refreshLoad(); refreshHosting(); }
+    // Таблицу посетителей грузим при открытии вкладки и обновляем при
+    // повторном переключении, чтобы свежие регистрации были видны сразу.
+    if (b.dataset.tab === "visitors") loadVisitors();
   });
 });
 
