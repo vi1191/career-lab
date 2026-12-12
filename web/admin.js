@@ -121,7 +121,7 @@ function barRows(el, items, nameOf, valOf, cls) {
   const max = Math.max(1, ...items.map(valOf));
   rows(el, items, (it) => `
     <div class="row">
-      <span class="name">${nameOf(it)}</span>
+      <span class="name">${esc(nameOf(it))}</span>
       <span class="bar ${cls || ""}"><i style="width:${(valOf(it) / max * 100).toFixed(1)}%"></i></span>
       <span class="num">${fmt(valOf(it))}</span>
     </div>`);
@@ -130,9 +130,9 @@ function barRows(el, items, nameOf, valOf, cls) {
 function cards(el, list) {
   el.innerHTML = list.map((c) => `
     <div class="card ${c.cls || ""}">
-      <div class="k">${c.k}</div>
-      <div class="v">${c.v}</div>
-      ${c.d ? `<div class="d">${c.d}</div>` : ""}
+      <div class="k">${esc(c.k)}</div>
+      <div class="v">${esc(c.v)}</div>
+      ${c.d ? `<div class="d">${esc(c.d)}</div>` : ""}
     </div>`).join("");
 }
 
@@ -171,7 +171,7 @@ function render() {
   const fmax = Math.max(1, ...s.funnel.map((f) => f.people));
   $("#funnel").innerHTML = s.funnel.map((f) => `
     <div class="fstep">
-      <span class="fl">${f.label}</span>
+      <span class="fl">${esc(f.label)}</span>
       <span class="fn">${fmt(f.people)}</span>
       <span class="fs">${pct(f.share)} от зашедших</span>
       <span class="fbar"><i style="width:${(f.people / fmax * 100).toFixed(1)}%"></i></span>
@@ -196,7 +196,7 @@ function render() {
   // Прайс — просто список цен, без полос: полоса намекала бы на продажи.
   rows($("#plansList"), o.plans, (p) => `
     <div class="row">
-      <span class="name">${p.name}</span>
+      <span class="name">${esc(p.name)}</span>
       <span class="num">${rub(p.price)}</span>
     </div>`);
 
@@ -215,9 +215,9 @@ function render() {
           <th>Сумма</th><th>Статус</th></tr></thead>
         <tbody>${o.orders.map((x) => `
           <tr>
-            <td>${(x.t || "").slice(0, 16).replace("T", " ")}</td>
-            <td style="color:var(--muted)">${x.order}</td>
-            <td>${(o.plans.find((p) => p.id === x.plan) || {}).name || x.plan}</td>
+            <td>${esc((x.t || "").slice(0, 16).replace("T", " "))}</td>
+            <td style="color:var(--muted)">${esc(x.order)}</td>
+            <td>${esc((o.plans.find((p) => p.id === x.plan) || {}).name || x.plan)}</td>
             <td class="money">${rub(x.price)}</td>
             <td><span class="badge">оплачен</span></td>
           </tr>`).join("")}</tbody>
@@ -260,11 +260,11 @@ function render() {
     $("#backups").innerHTML = `
       <div class="row">
         <span class="name">Последняя копия</span>
-        <span class="num">${last.when}</span>
+        <span class="num">${esc(last.when)}</span>
       </div>
       <div class="row">
         <span class="name">Её размер</span>
-        <span class="num">${last.size_human}</span>
+        <span class="num">${esc(last.size_human)}</span>
       </div>
       <div class="row">
         <span class="name">Всего копий (храним ${b.keep})</span>
@@ -291,6 +291,7 @@ const AUDIT_NAMES = {
   role_grant: "выдана роль владельца",
   role_revoke: "роль владельца снята",
   pay_ok: "оплата подтверждена",
+  pay_refund: "возврат платежа",
   restore: "восстановление из копии",
 };
 
@@ -354,7 +355,7 @@ function renderLoad(data) {
   $("#loadDot").className = "dot " + v.level;
   $("#loadTitle").textContent = v.title;
   $("#loadAt").textContent = "обновлено " + s.at;
-  $("#loadWhy").innerHTML = (v.reasons || []).map((r) => `<li>${r}</li>`).join("");
+  $("#loadWhy").innerHTML = (v.reasons || []).map((r) => `<li>${esc(r)}</li>`).join("");
   $("#loadHint").textContent = (v.attn || []).join(" ");
 
   const loadTxt = s.load1 === null || s.load1 === undefined
@@ -433,15 +434,15 @@ function renderHosting(h) {
       d: `при оплате за год — минус ${money(h.year_discount_rub)}` },
   ].map((c) => `
     <div class="card">
-      <div class="k">${c.k}</div>
-      <div class="v" style="font-size:20px">${c.v}</div>
-      ${c.d ? `<div class="d">${c.d}</div>` : ""}
+      <div class="k">${esc(c.k)}</div>
+      <div class="v" style="font-size:20px">${esc(c.v)}</div>
+      ${c.d ? `<div class="d">${esc(c.d)}</div>` : ""}
     </div>`).join("");
 
   const sel = $("#payPlan");
   if (sel && sel.dataset.filled !== "1") {
     sel.innerHTML = h.plans.map((p) =>
-      `<option value="${p.id}">${p.title} — ${p.cpu} ядра / ${p.ram_gb} ГБ / ` +
+      `<option value="${esc(p.id)}">${esc(p.title)} — ${p.cpu} ядра / ${p.ram_gb} ГБ / ` +
       `${p.disk_gb} ГБ · ${money(p.price_rub)}</option>`).join("");
     sel.dataset.filled = "1";
     sel.onchange = () => {

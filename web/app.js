@@ -1857,6 +1857,13 @@ function setAuthMode(mode) {
   if (passRow) passRow.hidden = reset;
   const newRow = $("#authNewRow");
   if (newRow) newRow.hidden = !reset;
+  // Повтор пароля показываем только при создании аккаунта: при входе
+  // и при сбросе второй поля нет — там человек либо входит, либо
+  // задаёт новый пароль по ссылке из письма.
+  const confirmRow = $("#authConfirmRow");
+  if (confirmRow) confirmRow.hidden = !reg;
+  const confirmInput = $("#authConfirm");
+  if (confirmInput) confirmInput.value = "";
   const note = $("#authResetNote");
   if (note) note.hidden = !reset;
   const forgot = $("#authForgot");
@@ -2154,6 +2161,15 @@ if ($("#authForm")) {
       err.textContent = "пароль короче 8 символов";
       err.hidden = false;
       $("#authPassword").focus();
+      return;
+    }
+    // При создании аккаунта сверяем пароль с повтором: опечатку видно
+    // сразу, а не после первого неудачного входа. Серверу повтор не нужен —
+    // это защита от ошибки человека, а не от подделки.
+    if (authMode === "register" && $("#authConfirm").value !== pass) {
+      err.textContent = "пароли не совпадают";
+      err.hidden = false;
+      $("#authConfirm").focus();
       return;
     }
     btn.disabled = true;

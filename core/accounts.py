@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import threading
@@ -286,6 +287,14 @@ def register(email: str, password: str, name: str = "",
     salt = secrets.token_hex(16)
     conn = db._connect()
     first = count_users() == 0
+    # Кому достаётся роль владельца. Раньше им становился первый
+    # зарегистрированный — на публичном сервере это значит, что захватить
+    # консоль мог любой, кто успеет зарегистрироваться раньше хозяина.
+    # Теперь владельца задаёт сервер: KL_OWNER_EMAIL (адрес из env).
+    # Правило «первый» остаётся только для локального запуска без env,
+    # где за компьютером сидит один человек.
+    owner_email = (os.environ.get("KL_OWNER_EMAIL") or "").strip().lower()
+    make_owner = (email == owner_email) if owner_email else first
     conn.execute("BEGIN IMMEDIATE")
     try:
         cur = conn.execute(
@@ -294,7 +303,7 @@ def register(email: str, password: str, name: str = "",
                                   birth_date, parent_email)
                VALUES (?,?,?,?,'free',?,?,?,?,?,?,?)""",
             (email, _hash(password, salt), salt, (name or "").strip()[:60],
-             _now(), "owner" if first else "user",
+             _now(), "owner" if make_owner else "user",
              # consent_at — момент согласия на обработку ПДн, а не момент
              # создания аккаунта: пишется только когда согласие есть.
              _now() if consent else None,
@@ -306,10 +315,9 @@ def register(email: str, password: str, name: str = "",
         # незачем.
         if minor:
             conn.execute("UPDATE users SET plan='school' WHERE id=?", (user_id,))
-        # Первый зарегистрированный — владелец. Профили, созданные до
-        # появления аккаунтов, достаются ему: иначе на сервере они станут
-        # ничьими и пропадут из интерфейса.
-        if first:
+        # Владелец забирает профили, созданные до появления аккаунтов:
+        # иначе на сервере они станут ничьими и пропадут из интерфейса.
+        if make_owner:
             conn.execute(
                 "UPDATE profile_owners SET owner_id=? WHERE owner_id IS NULL",
                 (user_id,))

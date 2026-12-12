@@ -2,7 +2,7 @@
 # Установка Career Lab на чистый сервер Ubuntu 24.04.
 #
 # Запускать из папки проекта, где лежит app.py:
-#   sudo bash deploy/install.sh example.ru
+#   sudo bash deploy/install.sh example.ru [почта_для_сертификата]
 #
 # Что делает:
 #   1. ставит python3, nginx и certbot (если их нет);
@@ -18,8 +18,9 @@
 set -euo pipefail
 
 DOMAIN="${1:-}"
+CERTBOT_EMAIL="${2:-}"
 if [ -z "$DOMAIN" ]; then
-  echo "Нужен домен: sudo bash deploy/install.sh example.ru"
+  echo "Нужен домен: sudo bash deploy/install.sh example.ru [почта]"
   exit 1
 fi
 
@@ -96,10 +97,27 @@ if [ ! -f /etc/careerlab.env ]; then
 # Оплата ЮKassa.
 # KL_YOOKASSA_SHOP_ID=
 # KL_YOOKASSA_SECRET=
+# Почта владельца: этот аккаунт получает роль owner и доступ к консоли
+# независимо от того, кто зарегистрировался первым. Если аккаунта с этой
+# почтой ещё нет — зарегистрируйтесь на сайте под ней, роль придёт сама.
+KL_OWNER_EMAIL=vi1191@bk.ru
 ENVEOF
   echo "  создан /etc/careerlab.env — впишите туда пароль почты и ключи оплаты"
 fi
 chmod 600 /etc/careerlab.env
+# Почта владельца должна быть задана всегда: без неё owner становится
+# первый зарегистрированный. Файл при первом запуске создаётся с этой
+# строкой, а на уже установленном сервере её могло не быть — дописываем.
+if ! grep -q '^KL_OWNER_EMAIL=.' /etc/careerlab.env; then
+  # Строка может быть и пустой («KL_OWNER_EMAIL=»): тогда заменяем, а не
+  # добавляем вторую — иначе действует первая и новая игнорируется.
+  if grep -q '^KL_OWNER_EMAIL=' /etc/careerlab.env; then
+    sed -i 's|^KL_OWNER_EMAIL=.*|KL_OWNER_EMAIL=vi1191@bk.ru|' /etc/careerlab.env
+  else
+    echo 'KL_OWNER_EMAIL=vi1191@bk.ru' >> /etc/careerlab.env
+  fi
+  echo "  в /etc/careerlab.env задан KL_OWNER_EMAIL=vi1191@bk.ru"
+fi
 install -m 644 "$APP/deploy/careerlab.service" /etc/systemd/system/careerlab.service
 systemctl daemon-reload
 systemctl enable careerlab
@@ -122,8 +140,17 @@ ufw --force enable >/dev/null
 echo "== 7/8 HTTPS =="
 # Если DNS ещё не указывает на этот сервер, certbot не сможет проверить
 # домен. Это не повод валить установку: сайт уже работает по http.
+# Почта нужна, чтобы Let's Encrypt предупредил об истечении сертификата:
+# без неё сайт молча упадёт в «небезопасное соединение» через 90 дней.
+if [ -n "$CERTBOT_EMAIL" ]; then
+  CERTBOT_ARGS=(--email "$CERTBOT_EMAIL")
+else
+  CERTBOT_ARGS=(--register-unsafely-without-email)
+  echo "  почта не указана — об истечении сертификата никто не уведомит."
+  echo "  Повторите с почтой: sudo certbot --nginx -d $DOMAIN -d www.$DOMAIN -m ваша@почта.ru"
+fi
 if certbot --nginx -d "$DOMAIN" -d "www.$DOMAIN" \
-     --non-interactive --agree-tos --register-unsafely-without-email \
+     --non-interactive --agree-tos "${CERTBOT_ARGS[@]}" \
      --redirect; then
   echo "HTTPS включён."
 else

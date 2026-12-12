@@ -82,6 +82,10 @@ with sync_playwright() as p:
         # исправления пароля нажать было нечего.
         pg.fill("#authEmail", "proverka-live@example.test")
         pg.fill("#authPassword", "123")
+        # Поле повтора пароля есть только в новых версиях: на живом сайте,
+        # который ещё не обновлён, его нет. Заполняем, если оно есть.
+        if pg.locator("#authConfirm").count():
+            pg.fill("#authConfirm", "123")
         pg.evaluate("() => document.querySelector('#authSubmit').click()")
         pg.wait_for_timeout(600)
         check(pg.locator("#authError").is_visible(), "короткий пароль объяснён")

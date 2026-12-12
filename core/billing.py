@@ -129,6 +129,25 @@ def mark_paid(order_id: str, provider: str = "", receipt: str = "") -> bool:
     return True
 
 
+def mark_refunded(order_id: str, provider: str = "", receipt: str = "") -> bool:
+    """Пометить заказ возвращённым. Вызывать только из обработчика вебхука.
+
+    Журнал append-only, поэтому «возврат» — просто новая строка поверх
+    «оплачен»: latest_state берёт последнюю, и заказ перестаёт считаться
+    оплаченным в кассовой сводке.
+    """
+    if not RE_ORDER.match(order_id or ""):
+        return False
+    row = {"t": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+           "order": order_id, "status": "refunded"}
+    if provider:
+        row["provider"] = str(provider)[:20]
+    if receipt:
+        row["receipt"] = str(receipt)[:60]
+    _append(row)
+    return True
+
+
 # ------------------------------------------------------------------ чтение
 
 def _read_month(year: int, month: int) -> list[dict]:

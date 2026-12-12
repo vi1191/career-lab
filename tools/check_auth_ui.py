@@ -133,6 +133,16 @@ def main():
             page.fill("#authEmail", "ui@test.ru")
             page.fill("#authName", "Проверка")
             page.fill("#authPassword", "koroleva-2026")
+            check(page.is_visible("#authConfirm"),
+                  "при регистрации видно поле «Повторите пароль»")
+            # Опечатка в повторе ловится до отправки: иначе человек узнал бы
+            # о ней только на первом входе, когда пароль уже не восстановить.
+            page.fill("#authConfirm", "koroleva-2027")
+            page.click("#authSubmit")
+            page.wait_for_timeout(300)
+            check("не совпадают" in page.inner_text("#authError"),
+                  "несовпадение паролей объяснено")
+            page.fill("#authConfirm", "koroleva-2026")
             # Без согласия на обработку данных сервер регистрацию не делает.
             page.check("#consentData")
             page.click("#authSubmit")

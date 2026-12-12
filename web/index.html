@@ -453,6 +453,13 @@
     <label id="authNewRow" hidden>Новый пароль
       <input id="authNew" type="password" autocomplete="new-password">
     </label>
+    <!-- Повтор пароля — только при создании аккаунта. Опечатка в первом
+         вводе тогда заметна сразу, а не после первого же неудачного входа:
+         пароль в открытом виде не хранится, и «забыл» здесь означает
+         «набрал не то, что думал». -->
+    <label id="authConfirmRow" hidden>Повторите пароль
+      <input id="authConfirm" type="password" autocomplete="new-password">
+    </label>
     <p class="authNote" id="authResetNote" hidden>
       Придумайте новый пароль — он заменит старый.
     </p>

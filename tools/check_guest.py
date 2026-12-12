@@ -164,6 +164,7 @@ def main() -> int:
             page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
             page.fill("#authEmail", "gost@example.test")
             page.fill("#authPassword", "kl-Test-2026")
+            page.fill("#authConfirm", "kl-Test-2026")
             page.check("#consentData")
             page.click("#authSubmit")
             # Окно закрывается классом .hidden: ждём именно скрытого

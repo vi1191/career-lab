@@ -13,6 +13,9 @@ Environment=KL_MULTIUSER=1
 Environment=KL_DATA_DIR=/var/lib/careerlab
 # Адрес сайта: по нему ЮKassa строит ссылки на оплату и возврат.
 Environment=KL_SITE=https://kariernayalab.ru
+# Почта владельца: этот аккаунт получает роль owner и доступ к консоли
+# независимо от порядка регистрации. Значение задаётся в /etc/careerlab.env.
+#Environment=KL_OWNER_EMAIL=
 # Секреты (пароль почтового ящика, ключи ЮKassa) живут в отдельном файле,
 # а не в репозитории: он лежит в /etc/careerlab.env, права 600, и
 # установщик его не перезаписывает. Так обновление версии не стирает
@@ -27,9 +30,16 @@ RestartSec=3
 StandardOutput=journal
 StandardError=journal
 
-# Безопасность: без прав суперпользователя, только чтение /tmp
+# Безопасность: без прав суперпользователя, только чтение /tmp.
 NoNewPrivileges=true
 PrivateTmp=true
+# Система — только для чтения: приложение пишет лишь в свою папку данных.
+ProtectSystem=full
+ReadWritePaths=/var/lib/careerlab
+# Домашние каталоги и ядро приложению не нужны вовсе.
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
 
 [Install]
 WantedBy=multi-user.target

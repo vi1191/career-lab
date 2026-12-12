@@ -21,6 +21,10 @@ set KL_YOOKASSA_SECRET=
 rem Адрес сайта: по нему ЮKassa строит ссылки на оплату и возврат.
 set KL_SITE=https://kariernayalab.ru
 
+rem Почта владельца: этот аккаунт получает роль owner и доступ к консоли
+rem независимо от того, кто зарегистрировался первым на сервере.
+set KL_OWNER_EMAIL=vi1191@bk.ru
+
 rem Почта для чеков и писем (необязательно, но лучше задать):
 rem KL_SMTP_HOST=smtp.example.ru
 rem KL_SMTP_PORT=465

@@ -182,12 +182,12 @@ def make(note: str = "") -> dict:
                 base = os.path.join(DATA, folder)
                 for f in sorted(glob.glob(os.path.join(base, "*.jsonl"))):
                     z.write(f, os.path.join(folder, os.path.basename(f)))
-            # Доступ к консоли: без этих файлов после переезда консоль
-            # пришлось бы настраивать заново.
-            for f in ("admin.json", "admin_secret"):
-                src = os.path.join(DATA, f)
-                if os.path.isfile(src):
-                    z.write(src, f)
+            # Файлы доступа к консоли (admin.json, admin_secret) в копию
+            # НЕ кладутся: копии лежат на том же диске без шифрования, а
+            # внутри архива был бы ключ консоли владельца — утечка копии
+            # означала бы угон админки. После переезда консоль настраивается
+            # заново: sudo rm /var/lib/careerlab/admin.json и перезапуск
+            # службы — новый пароль появится в журнале (см. deploy/README.md).
             z.writestr(_MANIFEST, json.dumps(manifest, ensure_ascii=False,
                                              indent=2))
     finally:

@@ -183,6 +183,11 @@ def _cookie(headers, name: str) -> str:
 
 RE_IP = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$|^[0-9a-fA-F:]{3,45}$")
 
+# Вебхуки платёжной системы обрабатываются под общей блокировкой: два
+# параллельных уведомления одного заказа иначе могут одновременно пройти
+# проверку «ещё не оплачен» и дважды выдать тариф.
+_WEBHOOK_LOCK = threading.Lock()
+
 
 def _visitor_ip(headers, remote: str) -> str:
     """Адрес клиента для учёта попыток входа.
@@ -660,12 +665,11 @@ class Handler(BaseHTTPRequestHandler):
             accounts.note_attempt(key, failed=False)
             # Два письма сразу после регистрации. Первое — подтверждение
             # почты: без него у аккаунта нет пути назад, а оплата закрыта.
-            # Второе — приветственное: логин, пароль и благодарность, чтобы
-            # человеку было где вспомнить, чем он входил.
+            # Второе — приветственное: благодарность и что делать дальше.
+            # Пароля в нём нет: письмо с паролем — это второй экземпляр
+            # ключа в чужом почтовом ящике.
             self._send_email_confirm(user)
-            mailer.send_welcome(user.get("email") or "", user.get("email") or "",
-                                str(data.get("password") or ""),
-                                user.get("name") or "")
+            mailer.send_welcome(user.get("email") or "", user.get("name") or "")
             # Аккаунт ребёнка: письмо родителю со ссылкой подтверждения.
             # Если оно не ушло, человек всё равно продолжает работу —
             # школьный тариф бесплатный, ждать нечего, — а в профиле
@@ -795,11 +799,28 @@ class Handler(BaseHTTPRequestHandler):
         """
         if not payments.configured():
             return self._error("оплата не настроена", 503)
+        # Ограничение частоты: без него любой, кто знает адрес вебхука,
+        # заставляет сервер переспрашивать ЮKassa и засоряет журнал.
+        # Уведомлений от платёжки немного — 20 за 5 минут с адреса хватает.
+        key = "webhook:" + self._ip()
+        wait = accounts.hit(key)
+        if wait:
+            return self._json(
+                {"ok": False,
+                 "error": f"слишком много запросов, подождите {wait // 60 + 1} мин"},
+                429)
         if not isinstance(doc, dict):
             return self._error("плохое уведомление", 400)
         event = str(doc.get("event") or "")
         obj = doc.get("object") or {}
         pid = str(obj.get("id") or "") if isinstance(obj, dict) else ""
+
+        # Возврат средств: заказ помечается возвращённым, действие — в журнал.
+        # Тариф автоматически не снимается: это решение владельца, но возврат
+        # виден в кассе и журнале, и по нему можно принять решение вручную.
+        if event.startswith("refund."):
+            return self._refund_webhook(obj)
+
         if not pid or not event.startswith("payment."):
             # Не наше событие — отвечаем 200, иначе ЮKassa будет повторять.
             return self._json({"ok": True})
@@ -815,49 +836,68 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
 
         order_id = payments.order_from_payment(payment)
-        order = billing.find_order(order_id)
-        if not order:
-            audit.log("pay_ok", who="yookassa", ip=self._ip(),
-                      order=order_id, note="заказ не найден")
-            return self._json({"ok": True})
+        # Под блокировкой: два параллельных вебхука одного заказа не должны
+        # одновременно пройти проверку «ещё не оплачен» и дважды выдать тариф.
+        with _WEBHOOK_LOCK:
+            order = billing.find_order(order_id)
+            if not order:
+                audit.log("pay_ok", who="yookassa", ip=self._ip(),
+                          order=order_id, note="заказ не найден")
+                return self._json({"ok": True})
 
-        if str(order.get("status") or "") == "paid":
-            # Заказ уже оплачен. ЮKassa может прислать одно и то же
-            # уведомление повторно (ретраи, дубли) — без этой проверки
-            # каждый повтор продлевал бы тариф ещё на год бесплатно:
-            # grant_plan считает срок от текущего plan_until.
-            return self._json({"ok": True})
+            if str(order.get("status") or "") == "paid":
+                # Заказ уже оплачен. ЮKassa может прислать одно и то же
+                # уведомление повторно (ретраи, дубли) — без этой проверки
+                # каждый повтор продлевал бы тариф ещё на год бесплатно:
+                # grant_plan считает срок от текущего plan_until.
+                return self._json({"ok": True})
 
-        if not payments.is_paid(payment):
-            return self._json({"ok": True})
+            if not payments.is_paid(payment):
+                return self._json({"ok": True})
 
-        if payments.paid_amount(payment) < int(order.get("price") or 0):
-            audit.log("pay_ok", who="yookassa", ip=self._ip(),
-                      order=order_id, note="сумма меньше цены тарифа")
-            return self._json({"ok": True})
+            if payments.paid_amount(payment) < int(order.get("price") or 0):
+                audit.log("pay_ok", who="yookassa", ip=self._ip(),
+                          order=order_id, note="сумма меньше цены тарифа")
+                return self._json({"ok": True})
 
-        plan = str(order.get("plan") or "")
-        if plan not in billing.PLANS:
-            return self._json({"ok": True})
+            plan = str(order.get("plan") or "")
+            if plan not in billing.PLANS:
+                return self._json({"ok": True})
 
-        user = None
-        if order.get("user_id"):
-            try:
-                user = accounts.by_id(int(order["user_id"]))
-            except (TypeError, ValueError):
-                user = None
-        if not user and order.get("email"):
-            user = accounts.by_email(str(order["email"]))
-        if not user:
-            audit.log("pay_ok", who="yookassa", ip=self._ip(),
-                      order=order_id, note="аккаунт для заказа не найден")
-            return self._json({"ok": True})
+            user = None
+            if order.get("user_id"):
+                try:
+                    user = accounts.by_id(int(order["user_id"]))
+                except (TypeError, ValueError):
+                    user = None
+            if not user and order.get("email"):
+                user = accounts.by_email(str(order["email"]))
+            if not user:
+                audit.log("pay_ok", who="yookassa", ip=self._ip(),
+                          order=order_id, note="аккаунт для заказа не найден")
+                return self._json({"ok": True})
 
-        days = int(billing.PLANS[plan].get("period_days") or billing.PERIOD_DAYS)
-        billing.mark_paid(order_id, provider="yookassa", receipt=pid)
-        accounts.grant_plan(user["id"], plan, days)
-        audit.log("pay_ok", who=str(user.get("email") or ""), ip=self._ip(),
-                  order=order_id, plan=plan, days=days)
+            days = int(billing.PLANS[plan].get("period_days") or billing.PERIOD_DAYS)
+            billing.mark_paid(order_id, provider="yookassa", receipt=pid)
+            accounts.grant_plan(user["id"], plan, days)
+            audit.log("pay_ok", who=str(user.get("email") or ""), ip=self._ip(),
+                      order=order_id, plan=plan, days=days)
+        return self._json({"ok": True})
+
+    def _refund_webhook(self, obj: dict):
+        """Уведомление о возврате: пометить заказ возвращённым, записать в журнал.
+
+        В объекте возврата — номер платежа, а не заказа: переспрашиваем
+        ЮKassa, чтобы получить metadata с номером заказа.
+        """
+        pay_id = str(obj.get("payment_id") or "") if isinstance(obj, dict) else ""
+        payment = payments.fetch_payment(pay_id) if pay_id else None
+        order_id = payments.order_from_payment(payment) if payment else ""
+        order = billing.find_order(order_id) if order_id else None
+        if order and str(order.get("status") or "") == "paid":
+            billing.mark_refunded(order_id, provider="yookassa", receipt=pay_id)
+            audit.log("pay_refund", who="yookassa", ip=self._ip(),
+                      order=order_id, note="платёж возвращён")
         return self._json({"ok": True})
 
     def _origin(self) -> str:
