@@ -513,11 +513,23 @@ EMAIL_DAYS = 1
 
 
 def email_status(user: dict | None) -> dict:
-    """Подтверждена ли почта и нужно ли её подтверждать."""
+    """Подтверждена ли почта и нужно ли её подтверждать.
+
+    Для ребёнка младше 14 подтверждение почты не требуется: аккаунт
+    активирует код родителя, а оплата ребёнку <14 и так закрыта — значит,
+    ссылка «подтвердите почту» была бы лишним дублем. Поэтому для таких
+    аккаунтов needed=False и плашка «подтвердите почту» не показывается.
+    """
     if not user:
         return {"needed": False, "confirmed": False, "email": "",
                 "confirmed_at": ""}
     confirmed_at = user.get("email_confirmed_at") or ""
+    # Младше 14: почту подтверждает не ребёнок, а код родителя — ссылка не
+    # нужна, оплата ребёнку <14 недоступна.
+    if needs_parent(user):
+        return {"needed": False, "confirmed": False,
+                "email": user.get("email") or "",
+                "confirmed_at": confirmed_at}
     return {
         "needed": True,
         "confirmed": bool(confirmed_at),
