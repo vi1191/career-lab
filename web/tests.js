@@ -5,6 +5,7 @@
 (function () {
   const T = {
     bank: null,
+    bankFor: null,   // для какого аккаунта загружен банк (см. ensureBank)
     running: null,   // { key, answers, page, startedAt, timer }
     lastDecode: null, // { key, decode } — показывать после коммита
   };
@@ -28,13 +29,27 @@
 
   function profileAge() {
     const b = (state.profile && state.profile.birth) || {};
-    const y = +b.year || 0;
+    // Отдельного поля «year» в анкете нет: год живёт внутри даты «ГГГГ-ММ-ДД».
+    // Раньше здесь читали b.year, он всегда был undefined, и возраст не
+    // определялся никогда — школьнику рисовали заголовок «Взрослый (18+ лет)».
+    const y = +String(b.date || "").slice(0, 4);
     if (!y) return null;
     return new Date().getFullYear() - y;
   }
 
   // Разделение по году рождения: школьник — примерно 10–18 лет (5–11 класс).
+  // Главное правило задаёт сервер: /api/tests отдаёт только положенные
+  // наборы, и по ключам в ответе видно, школьные это или взрослые. Возраст
+  // профиля — запасной вариант, пока банк не загружен или показаны оба набора.
   function isKid() {
+    const keys = allowedKeys();
+    if (keys) {
+      const has = (list) => keys.some((k) => list.some((d) => d.key === k));
+      const kid = has(KID);
+      const adult = has(ADULT);
+      if (kid && !adult) return true;
+      if (adult && !kid) return false;
+    }
     const age = profileAge();
     return age !== null && age >= 10 && age <= 18;
   }
@@ -45,6 +60,23 @@
   function allowedKeys() {
     const keys = T.bank ? Object.keys(T.bank) : [];
     return keys.length ? keys : null;
+  }
+
+  // Набор зависит от входа: гостю сервер отдаёт все тесты, школьнику — только
+  // детские. Страница живёт без перезагрузки (регистрация и вход идут в
+  // модалке), поэтому банк перезапрашивается, когда меняется аккаунт, —
+  // иначе у вошедшего школьника оставался гостевой набор со взрослыми тестами.
+  function authKey() {
+    const a = window.auth || {};
+    if (!a.multiuser) return "solo";
+    return a.user ? "u" + a.user.id : "guest";
+  }
+
+  function ensureBank() {
+    const key = authKey();
+    if (T.bank && T.bankFor === key) return;
+    T.bankFor = key;
+    api.get("/api/tests").then((b) => { T.bank = b; renderCards(); }).catch(() => {});
   }
 
   // «Полный доступ» (бывший «режим хозяина»): снимает возрастное разделение.
@@ -94,6 +126,7 @@
   function renderCards() {
     const box = $("#testCards");
     if (!box) return;
+    ensureBank();
     box.innerHTML = "";
 
     const set = activeSet();
@@ -418,11 +451,15 @@
   };
 
   // The bank is small; prefetch it once so "Начать" feels instant.
+  // bankFor запоминаем: если к моменту отрисовки аккаунт окажется другим
+  // (гость вошёл), ensureBank перезапросит набор.
+  function prefetchBank() {
+    api.get("/api/tests").then((b) => { T.bank = b; T.bankFor = authKey(); })
+      .catch(() => {});
+  }
   if (document.readyState !== "loading") {
-    api.get("/api/tests").then((b) => { T.bank = b; }).catch(() => {});
+    prefetchBank();
   } else {
-    document.addEventListener("DOMContentLoaded", () => {
-      api.get("/api/tests").then((b) => { T.bank = b; }).catch(() => {});
-    });
+    document.addEventListener("DOMContentLoaded", prefetchBank);
   }
 })();

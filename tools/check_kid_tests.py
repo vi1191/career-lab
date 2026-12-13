@@ -1,0 +1,157 @@
+"""Проверка: школьник видит школьные тесты, в том числе после входа без перезагрузки.
+
+Регрессия: возраст читался из несуществующего поля birth.year, поэтому
+isKid() всегда возвращал false и школьнику рисовался заголовок
+«Взрослый (18+ лет)». Плюс банк тестов грузился один раз при открытии
+страницы — если человек входил в модалке (без перезагрузки), у него
+оставался гостевой набор со взрослыми тестами.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = 8027
+BASE = f"http://127.0.0.1:{PORT}/"
+EMAIL = "kid-test@example.com"
+PASSWORD = "kidpass123"
+
+
+def start_server():
+    data_dir = tempfile.mkdtemp(prefix="careerlab_kid_")
+    env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
+               KL_MULTIUSER="1", KL_OWNER_EMAIL="owner@example.com",
+               PYTHONIOENCODING="utf-8", KL_RESET_LOG_FULL="1")
+    py = ROOT / ".venv" / "Scripts" / "python.exe"
+    if not py.exists():
+        py = Path(sys.executable)
+    log = open(Path(data_dir) / "server.log", "w", encoding="utf-8")
+    proc = subprocess.Popen([str(py), str(ROOT / "app.py"), "--no-browser"],
+                            cwd=str(ROOT), env=env, stdout=log,
+                            stderr=subprocess.STDOUT)
+    for _ in range(80):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/auth/me",
+                                   timeout=2).read()
+            return proc, data_dir
+        except Exception:
+            time.sleep(0.25)
+    proc.terminate()
+    raise RuntimeError("сервер не поднялся")
+
+
+def api(path, payload=None, token=None):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{PORT}{path}",
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Content-Type": "application/json",
+                 "Cookie": f"kl_session={token}"} if token else
+        {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode())
+
+
+def main() -> int:
+    fails: list[str] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        print(("  ok   " if ok else "  FAIL ") + name + (f"  [{detail}]" if detail else ""))
+        if not ok:
+            fails.append(name)
+
+    proc, data_dir = start_server()
+    try:
+        # Ребёнок 11 лет: регистрация через API, подтверждение кодов напрямую в БД.
+        api("/api/auth/register", {"email": EMAIL, "password": PASSWORD,
+                                   "name": "Миша", "birth_date": "2015-11-11",
+                                   "consent_data": True, "consent_news": False,
+                                   "parent_email": "parent@example.com"})
+        sys.path.insert(0, str(ROOT))
+        os.environ["KL_DATA_DIR"] = data_dir
+        from core import accounts, db
+        conn = db._connect()
+        row = conn.execute("SELECT id FROM users WHERE email=?", (EMAIL,)).fetchone()
+        uid = row["id"]
+        codes = conn.execute(
+            "SELECT child_code_hash, parent_code_hash FROM parent_codes WHERE user_id=?",
+            (uid,)).fetchall()
+        print("  коды созданы:", len(codes))
+        conn.execute("UPDATE users SET email_confirmed_at=datetime('now'), "
+                     "parent_confirmed_at=datetime('now') WHERE id=?", (uid,))
+        token = accounts.new_session(uid)
+
+        bank_guest = api("/api/tests")
+        bank_kid = api("/api/tests", token=token)
+        print("  банк гостя:", sorted(bank_guest.keys()))
+        print("  банк ребёнка:", sorted(bank_kid.keys()))
+        check("сервер отдаёт школьнику только детские наборы",
+              sorted(bank_kid.keys()) == ["riasec_k1", "riasec_k2"],
+              str(sorted(bank_kid.keys())))
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(bypass_csp=True, viewport={"width": 1400, "height": 900})
+            # 1. Открываем как гость: банк грузится полный.
+            page.goto(BASE, wait_until="networkidle", timeout=60000)
+            page.wait_for_timeout(1200)
+            guest_cards = page.evaluate(
+                "() => [...document.querySelectorAll('#testCards .testCard .t')]"
+                ".map((e) => e.textContent)")
+            print("  карточки гостя:", guest_cards)
+            # 2. Входим в аккаунт ребёнка через форму — без перезагрузки,
+            #    как это делает человек. Гостевой банк при этом уже загружен.
+            page.click("#guestLogin")
+            page.wait_for_timeout(400)
+            page.fill("#authEmail", EMAIL)
+            page.fill("#authPassword", PASSWORD)
+            page.click("#authSubmit")
+            page.wait_for_timeout(1500)
+            page.evaluate("() => { const b = document.querySelector('[data-view=tests]');"
+                          " if (b) b.click(); }")
+            page.wait_for_timeout(1500)
+            hdr = page.evaluate(
+                "() => { const h = document.querySelector('#testCards .testGroupHdr');"
+                " return h ? h.textContent : null; }")
+            cards = page.evaluate(
+                "() => [...document.querySelectorAll('#testCards .testCard .t')]"
+                ".map((e) => e.textContent)")
+            body = page.evaluate("() => document.querySelector('#view-tests').innerText")
+            check("заголовок «Школьник»", hdr == "Школьник (10–18 лет)", str(hdr))
+            check("карточки только школьные",
+                  cards == ["Хочу пробовать · 5–8 класс", "Кем быть · 9–11 класс"], str(cards))
+            check("серой группы взрослых тестов нет",
+                  page.evaluate("() => document.querySelectorAll('#testCards .testCard.disabled').length") == 0,
+                  "")
+            check("нет недоступных карточек со взрослыми наборами",
+                  "Недоступен" not in body, "")
+            page.screenshot(path=str(ROOT / "tools" / "shots" / "kid_tests.png"),
+                            full_page=False)
+            browser.close()
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+        shutil.rmtree(data_dir, ignore_errors=True)
+
+    print()
+    if fails:
+        print("ПРОВАЛЕНО:", ", ".join(fails))
+        return 1
+    print("Все проверки пройдены")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

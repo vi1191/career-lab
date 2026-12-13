@@ -1791,6 +1791,26 @@ label.check input[type="checkbox"] {
 .codeLabel input {
   width: 100%; letter-spacing: 6px; font-size: 18px; font-weight: 700;
   text-align: center; padding: 8px 10px;
+  /* Рамка яркая: пока идёт подтверждение, заполнить нужно ровно эти два поля,
+     и на тёмном фоне тонкая серая линия их не находила. Свой код — голубой,
+     код родителя — жёлтый: письма разные, и поля не путаются между собой. */
+  border: 2px solid var(--accent);
+  background: rgba(56, 189, 248, .1);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .12);
+}
+.codeLabel input::placeholder { letter-spacing: normal; color: var(--muted); }
+.codeLabel input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, .28);
+}
+#parentCode {
+  border-color: var(--warn);
+  background: rgba(251, 191, 36, .1);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, .12);
+}
+#parentCode:focus {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, .28);
 }
 #parentCodeSubmit { width: 100%; padding: 9px 10px; }
 .linkBtn {
