@@ -120,20 +120,26 @@
         Ошиблись в годе — напишите на
         <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
       </p>
-      <!-- Подтверждение родителя кодом: родитель получает 4-значный код на
-           почту и сообщает его ребёнку. Ребёнок вводит код здесь — согласие
-           засчитывается, и анкета сохраняется. -->
+      <!-- Подтверждение двумя кодами (ребёнок <14): каждый получает свой
+           4-значный код на свою почту. Код ребёнка подтверждает его почту,
+           код родителя — согласие на обработку данных. -->
       <div class="parentNote" id="parentNote" hidden>
         <p class="hint" style="margin:0 0 8px">
-          Родителю отправлен 4-значный код на <b id="parentNoteEmail"></b>.
-          Введите его, чтобы сохранить анкету.
-          <button type="button" class="linkBtn" id="parentResend">Отправить ещё раз</button>
+          Введите два кода из писем — каждый подтверждает свою часть.
+          Коды приходят раздельно: вам и родителю.
+          <button type="button" class="linkBtn" id="parentResend">Отправить заново</button>
         </p>
-        <div class="parentCodeRow">
+        <label class="codeLabel">
+          <span>Код из письма на вашу почту</span>
+          <input id="childCode" type="text" inputmode="numeric" maxlength="4"
+                 autocomplete="one-time-code" placeholder="4 цифры">
+        </label>
+        <label class="codeLabel">
+          <span>Код от родителя</span>
           <input id="parentCode" type="text" inputmode="numeric" maxlength="4"
-                 autocomplete="one-time-code" placeholder="Код из письма">
-          <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
-        </div>
+                 autocomplete="one-time-code" placeholder="4 цифры">
+        </label>
+        <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
         <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
       </div>
       <!-- Почта аккаунта. Пока не подтверждена, доступ работает, а оплата

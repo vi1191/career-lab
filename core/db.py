@@ -126,16 +126,19 @@ CREATE TABLE IF NOT EXISTS parent_consents (
 );
 CREATE INDEX IF NOT EXISTS idx_parent_user ON parent_consents(user_id);
 
--- Код подтверждения родителя (вместо ссылки). Родитель получает 4-значный
--- код на почту и сообщает его ребёнку; ребёнок вводит код в своём аккаунте.
--- Хранится отпечаток кода, а не сам код: утёкшая база не даёт готовых кодов.
--- Одна активная строка на пользователя (PRIMARY KEY по user_id).
+-- Коды подтверждения для ребёнка младше 14. Два независимых 4-значных кода:
+-- child_code_hash подтверждает почту ребёнка (уходит на его почту),
+-- parent_code_hash подтверждает согласие родителя (уходит на почту родителя).
+-- Хранятся отпечатки, а не сами коды: утёкшая база не даёт готовых кодов.
+-- Ребёнок не может подделать подтверждение родителя (нет доступа к его почте)
+-- и наоборот. Одна активная строка на пользователя (PRIMARY KEY по user_id).
 CREATE TABLE IF NOT EXISTS parent_codes (
-    user_id      INTEGER PRIMARY KEY,
-    code_hash    TEXT NOT NULL,
-    parent_email TEXT NOT NULL,
-    created_at   TEXT NOT NULL,
-    expires_at   TEXT NOT NULL,
+    user_id          INTEGER PRIMARY KEY,
+    child_code_hash  TEXT,
+    parent_code_hash TEXT,
+    parent_email     TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    expires_at       TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -234,6 +237,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
     if "email_confirmed_at" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN email_confirmed_at TEXT")
+
+    # Коды подтверждения: схема сменилась с одного 4-значного кода на два
+    # независимых (ребёнку и родителю). Старая таблица с колонкой code_hash
+    # несовместима: код живёт сутки и пересоздаётся при любой отправке,
+    # поэтому её безопасно удалить и создать заново.
+    pc_cols = {row["name"] for row in conn.execute("PRAGMA table_info(parent_codes)")}
+    if pc_cols and "child_code_hash" not in pc_cols:
+        conn.execute("DROP TABLE parent_codes")
+        conn.executescript(SCHEMA)
 
 
 def close_thread() -> None:

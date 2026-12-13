@@ -590,8 +590,8 @@ def confirm_email(token: str) -> dict | None:
 # ------------------------------------------------------- согласие родителя
 #
 # Подросток заводит аккаунт сам, а подтверждение приходит со взрослой почты.
-# Родителю уходит 4-значный код (см. create_parent_code ниже), ребёнок
-# вводит его в своём аккаунте — переходить по ссылке не нужно.
+# Ребёнку и родителю уходит по 4 цифры (см. create_parent_codes ниже);
+# ребёнок вводит оба кода в своём аккаунте — переходить по ссылке не нужно.
 
 def needs_parent(user: dict | None) -> bool:
     """Требуется ли подтверждение родителя этому аккаунту.
@@ -611,13 +611,22 @@ def needs_parent(user: dict | None) -> bool:
 def parent_status(user: dict | None) -> dict:
     """Коротко: нужна ли отметка родителя и стоит ли она."""
     if not user:
-        return {"needed": False, "email": "", "confirmed": False}
+        return {"needed": False, "email": "", "confirmed": False,
+                "child_pending": False, "parent_pending": False}
     confirmed = bool(user.get("parent_confirmed_at"))
+    # Какие коды ещё ждут ввода: почта ребёнка и согласие родителя — отдельно.
+    email_ok = bool(user.get("email_confirmed_at"))
+    state = parent_codes_state(user["id"]) if needs_parent(user) else \
+        {"child": False, "parent": False, "active": False}
     return {
         "needed": needs_parent(user),
         "email": user.get("parent_email") or "",
         "confirmed": confirmed,
         "confirmed_at": user.get("parent_confirmed_at") or "",
+        # Код ребёнка ждёт ввода, пока почта не подтверждена и код жив.
+        "child_pending": bool(state["child"] and not email_ok),
+        # Код родителя ждёт ввода, пока согласие не подтверждено и код жив.
+        "parent_pending": bool(state["parent"] and not confirmed),
     }
 
 
@@ -710,58 +719,64 @@ def access_state(user: dict | None) -> dict:
     return {"ok": True}
 
 
-# ------------------------------------------------- код подтверждения родителя
+# -------------------------------------------- коды подтверждения (ребёнок <14)
 #
-# Схема для младше 14: родитель получает на почту 4-значный код и сообщает
-# его ребёнку; ребёнок вводит код в своём аккаунте. Подтверждение не требует
-# перехода по ссылке и работает сразу — школьный тариф бесплатный, ждать
-# перехода родителя незачем. Код одноразовый и живёт сутки.
+# Схема для младше 14: два независимых 4-значных кода.
+#   * child_code  — уходит на почту ребёнка, подтверждает его почту;
+#   * parent_code — уходит на почту родителя, подтверждает согласие (152-ФЗ).
+# Ребёнок вводит оба в своём аккаунте. Разделение нужно, чтобы никто не мог
+# подделать чужую половину: ребёнок не видит почту родителя, родитель — почту
+# ребёнка. Оба кода одноразовые и живут сутки.
 
 PARENT_CODE_HOURS = 24
 
 
-def _hash_parent_code(user_id: int, code: str) -> str:
-    """Отпечаток кода с привязкой к аккаунту.
+def _hash_parent_code(user_id: int, code: str, kind: str) -> str:
+    """Отпечаток кода с привязкой к аккаунту и его виду (child/parent).
 
     Сам код в базу не пишем: 4 цифры подобрать перебором легко, а отпечаток
-    с user_id внутри — нет. Привязка к аккаунту не даёт сравнению иметь
-    смысл между разными пользователями.
+    с user_id и kind внутри — нет. Привязка не даёт коду ребёнка совпасть
+    с кодом родителя при одинаковых цифрах.
     """
-    return hashlib.sha256(f"{user_id}:{code}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{user_id}:{kind}:{code}".encode("utf-8")).hexdigest()
 
 
-def create_parent_code(user_id: int) -> str | None:
-    """Создать 4-значный код подтверждения. None — нет почты родителя."""
+def _new_4digit() -> str:
+    return f"{secrets.randbelow(10000):04d}"
+
+
+def create_parent_codes(user_id: int) -> dict | None:
+    """Создать два кода (ребёнку и родителю). None — нет почты родителя.
+
+    Возвращает {"child": "1234", "parent": "5678"} — вызывающий код сам
+    решает, какое письмо куда отправить.
+    """
     user = by_id(user_id)
     if not user:
         return None
     parent_email = (user.get("parent_email") or "").strip().lower()
     if not parent_email:
         return None
-    code = f"{secrets.randbelow(10000):04d}"
+    child_code = _new_4digit()
+    parent_code = _new_4digit()
     now = _now()
     expires = (datetime.now() + timedelta(hours=PARENT_CODE_HOURS)
                ).strftime("%Y-%m-%dT%H:%M:%S")
     conn = db._connect()
-    # Прежний код гасим: новая отправка не должна конфликтовать со старой.
+    # Прежние коды гасим: новая отправка не должна конфликтовать со старой.
     conn.execute(
         """INSERT OR REPLACE INTO parent_codes
-           (user_id, code_hash, parent_email, created_at, expires_at)
-           VALUES (?,?,?,?,?)""",
-        (user_id, _hash_parent_code(user_id, code), parent_email, now, expires))
-    return code
+           (user_id, child_code_hash, parent_code_hash, parent_email,
+            created_at, expires_at)
+           VALUES (?,?,?,?,?,?)""",
+        (user_id, _hash_parent_code(user_id, child_code, "child"),
+         _hash_parent_code(user_id, parent_code, "parent"),
+         parent_email, now, expires))
+    return {"child": child_code, "parent": parent_code}
 
 
-def verify_parent_code(user_id: int, code: str) -> dict | None:
-    """Проверить код и отметить согласие. None — код неверен или истёк.
-
-    Верный код подтверждает сразу два факта: согласие родителя (152-ФЗ) и
-    подлинность почты ребёнка. Логика: код пришёл на почту родителя —
-    значит, и адрес ребёнка указан настоящим, иначе родитель не получил бы
-    письмо. Поэтому здесь же помечаем почту ребёнка подтверждённой:
-    отдельная ссылка ему не нужна, но потеря accounта из-за «забыл пароль»
-    на липкий адрес закрыта.
-    """
+def _check_code(user_id: int, code: str, kind: str) -> dict | None:
+    """Проверить один код нужного вида. None — неверен, истёк или не нужен."""
     code = (code or "").strip()
     if not code.isdigit() or len(code) != 4:
         return None
@@ -770,37 +785,82 @@ def verify_parent_code(user_id: int, code: str) -> dict | None:
                        (user_id,)).fetchone()
     if not row:
         return None
-    if row["code_hash"] != _hash_parent_code(user_id, code):
-        return None
     if datetime.now() > datetime.strptime(row["expires_at"],
                                           "%Y-%m-%dT%H:%M:%S"):
         return None
+    col = "child_code_hash" if kind == "child" else "parent_code_hash"
+    stored = row[col]
+    if not stored:
+        # Этот код уже использован (поле очищено) — повторно не принимаем.
+        return None
+    if stored != _hash_parent_code(user_id, code, kind):
+        return None
+    return {"row": row}
+
+
+def verify_child_code(user_id: int, code: str) -> dict | None:
+    """Подтвердить почту ребёнка его кодом. None — код неверен или истёк."""
+    res = _check_code(user_id, code, "child")
+    if not res:
+        return None
+    conn = db._connect()
     now = _now()
-    # Согласие родителя + автоматическое подтверждение почты ребёнка.
-    conn.execute(
-        "UPDATE users SET parent_confirmed_at=?, email_confirmed_at=? WHERE id=?",
-        (now, now, user_id))
+    # Почта ребёнка подтверждена; код ребёнка гасим (поле в NULL).
+    conn.execute("UPDATE users SET email_confirmed_at=? WHERE id=?",
+                 (now, user_id))
     conn.execute(
         """INSERT OR IGNORE INTO email_confirmations
            (token, user_id, email, created_at, confirmed_at)
            VALUES (?,?,?,?,?)""",
         (f"auto-{user_id}", user_id,
          (by_id(user_id) or {}).get("email") or "", now, now))
-    # Код одноразовый: после успеха удаляем, чтобы нельзя было переиспользовать.
-    conn.execute("DELETE FROM parent_codes WHERE user_id=?", (user_id,))
-    return {"user_id": user_id, "parent_email": row["parent_email"],
+    conn.execute("UPDATE parent_codes SET child_code_hash=NULL WHERE user_id=?",
+                 (user_id,))
+    _cleanup_codes(user_id)
+    return {"kind": "child", "confirmed_at": now}
+
+
+def verify_parent_code(user_id: int, code: str) -> dict | None:
+    """Подтвердить согласие родителя его кодом. None — код неверен или истёк."""
+    res = _check_code(user_id, code, "parent")
+    if not res:
+        return None
+    conn = db._connect()
+    now = _now()
+    conn.execute("UPDATE users SET parent_confirmed_at=? WHERE id=?",
+                 (now, user_id))
+    conn.execute("UPDATE parent_codes SET parent_code_hash=NULL WHERE user_id=?",
+                 (user_id,))
+    _cleanup_codes(user_id)
+    return {"kind": "parent", "parent_email": res["row"]["parent_email"],
             "confirmed_at": now}
 
 
-def parent_code_active(user_id: int) -> bool:
-    """Есть ли у аккаунта живой код — для фронта «код отправлен, ждём ввода»."""
+def _cleanup_codes(user_id: int) -> None:
+    """Удалить строку кодов, когда оба уже использованы."""
     conn = db._connect()
-    row = conn.execute("SELECT expires_at FROM parent_codes WHERE user_id=?",
-                       (user_id,)).fetchone()
+    row = conn.execute(
+        "SELECT child_code_hash, parent_code_hash FROM parent_codes WHERE user_id=?",
+        (user_id,)).fetchone()
+    if row and not row["child_code_hash"] and not row["parent_code_hash"]:
+        conn.execute("DELETE FROM parent_codes WHERE user_id=?", (user_id,))
+
+
+def parent_codes_state(user_id: int) -> dict:
+    """Что ещё ждёт ввода: {"child": bool, "parent": bool, "active": bool}."""
+    conn = db._connect()
+    row = conn.execute(
+        "SELECT child_code_hash, parent_code_hash, expires_at FROM parent_codes "
+        "WHERE user_id=?", (user_id,)).fetchone()
     if not row:
-        return False
-    return datetime.now() <= datetime.strptime(row["expires_at"],
-                                               "%Y-%m-%dT%H:%M:%S")
+        return {"child": False, "parent": False, "active": False}
+    alive = datetime.now() <= datetime.strptime(row["expires_at"],
+                                                "%Y-%m-%dT%H:%M:%S")
+    return {
+        "child": bool(alive and row["child_code_hash"]),
+        "parent": bool(alive and row["parent_code_hash"]),
+        "active": bool(alive),
+    }
 
 
 # ------------------------------------------------------------------ сессии

@@ -1783,15 +1783,16 @@ label.check input[type="checkbox"] {
 .parentBlock label { margin-top: 8px; }
 .parentNote { margin-top: 8px; }
 .parentNote[hidden] { display: none; }
-/* Ввод кода родителя: поле + кнопка в одну строку. */
-.parentCodeRow { display: flex; gap: 8px; }
-.parentCodeRow input {
-  flex: 1 1 auto; min-width: 0; letter-spacing: 6px; font-size: 18px;
-  text-align: center; font-weight: 700;
+/* Два поля кодов: подпись + поле в столбик, поля короткие и крупные. */
+.codeLabel { display: block; margin: 0 0 10px; }
+.codeLabel span {
+  display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px;
 }
-.parentCodeRow button { flex: 0 0 auto; }
-.parentCodeRow input, .parentCodeRow button { padding: 8px 10px; }
-.parentCodeRow[hidden] { display: none; }
+.codeLabel input {
+  width: 100%; letter-spacing: 6px; font-size: 18px; font-weight: 700;
+  text-align: center; padding: 8px 10px;
+}
+#parentCodeSubmit { width: 100%; padding: 9px 10px; }
 .linkBtn {
   margin-left: 6px; padding: 0; background: none; border: 0;
   color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;

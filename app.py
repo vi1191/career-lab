@@ -635,18 +635,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return
 
-    def _send_parent_code(self, user: dict) -> bool:
-        """Создать 4-значный код и отправить его родителю. True — письмо ушло.
+    def _send_parent_code(self, user: dict) -> dict:
+        """Создать два кода и отправить: ребёнку — его, родителю — его.
 
-        Родитель сообщает код ребёнку, тот вводит его в аккаунте — переходить
-        по ссылке не нужно. Так подтверждение работает сразу и не зависит от
-        того, дошло ли письмо до почты родителя.
+        Возвращает {"child": bool, "parent": bool} — что реально ушло.
+        Разделение кодов нужно, чтобы никто не мог подделать чужую половину:
+        ребёнок не видит почту родителя, родитель — почту ребёнка.
         """
-        code = accounts.create_parent_code(user["id"])
-        if not code:
-            return False
-        return mailer.send_parent_code(
-            user.get("parent_email") or "", code, user.get("name") or "")
+        codes = accounts.create_parent_codes(user["id"])
+        if not codes:
+            return {"child": False, "parent": False}
+        child_sent = mailer.send_child_code(
+            user.get("email") or "", codes["child"], user.get("name") or "")
+        parent_sent = mailer.send_parent_code(
+            user.get("parent_email") or "", codes["parent"],
+            user.get("name") or "")
+        return {"child": child_sent, "parent": parent_sent}
 
     def _auth_routes(self, path: str, data: dict):
         """POST-маршруты входа и регистрации."""
@@ -680,16 +684,17 @@ class Handler(BaseHTTPRequestHandler):
             mailer.send_welcome(user.get("email") or "", user.get("name") or "")
             parent = accounts.parent_status(user)
             if parent["needed"] and not parent["confirmed"]:
-                # Ребёнок младше 14: аккаунт активирует код родителя, поэтому
-                # письмо «подтвердите почту» не шлём — это был бы лишний шаг,
-                # дублирующий ввод кода. Родителю уходит код подтверждения;
-                # он сообщает его ребёнку, тот вводит в аккаунте.
+                # Ребёнок младше 14: два кода — ребёнку (его почта) и родителю
+                # (согласие). Ребёнок вводит оба в своём аккаунте.
                 self._send_parent_code(user)
             else:
                 # Взрослый и подросток 14+: подтверждение своей почты нужно —
                 # без него у аккаунта нет пути назад, а оплата закрыта.
                 self._send_email_confirm(user)
-            return self._json({"ok": True, "user": user, "parent": parent},
+            # Статус перечитываем: после отправки появились флаги ожидания кодов.
+            fresh = accounts.by_id(user["id"])
+            parent = accounts.parent_status(fresh)
+            return self._json({"ok": True, "user": fresh, "parent": parent},
                               extra=[("Set-Cookie",
                                       self._session_cookie(accounts.new_session(user["id"])))])
 
@@ -727,15 +732,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False,
                                    "error": "у аккаунта нет почты родителя"}, 400)
             sent = self._send_parent_code(user)
+            ok = sent["child"] or sent["parent"]
             return self._json({
-                "ok": True, "sent": sent,
-                "note": "код отправлен родителю" if sent else
-                        "письмо не ушло — проверьте настройки почты",
+                "ok": True, "sent": ok, "sent_detail": sent,
+                "note": "коды отправлены (ребёнку и родителю)" if ok else
+                        "письма не ушли — проверьте настройки почты",
             })
 
         if path == "/api/auth/parent/code":
-            # Ребёнок вводит 4-значный код, который родитель получил на почту.
-            # Верный код отмечает согласие родителя и открывает сохранение анкеты.
+            # Ребёнок вводит два 4-значных кода: свой (из письма на его почту)
+            # и родительский (из письма родителю). Поля приходят отдельно:
+            # code_child и code_parent; каждый подтверждает свою половину.
             need = self._auth_required()
             if need:
                 return need
@@ -744,22 +751,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True,
                                    "note": "подтверждение родителя не требуется",
                                    "parent": accounts.parent_status(user)})
-            if accounts.parent_status(user)["confirmed"]:
-                return self._json({"ok": True, "note": "согласие уже подтверждено",
-                                   "parent": accounts.parent_status(user)})
-            res = accounts.verify_parent_code(user["id"],
-                                              str(data.get("code") or ""))
-            if not res:
-                return self._json(
-                    {"ok": False,
-                     "error": "код не верен или истёк — попросите родителя "
-                              "отправить новый"}, 400)
-            # Статус перечитываем из базы: verify_parent_code только что
-            # поставил отметку, а старый словарь user её ещё не содержит.
+            code_child = str(data.get("code_child") or "").strip()
+            code_parent = str(data.get("code_parent") or "").strip()
+            notes = []
+            errors = []
+            # Код ребёнка: подтверждает почту. Если почта уже подтверждена —
+            # просто пропускаем.
+            if code_child:
+                if accounts.verify_child_code(user["id"], code_child):
+                    notes.append("почта подтверждена")
+                else:
+                    errors.append("код из письма на вашу почту не верен или истёк")
+            # Код родителя: подтверждает согласие.
+            if code_parent:
+                if accounts.verify_parent_code(user["id"], code_parent):
+                    notes.append("согласие родителя подтверждено")
+                else:
+                    errors.append("код родителя не верен или истёк")
             fresh = accounts.by_id(user["id"])
+            parent = accounts.parent_status(fresh)
+            if errors:
+                return self._json({"ok": False, "error": "; ".join(errors),
+                                   "parent": parent}, 400)
             return self._json({"ok": True,
-                               "note": "согласие родителя подтверждено",
-                               "parent": accounts.parent_status(fresh)})
+                               "note": "; ".join(notes) or "готово",
+                               "parent": parent})
 
         if path == "/api/auth/email/resend":
             # Письмо с подтверждением могло не дойти или потеряться.

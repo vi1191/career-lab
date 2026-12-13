@@ -2103,9 +2103,9 @@ function paintParentBlock() {
   const why = $("#parentWhy");
   if (why) why.textContent =
     `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
-    "даёт родитель или законный представитель. Родителю на указанную почту " +
-    "придёт 4-значный код: сообщите его ребёнку, и он введёт код в аккаунте. " +
-    "Аккаунт создаётся сразу, школьный тариф бесплатный.";
+    "даёт родитель или законный представитель. На вашу почту и на почту " +
+    "родителя придут по 4 цифры: введите оба кода в профиле — свой " +
+    "подтверждает почту, код родителя подтверждает согласие.";
 }
 
 function renderAccount() {
@@ -2143,17 +2143,21 @@ function renderAccount() {
   const lockedNote = $("#birthLocked");
   if (lockedNote) lockedNote.hidden = !locked;
 
-  // Подтверждение родителя: пока отметки нет, показываем кому и куда ушло
-  // письмо. Аккаунт при этом работает — школьный тариф бесплатный, и ждать
-  // родителя, чтобы начать, незачем.
+  // Подтверждение двумя кодами (ребёнок <14): пока хотя бы один код не введён,
+  // показываем блок ввода. Аккаунт при этом работает — школьный тариф
+  // бесплатный, и ждать подтверждения, чтобы начать, незачем.
   const parentNote = $("#parentNote");
   if (parentNote) {
     const p = auth.parent || {};
-    const waiting = show && p.needed && !p.confirmed;
+    const anyPending = p.child_pending || p.parent_pending;
+    const waiting = show && p.needed && !p.confirmed && anyPending;
     parentNote.hidden = !waiting;
-    if (waiting) {
-      $("#parentNoteEmail").textContent = p.email || "почту родителя";
-    }
+    // Поля показываем только для тех кодов, что ещё ждут ввода: уже
+    // подтверждённую половину вводить не нужно.
+    const childLabel = $("#childCode") && $("#childCode").closest("label");
+    const parentLabel = $("#parentCode") && $("#parentCode").closest("label");
+    if (childLabel) childLabel.hidden = !p.child_pending;
+    if (parentLabel) parentLabel.hidden = !p.parent_pending;
   }
 
   // Почта аккаунта: пока не подтверждена, показываем кому ушло письмо.
@@ -2412,12 +2416,12 @@ if ($("#authForm")) {
       // не сохраняет их данные, и это правильно, а не сбой.
       if (authMode === "register" && state.pendingBody) {
         if (r.parent && r.parent.needed && !r.parent.confirmed) {
-          // Ребёнок младше 14: анкета сохранится после ввода кода родителя.
+          // Ребёнок младше 14: анкета сохранится после ввода обоих кодов.
           // Кладём её в localStorage, чтобы не потерять при перезагрузке.
           localStorage.setItem("careerlab.pendingProfile",
                                JSON.stringify(state.pendingBody));
-          notify("Аккаунт создан. Родителю отправлен 4-значный код — "
-                 + "введите его в профиле, чтобы сохранить анкету.", true);
+          notify("Аккаунт создан. На вашу почту и на почту родителя пришли "
+                 + "коды — введите оба в профиле, чтобы сохранить анкету.", true);
         } else {
           try {
             const prof = await api.post("/api/profiles", state.pendingBody);
@@ -2476,8 +2480,8 @@ if ($("#authForm")) {
     };
   }
 
-  // Ввод кода родителя: ребёнок младше 14 вводит 4-значный код из письма
-  // родителя. Верный код засчитывает согласие и открывает сохранение анкеты.
+  // Ввод двух кодов (ребёнок <14): свой код подтверждает почту, код родителя
+  // — согласие на обработку данных. Оба отправляются одним запросом.
   const codeSubmit = $("#parentCodeSubmit");
   if (codeSubmit) {
     const codeMsg = $("#parentCodeMsg");
@@ -2488,17 +2492,24 @@ if ($("#authForm")) {
       codeMsg.classList.toggle("ok", !!ok);
     };
     codeSubmit.onclick = async () => {
-      const input = $("#parentCode");
-      const code = ((input && input.value) || "").trim();
-      if (!/^\d{4}$/.test(code)) {
-        say("Введите 4 цифры из письма родителя.", false);
+      const childEl = $("#childCode");
+      const parentEl = $("#parentCode");
+      const child = ((childEl && childEl.value) || "").trim();
+      const parent = ((parentEl && parentEl.value) || "").trim();
+      const childOk = /^\d{4}$/.test(child);
+      const parentOk = /^\d{4}$/.test(parent);
+      if (!childOk && !parentOk) {
+        say("Введите оба кода — по 4 цифры из каждого письма.", false);
         return;
       }
       codeSubmit.disabled = true;
       try {
-        const r = await api.post("/api/auth/parent/code", { code });
-        say(r.note || "Согласие подтверждено.", true);
-        // Согласие есть: сохраняем отложенную анкету, если она была.
+        const body = {};
+        if (childOk) body.code_child = child;
+        if (parentOk) body.code_parent = parent;
+        const r = await api.post("/api/auth/parent/code", body);
+        say(r.note || "Готово.", true);
+        // Оба кода приняты: сохраняем отложенную анкету, если она была.
         const pending = localStorage.getItem("careerlab.pendingProfile");
         if (pending) {
           try {
@@ -2507,7 +2518,7 @@ if ($("#authForm")) {
             localStorage.setItem("careerlab.profile", prof.id);
             localStorage.removeItem("careerlab.pendingProfile");
           } catch (e) {
-            notify("Согласие засчитано, но анкета не сохранилась: " + e.message, true);
+            notify("Коды приняты, но анкета не сохранилась: " + e.message, true);
           }
         }
         setTimeout(() => location.reload(), 900);

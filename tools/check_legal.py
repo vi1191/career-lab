@@ -374,8 +374,9 @@ def main():
         check(parent.get("email") == "roditel-shkola@example.test",
               "почта родителя сохранена")
 
-        # Подтверждение приходит кодом из письма. В базе — только отпечаток
-        # кода (SHA-256 с привязкой к аккаунту), а не сам код.
+        # Подтверждение приходит двумя кодами: ребёнку (его почта) и
+        # родителю (согласие). В базе — только отпечатки (SHA-256 с привязкой
+        # к аккаунту), а не сами коды.
         import sqlite3
         conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
         conn.row_factory = sqlite3.Row
@@ -386,19 +387,25 @@ def main():
         os.environ["KL_DATA_DIR"] = data_dir
         from core import accounts, db
         db.init()
-        parent_code = accounts.create_parent_code(row["id"])
-        check(bool(parent_code) and len(parent_code) == 4,
-              "4-значный код подтверждения создан")
-        # Неверный код не подтверждает согласие.
-        wrong = "0000" if parent_code != "0000" else "1111"
+        codes = accounts.create_parent_codes(row["id"])
+        check(bool(codes) and len(codes["child"]) == 4 and len(codes["parent"]) == 4,
+              "два 4-значных кода созданы (ребёнку и родителю)")
+        # Неверный код родителя не подтверждает согласие.
+        wrong = "0000" if codes["parent"] != "0000" else "1111"
         check(accounts.verify_parent_code(row["id"], wrong) is None,
-              "неверный код не подтверждает согласие")
-        # Верный код подтверждает.
-        res = accounts.verify_parent_code(row["id"], parent_code)
-        check(bool(res) and res.get("confirmed_at"), "верный код подтверждает согласие")
-        # Код одноразовый: после успеха повторная проверка не проходит.
-        check(accounts.verify_parent_code(row["id"], parent_code) is None,
-              "код одноразовый — повторная проверка не проходит")
+              "неверный код родителя не подтверждает согласие")
+        # Код ребёнка подтверждает почту.
+        res_child = accounts.verify_child_code(row["id"], codes["child"])
+        check(bool(res_child) and res_child.get("kind") == "child",
+              "код ребёнка подтверждает почту")
+        # Код родителя подтверждает согласие.
+        res = accounts.verify_parent_code(row["id"], codes["parent"])
+        check(bool(res) and res.get("confirmed_at"), "код родителя подтверждает согласие")
+        # Коды одноразовые: повторная проверка не проходит.
+        check(accounts.verify_child_code(row["id"], codes["child"]) is None,
+              "код ребёнка одноразовый")
+        check(accounts.verify_parent_code(row["id"], codes["parent"]) is None,
+              "код родителя одноразовый")
         code, me, _ = call("/api/auth/me", None, cookie=ck)
         check((me.get("parent") or {}).get("confirmed") is True,
               "после подтверждения отметка стоит")
