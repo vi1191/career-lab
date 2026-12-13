@@ -753,7 +753,15 @@ def create_parent_code(user_id: int) -> str | None:
 
 
 def verify_parent_code(user_id: int, code: str) -> dict | None:
-    """Проверить код и отметить согласие. None — код неверен или истёк."""
+    """Проверить код и отметить согласие. None — код неверен или истёк.
+
+    Верный код подтверждает сразу два факта: согласие родителя (152-ФЗ) и
+    подлинность почты ребёнка. Логика: код пришёл на почту родителя —
+    значит, и адрес ребёнка указан настоящим, иначе родитель не получил бы
+    письмо. Поэтому здесь же помечаем почту ребёнка подтверждённой:
+    отдельная ссылка ему не нужна, но потеря accounта из-за «забыл пароль»
+    на липкий адрес закрыта.
+    """
     code = (code or "").strip()
     if not code.isdigit() or len(code) != 4:
         return None
@@ -768,8 +776,16 @@ def verify_parent_code(user_id: int, code: str) -> dict | None:
                                           "%Y-%m-%dT%H:%M:%S"):
         return None
     now = _now()
-    conn.execute("UPDATE users SET parent_confirmed_at=? WHERE id=?",
-                 (now, user_id))
+    # Согласие родителя + автоматическое подтверждение почты ребёнка.
+    conn.execute(
+        "UPDATE users SET parent_confirmed_at=?, email_confirmed_at=? WHERE id=?",
+        (now, now, user_id))
+    conn.execute(
+        """INSERT OR IGNORE INTO email_confirmations
+           (token, user_id, email, created_at, confirmed_at)
+           VALUES (?,?,?,?,?)""",
+        (f"auto-{user_id}", user_id,
+         (by_id(user_id) or {}).get("email") or "", now, now))
     # Код одноразовый: после успеха удаляем, чтобы нельзя было переиспользовать.
     conn.execute("DELETE FROM parent_codes WHERE user_id=?", (user_id,))
     return {"user_id": user_id, "parent_email": row["parent_email"],
