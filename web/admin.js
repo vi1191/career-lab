@@ -152,6 +152,9 @@ async function load() {
   state.backups = backups;
   state.audit = audit.items || [];
   render();
+  // Таблицу посетителей грузим сразу, а не только по клику: иначе вкладка
+  // кажется пустой, пока её не переключишь, и выглядит сломанной.
+  loadVisitors();
 }
 
 function render() {
@@ -382,10 +385,10 @@ function rowVisitor(u) {
   const email = esc(u.email);
   const reg = esc((u.created_at || "").slice(0, 10).split("-").reverse().join("."));
   const plan = esc(u.plan_name || u.plan);
+  // Аккаунт владельца сервер не присылает (он не посетитель), поэтому
+  // ветки «владелец» здесь нет — только реальные тарифы.
   let pill;
-  if (u.role === "owner") {
-    pill = `<span class="pill owner">владелец</span>`;
-  } else if (u.paid && u.active) {
+  if (u.paid && u.active) {
     pill = `<span class="pill paid">оплачен</span>`;
   } else if (u.paid && !u.active) {
     pill = `<span class="pill expired">истёк</span>`;

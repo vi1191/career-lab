@@ -45,9 +45,9 @@ button{
 button:hover{border-color:var(--accent)}
 button.primary{background:var(--accent);color:#04202e;border-color:var(--accent);
                font-weight:600;width:100%;margin-top:12px;padding:11px}
-button.ghost{background:none;border:none;color:var(--muted);padding:4px 6px;
-             font-size:13px}
-button.ghost:hover{color:var(--text)}
+button.ghost,a.ghost{background:none;border:none;color:var(--muted);padding:4px 6px;
+              font-size:13px;text-decoration:none}
+button.ghost:hover,a.ghost:hover{color:var(--text)}
 .err{color:var(--bad);font-size:13px;min-height:18px;margin-top:8px}
 
 /* ---------------------------------------------------------------- шапка */
@@ -219,6 +219,9 @@ td.money{color:var(--warn);font-weight:600}
       <div class="sub" id="stamp"></div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
+      <!-- Возврат на сайт: из консоли иначе выйти можно только «Выйти»,
+           а это разлогинивает. Нужен обычный переход в профиль. -->
+      <a class="ghost" href="/" id="backBtn">Вернуться в профиль</a>
       <button class="ghost" id="pwBtn">Сменить пароль</button>
       <button class="ghost" id="outBtn">Выйти</button>
     </div>

@@ -101,6 +101,20 @@ def born_aged(years: int, extra_days: int = 0) -> str:
     return iso(d - timedelta(days=extra_days))
 
 
+def confirm_email(db_path: str, email: str) -> None:
+    """Подтвердить почту в базе.
+
+    SMTP в тестах выключен, код подтверждения лежит в журнале писем. Чтобы
+    проверять возраст и срок тарифа, а не правило «14+ без кода», отметку
+    ставим напрямую: подтверждение адреса проверяется отдельными тестами.
+    """
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE users SET email_confirmed_at=? WHERE email=?",
+                 (datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), email))
+    conn.commit()
+    conn.close()
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -132,7 +146,11 @@ def main():
           "тридцатилетний проходит")
 
     print("\n-- access_state --")
-    base = {"role": "user", "plan": "school", "birth_date": "", "plan_until": ""}
+    # Почта подтверждена: иначе сработает более раннее правило «14+ без
+    # подтверждённой почты», и проверка возраста ловила бы не то. Здесь
+    # проверяется именно 18 лет и конец оплаченного года.
+    base = {"role": "user", "plan": "school", "birth_date": "", "plan_until": "",
+            "email_confirmed_at": "2026-01-01T00:00:00"}
     check(accounts.access_state(None)["ok"], "без аккаунта доступ есть")
     check(accounts.access_state({**base, "role": "owner",
                                  "birth_date": born_aged(30)})["ok"],
@@ -157,9 +175,17 @@ def main():
                                 "birth_date": born_aged(15),
                                 "plan_until": iso(today - timedelta(days=400))})
     check(st["ok"], "школьный тариф срока не имеет — «бесплатный всегда»")
-    st = accounts.access_state({**base, "plan": "free",
-                                "birth_date": born_aged(30)})
-    check(st["ok"], "аккаунт без даты рождения не закрывается")
+    st = accounts.access_state({**base, "birth_date": ""})
+    check(st["ok"], "без даты рождения возраст не блокирует")
+    # Устаревший план «free» — не «бесплатный навсегда», а «тариф не выбран»:
+    # иначе взрослый с таким планом пользовался бы сервисом даром.
+    st = accounts.access_state({**base, "plan": "free", "birth_date": ""})
+    check(not st["ok"] and st["reason"] == "noplan",
+          f"устаревший план «free» — «тариф не выбран» ({st.get('reason')})")
+    # Взрослому школьный тариф не предлагают: school_ok — только до 18.
+    st = accounts.access_state({**base, "plan": "adult", "birth_date": born_aged(30)})
+    check(not st["ok"] and not st.get("school_ok"),
+          "взрослому школьный тариф не предлагается")
 
     # --------------------------------------------------- живой сервер
     proc, data_dir = start()
@@ -185,6 +211,9 @@ def main():
         check(code == 200, f"подросток зарегистрировался (код {code})")
         check((r.get("user") or {}).get("plan") == "school",
               "тариф школьный сразу")
+        # Почта подтверждена: иначе доступ закрыт правилом «14+ без кода»,
+        # и проверка возраста ловила бы не то.
+        confirm_email(db_path, "podrostok@example.test")
 
         # 14 и старше согласие человек даёт сам (ч. 6 ст. 9 152-ФЗ): почта
         # родителя не нужна. Младше 14 без неё аккаунт не создаётся.
@@ -231,6 +260,26 @@ def main():
         code, items, _ = call("/api/profiles", cookie=cookie)
         check(code == 200, f"анкеты отдаются (код {code})")
 
+        # Школьник, застрявший без тарифа, возвращается сам: школьный
+        # тариф бесплатный, и держать его за экраном «выберите тариф»
+        # незачем. Проверяем на устаревшем плане «free» — именно так
+        # выглядят аккаунты, заведённые до витрины тарифов.
+        conn = sqlite3.connect(db_path)
+        conn.execute("UPDATE users SET plan='free', plan_until='' WHERE email=?",
+                     ("podrostok@example.test",))
+        conn.commit()
+        conn.close()
+        print("\n-- школьник выбирает бесплатный тариф сам --")
+        code, r, _ = call("/api/plan", {"plan": "school"}, cookie, "POST")
+        check(code == 200 and r.get("ok"),
+              f"школьный тариф выдан без оплаты (код {code})")
+        code, me, _ = call("/api/auth/me", cookie=cookie)
+        check(me["access"]["ok"], "доступ вернулся, профиль открыт")
+        # Платный тариф через этот маршрут не выдать: иначе «бесплатный
+        # школьный» превратился бы в «любой тариф бесплатно».
+        code, r, _ = call("/api/plan", {"plan": "adult"}, cookie, "POST")
+        check(code == 400, f"платный тариф так не выбрать (код {code})")
+
         # Год прошёл: меняем дату в базе — это единственный способ
         # смоделировать время, дата рождения иначе не меняется.
         conn = sqlite3.connect(db_path)
@@ -256,6 +305,13 @@ def main():
         code, prof, _ = call("/api/cosmos?profile=net-takogo", cookie=cookie)
         check(code == 404, f"чужую анкету через космос не достать (код {code})")
 
+        # Выросшему школьный тариф уже не вернут: он платный, и кнопка на
+        # экране блокировки ему не полагается.
+        code, r, _ = call("/api/plan", {"plan": "school"}, cookie, "POST")
+        check(code == 403, f"в 18 школьный тариф не выдают (код {code})")
+        check("18" in (r.get("error") or ""),
+              f"сервер объяснил, что делать: {r.get('error')}")
+
         # Оплатить и удалить аккаунт закрытый человек должен уметь:
         # иначе из блокировки не было бы выхода. Оплата требует
         # подтверждённой почты — ставим отметку напрямую, здесь проверяется
@@ -279,6 +335,7 @@ def main():
             "name": "Взрослый", "birth_date": born_aged(30),
             "consent_data": 1,
         }, method="POST")
+        confirm_email(db_path, "vprosel@example.test")
         conn = sqlite3.connect(db_path)
         conn.execute("UPDATE users SET plan='adult', plan_until=? WHERE email=?",
                      (iso(today + timedelta(days=100)), "vprosel@example.test"))

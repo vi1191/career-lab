@@ -1724,6 +1724,13 @@ label.check input[type="checkbox"] {
 .blockedActions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
 .blockedActions .primary,
 .blockedActions .ghost { text-decoration: none; display: inline-block; }
+/* «Выбрать тариф» — это ссылка, а кнопка button.primary красит только
+   кнопки: без этого правила она выглядит обычным текстом рядом с
+   кнопками и читается как обрывок фразы. */
+.blockedActions a.primary {
+  background: var(--accent); color: #04121f; border: 1px solid var(--accent);
+  border-radius: 10px; padding: 9px 14px; font-weight: 600;
+}
 
 /* --------------------------------------------------- вход в аккаунт */
 

@@ -100,9 +100,18 @@
       <p class="hint" id="blockedCodeMsg" hidden style="margin:8px 0 0"></p>
     </div>
     <div class="blockedActions">
-      <a class="primary" href="/prices" id="blockedPlan">Выбрать тариф</a>
+      <!-- Порядок кнопок: сначала то, что открывает доступ прямо здесь.
+           Школьная кнопка видна только до 18 лет, поэтому у взрослого
+           первое место занимает «Выбрать тариф», а у школьника —
+           бесплатное нажатие. -->
+      <button type="button" class="primary" id="blockedSchool" hidden>
+        Школьный тариф — бесплатно
+      </button>
+      <button type="button" class="ghost" id="blockedBack">Вернуться в профиль</button>
       <button type="button" class="ghost" id="blockedLogout">Выйти</button>
+      <a class="primary" href="/prices" id="blockedPlan">Выбрать тариф</a>
     </div>
+    <p class="hint" id="blockedMsg" hidden style="margin:10px 0 0"></p>
     <p class="note" style="margin:14px 0 0">
       Анкеты, ответы тестов и расчёты никуда не делись: как только тариф
       будет оплачен, вы продолжите с того же места. Вопросы —

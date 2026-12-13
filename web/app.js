@@ -1648,6 +1648,7 @@ function renderBlocked(state) {
   const reason = state.reason || "";
   const title = reason === "adult" ? "Школьный тариф закончился"
     : reason === "noplan" ? "Тариф не выбран"
+    : reason === "nopay" ? "Тариф не оплачен"
     : reason === "email" ? "Подтвердите почту"
     : "Оплаченный год закончился";
   $("#blockedTitle").textContent = title;
@@ -1660,6 +1661,44 @@ function renderBlocked(state) {
   const needCode = reason === "email";
   if (codeBox) codeBox.hidden = !needCode;
   if (planBtn) planBtn.hidden = needCode;
+  // Школьнику доступ возвращается бесплатно и сразу: держать его за
+  // экраном «выберите тариф» незачем. Сервер сам говорит, положен ли
+  // школьный тариф (school_ok), — по возрасту, а не по флагу в браузере.
+  const schoolBtn = $("#blockedSchool");
+  if (schoolBtn) {
+    schoolBtn.hidden = !state.school_ok;
+    schoolBtn.onclick = async () => {
+      schoolBtn.disabled = true;
+      const msg = $("#blockedMsg");
+      try {
+        const r = await api.post("/api/plan", { plan: "school" });
+        if (r && r.ok) { location.reload(); return; }
+        if (msg) { msg.textContent = (r && r.error) || "не получилось"; msg.hidden = false; }
+      } catch (e) {
+        if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
+      } finally { schoolBtn.disabled = false; }
+    };
+  }
+  const msg = $("#blockedMsg");
+  if (msg) { msg.hidden = true; msg.textContent = ""; }
+  // «Вернуться в профиль»: переспрашиваем сервер, не открылся ли доступ
+  // (тариф выдали из консоли, почту подтвердили в другой вкладке). Если
+  // всё ещё закрыт — так и говорим, а не молча оставляем на том же экране.
+  const back = $("#blockedBack");
+  if (back) back.onclick = async () => {
+    back.disabled = true;
+    try {
+      const me = await api.get("/api/auth/me");
+      if (me && me.access && me.access.ok) { location.reload(); return; }
+      const why = (me && me.access && me.access.message) || "";
+      if (msg) {
+        msg.textContent = why || "Доступ пока закрыт — выберите тариф.";
+        msg.hidden = false;
+      }
+    } catch (e) {
+      if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
+    } finally { back.disabled = false; }
+  };
   screen.hidden = false;
   // Приложение под экраном прячем: вкладки иначе остаются нажимаемыми и
   // вместо объяснения показывают ошибки.

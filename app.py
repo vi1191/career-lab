@@ -1512,6 +1512,13 @@ class Handler(BaseHTTPRequestHandler):
                 items = accounts.visitors(since=frm, until=to)
             except Exception as exc:
                 return self._fail(exc)
+            # Аккаунт владельца — не посетитель, а администратор. В списке
+            # его не показываем и в счёт не берём: консоль нужна, чтобы
+            # видеть реальных пользователей, а не себя. Иначе владелец
+            # видит собственную строку среди чужих и не может отделить
+            # настоящие регистрации от своей.
+            items = [u for u in items
+                     if (u.get("role") or "user") != "owner"]
             paid = sum(1 for u in items if u["paid"])
             return self._json({"items": items, "total": len(items),
                                "paid": paid, "free": len(items) - paid,
@@ -1750,6 +1757,48 @@ class Handler(BaseHTTPRequestHandler):
             # В демонстрации ничего не сохраняем и не удаляем.
             return self._error("демонстрационный режим: изменения выключены", 403)
 
+        if path == "/api/plan":
+            # Выбор бесплатного школьного тарифа. Платные тарифы здесь не
+            # выбирают: их выдаёт только оплата (или владелец из консоли).
+            # Маршрут нужен, потому что человек мог застрять на экране
+            # «Тариф не выбран»: у старых аккаунтов план «free», и без
+            # выхода из этого экрана профиль не вернуть — анкета есть,
+            # а доступа нет.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            # Маршрут один — для бесплатного школьного тарифа. Платный
+            # запрос отклоняем, а не выдаём школьный молча: иначе человек,
+            # который просит «adult», получил бы его бесплатно.
+            want = str(data.get("plan") or "school")
+            if want != "school":
+                return self._json({
+                    "ok": False,
+                    "error": "платный тариф так не выбрать — нужна оплата",
+                }, 400)
+            if billing.price("school") > 0:
+                return self._error("школьный тариф платный — это ошибка настроек")
+            age = accounts.age_of(user.get("birth_date") or "")
+            if age is None or age >= accounts.ADULT_AGE:
+                return self._json({
+                    "ok": False,
+                    "error": "школьный тариф доступен школьникам до 18 лет. "
+                             "Выберите взрослый или семейный тариф.",
+                }, 403)
+            if not accounts.email_confirmed(user):
+                return self._json({
+                    "ok": False, "need_email": True,
+                    "error": "подтвердите почту кодом из письма — без этого "
+                             "доступ не открыть",
+                }, 403)
+            accounts.grant_free_plan(user["id"], "school")
+            audit.log("plan_school", who=self._who(), ip=self._ip(),
+                      email=str(user.get("email") or ""))
+            fresh = accounts.by_id(user["id"])
+            return self._json({"ok": True, "plan": "school",
+                               "access": accounts.access_state(fresh)})
+
         if path == "/api/orders":
             # Создание заказа. Оплата требует входа: иначе деньги могут
             # быть приняты, а выдавать доступ некому — вебхук не найдёт
@@ -1783,9 +1832,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({
                     "ok": False,
                     "need_email": True,
-                    "error": "подтвердите почту — письмо отправлено на "
+                    "error": "подтвердите почту — письмо с кодом отправлено на "
                              + (user.get("email") or "ваш адрес")
-                             + ". После перехода по ссылке оплата включится.",
+                             + ". Введите код, и оплата откроется.",
                 }, 403)
             # Почта берётся только из аккаунта: почта из тела запроса не
             # проверена, и через неё к заказу и чеку можно привязать
@@ -1795,7 +1844,11 @@ class Handler(BaseHTTPRequestHandler):
                                  email=email, user_id=(user or {}).get("id"))
 
             url = None
-            note = "платёжная система ещё не подключена"
+            # Пока ключей ЮKassa нет, честно говорим, что оплатить нечем, и
+            # что делать дальше: иначе человек видит «заказ создан» и ждёт
+            # ссылку, которой не будет.
+            note = ("оплата картой ещё не подключена — напишите на "
+                    "info@kariernayalab.ru, и мы откроем доступ вручную")
             if row["price"] <= 0:
                 note = "тариф бесплатный — доступ уже есть"
             elif payments.configured():

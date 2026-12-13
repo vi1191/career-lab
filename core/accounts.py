@@ -423,6 +423,24 @@ def grant_plan(user_id: int, plan: str, days: int) -> dict | None:
                                   (user_id,)).fetchone())
 
 
+def grant_free_plan(user_id: int, plan: str) -> dict | None:
+    """Выдать бесплатный тариф. Возвращает пользователя или None.
+
+    Школьный тариф бесплатен и срока не имеет, поэтому plan_until остаётся
+    пустым: у grant_plan есть days, и «бесплатный всегда» с витрины иначе
+    разъехались бы с базой. Платные тарифы так не выдаются — их даёт только
+    оплата или владелец из консоли.
+    """
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return None
+    conn.execute("UPDATE users SET plan=?, plan_until='' WHERE id=?",
+                 (plan, user_id))
+    return _row_user(conn.execute("SELECT * FROM users WHERE id=?",
+                                  (user_id,)).fetchone())
+
+
 def set_birth_date(user_id: int, birth_date: str) -> bool:
     """Зафиксировать дату рождения. False — если она уже стоит.
 
@@ -662,6 +680,9 @@ def access_state(user: dict | None) -> dict:
     # как она стала обязательной) тоже не трогаем: возраст не известен, и
     # блокировать таких — значит закрыть людей, которые уже пользуются.
     age = age_of(user.get("birth_date") or "")
+    # Школьнику доступ возвращается бесплатно — экран блокировки должен
+    # знать об этом, чтобы предложить одну кнопку вместо похода на витрину.
+    minor = age is not None and age < ADULT_AGE
     if (age is not None and age >= 14
             and not email_confirmed(user)):
         return {
@@ -670,6 +691,7 @@ def access_state(user: dict | None) -> dict:
             "message": ("Подтвердите почту кодом из письма — он отправлен на "
                         "вашу почту. Введите его, и доступ откроется."),
             "action": "email",
+            "school_ok": minor,
         }
 
     plan = user.get("plan") or "free"
@@ -689,6 +711,7 @@ def access_state(user: dict | None) -> dict:
             "message": ("Тариф не выбран. Выберите школьный (бесплатно) или "
                         "один из платных, и доступ вернётся."),
             "action": "plan",
+            "school_ok": minor,
         }
 
     # 1. Вырос из школьного тарифа.
@@ -701,6 +724,7 @@ def access_state(user: dict | None) -> dict:
                         "выберите взрослый или семейный тариф, и доступ "
                         "вернётся."),
             "action": "plan",
+            "school_ok": False,
         }
 
     # 2. Платный тариф без оплаченного срока. Взрослый или семейный тариф
@@ -710,12 +734,16 @@ def access_state(user: dict | None) -> dict:
     # даём. Это и есть защита от «аккаунт авторизовался без оплаты».
     until = (user.get("plan_until") or "").strip()
     if plan in ("adult", "family") and not until:
+        # Отдельная причина, а не «noplan»: тариф человек выбрал, но не
+        # оплатил. На экране блокировки это разные действия — «выберите
+        # тариф» и «оплатите», и смешивать их нельзя.
         return {
             "ok": False,
-            "reason": "noplan",
-            "message": ("Тариф не оплачен. Выберите школьный (бесплатно) или "
-                        "оплатите взрослый/семейный, и доступ вернётся."),
-            "action": "plan",
+            "reason": "nopay",
+            "message": ("Тариф не оплачен. Оплатите взрослый или семейный — "
+                        "и доступ вернётся. Анкеты и ответы тестов на месте."),
+            "action": "pay",
+            "school_ok": minor,
         }
 
     # 3. Закончился оплаченный год. Школьный тариф срока не имеет —
@@ -727,6 +755,7 @@ def access_state(user: dict | None) -> dict:
             "message": ("Оплаченный год закончился. Анкеты и ответы тестов "
                         "на месте: продлите тариф, и доступ вернётся."),
             "action": "plan",
+            "school_ok": minor,
         }
 
     return {"ok": True}
@@ -1022,11 +1051,14 @@ def visitors(since: str = "", until: str = "") -> list[dict]:
         user = _row_user(row)
         plan = user.get("plan") or "free"
         until_plan = (user.get("plan_until") or "").strip()
-        # Оплаченный тариф — «adult»/«family» с непросроченным сроком.
-        # Школьный и бесплатный денег не приносили, хотя школьный и есть
-        # витрина: в таблице он помечен отдельно, не как «оплачено».
-        paid = plan in ("adult", "family")
-        active = paid and (not until_plan or until_plan >= today)
+        # Оплаченный тариф — «adult»/«family» с оплаченным сроком. Пустой
+        # plan_until значит «не оплачен»: именно так считает access_state,
+        # иначе консоль показывала бы «оплачен» человеку, который на самом
+        # деле сидит за экраном блокировки. Школьный и бесплатный денег не
+        # приносили, хотя школьный и есть витрина: в таблице он помечен
+        # отдельно, не как «оплачено».
+        paid = plan in ("adult", "family") and bool(until_plan)
+        active = paid and until_plan >= today
         out.append({
             "id": user["id"],
             "name": user.get("name") or "",

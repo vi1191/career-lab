@@ -115,6 +115,26 @@ def main():
             check(page.inner_text("#backups").strip() != "",
                   "блок резервных копий не пустой")
 
+            # Посетители: вкладка должна рисовать таблицу без второго клика
+            # и не молчать, если запрос упал.
+            page.click('button[data-tab="visitors"]')
+            page.wait_for_timeout(900)
+            check(page.is_visible("#tab-visitors"),
+                  "вкладка «Посетители» открывается")
+            vis = page.inner_text("#visTable")
+            check("Не удалось загрузить" not in vis,
+                  f"таблица посетителей загрузилась ({vis[:60]})")
+            check("аккаунтов нет" in vis or "Всего" in vis,
+                  "вкладка не осталась пустой после клика")
+            check(page.is_visible("#backBtn"),
+                  "из консоли видно, как вернуться в профиль")
+            check(page.get_attribute("#backBtn", "href") == "/",
+                  "кнопка возврата ведёт на сайт")
+            # Возвращаемся на «Люди»: кнопка копии живёт там, а скрытую
+            # кнопку нажать нельзя.
+            page.click('button[data-tab="people"]')
+            page.wait_for_timeout(400)
+
             # Кнопка копии: после нажатия должна появиться строка
             # «Последняя копия».
             page.click("#backupNow")
