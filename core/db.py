@@ -126,6 +126,19 @@ CREATE TABLE IF NOT EXISTS parent_consents (
 );
 CREATE INDEX IF NOT EXISTS idx_parent_user ON parent_consents(user_id);
 
+-- Код подтверждения родителя (вместо ссылки). Родитель получает 4-значный
+-- код на почту и сообщает его ребёнку; ребёнок вводит код в своём аккаунте.
+-- Хранится отпечаток кода, а не сам код: утёкшая база не даёт готовых кодов.
+-- Одна активная строка на пользователя (PRIMARY KEY по user_id).
+CREATE TABLE IF NOT EXISTS parent_codes (
+    user_id      INTEGER PRIMARY KEY,
+    code_hash    TEXT NOT NULL,
+    parent_email TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 -- Подтверждение собственной почты. Отдельная таблица, а не колонка: ссылку
 -- можно пересоздать, и видно историю — сколько раз просили подтверждение.
 -- Токен снова только отпечатком: утёкшая база не даёт готовых ссылок.

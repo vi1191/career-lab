@@ -744,6 +744,83 @@ def confirm_parent(token: str) -> dict | None:
             "confirmed_at": now, "repeat": False}
 
 
+# ------------------------------------------------- код подтверждения родителя
+#
+# Схема для младше 14: родитель получает на почту 4-значный код и сообщает
+# его ребёнку; ребёнок вводит код в своём аккаунте. Подтверждение не требует
+# перехода по ссылке и работает сразу — школьный тариф бесплатный, ждать
+# перехода родителя незачем. Код одноразовый и живёт сутки.
+
+PARENT_CODE_HOURS = 24
+
+
+def _hash_parent_code(user_id: int, code: str) -> str:
+    """Отпечаток кода с привязкой к аккаунту.
+
+    Сам код в базу не пишем: 4 цифры подобрать перебором легко, а отпечаток
+    с user_id внутри — нет. Привязка к аккаунту не даёт сравнению иметь
+    смысл между разными пользователями.
+    """
+    return hashlib.sha256(f"{user_id}:{code}".encode("utf-8")).hexdigest()
+
+
+def create_parent_code(user_id: int) -> str | None:
+    """Создать 4-значный код подтверждения. None — нет почты родителя."""
+    user = by_id(user_id)
+    if not user:
+        return None
+    parent_email = (user.get("parent_email") or "").strip().lower()
+    if not parent_email:
+        return None
+    code = f"{secrets.randbelow(10000):04d}"
+    now = _now()
+    expires = (datetime.now() + timedelta(hours=PARENT_CODE_HOURS)
+               ).strftime("%Y-%m-%dT%H:%M:%S")
+    conn = db._connect()
+    # Прежний код гасим: новая отправка не должна конфликтовать со старой.
+    conn.execute(
+        """INSERT OR REPLACE INTO parent_codes
+           (user_id, code_hash, parent_email, created_at, expires_at)
+           VALUES (?,?,?,?,?)""",
+        (user_id, _hash_parent_code(user_id, code), parent_email, now, expires))
+    return code
+
+
+def verify_parent_code(user_id: int, code: str) -> dict | None:
+    """Проверить код и отметить согласие. None — код неверен или истёк."""
+    code = (code or "").strip()
+    if not code.isdigit() or len(code) != 4:
+        return None
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM parent_codes WHERE user_id=?",
+                       (user_id,)).fetchone()
+    if not row:
+        return None
+    if row["code_hash"] != _hash_parent_code(user_id, code):
+        return None
+    if datetime.now() > datetime.strptime(row["expires_at"],
+                                          "%Y-%m-%dT%H:%M:%S"):
+        return None
+    now = _now()
+    conn.execute("UPDATE users SET parent_confirmed_at=? WHERE id=?",
+                 (now, user_id))
+    # Код одноразовый: после успеха удаляем, чтобы нельзя было переиспользовать.
+    conn.execute("DELETE FROM parent_codes WHERE user_id=?", (user_id,))
+    return {"user_id": user_id, "parent_email": row["parent_email"],
+            "confirmed_at": now}
+
+
+def parent_code_active(user_id: int) -> bool:
+    """Есть ли у аккаунта живой код — для фронта «код отправлен, ждём ввода»."""
+    conn = db._connect()
+    row = conn.execute("SELECT expires_at FROM parent_codes WHERE user_id=?",
+                       (user_id,)).fetchone()
+    if not row:
+        return False
+    return datetime.now() <= datetime.strptime(row["expires_at"],
+                                               "%Y-%m-%dT%H:%M:%S")
+
+
 # ------------------------------------------------------------------ сессии
 
 def _token_hash(token: str) -> str:

@@ -120,14 +120,22 @@
         Ошиблись в годе — напишите на
         <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
       </p>
-      <!-- Пока родитель не перешёл по ссылке из письма, аккаунт работает,
-           но отметки нет. Напоминание висит в профиле, чтобы о нём не
-           забыли, — и письмо можно отправить заново. -->
-      <p class="hint parentNote" id="parentNote" hidden>
-        Согласие родителя ждёт подтверждения. Письмо отправлено на
-        <b id="parentNoteEmail"></b>.
-        <button type="button" class="linkBtn" id="parentResend">Отправить ещё раз</button>
-      </p>
+      <!-- Подтверждение родителя кодом: родитель получает 4-значный код на
+           почту и сообщает его ребёнку. Ребёнок вводит код здесь — согласие
+           засчитывается, и анкета сохраняется. -->
+      <div class="parentNote" id="parentNote" hidden>
+        <p class="hint" style="margin:0 0 8px">
+          Родителю отправлен 4-значный код на <b id="parentNoteEmail"></b>.
+          Введите его, чтобы сохранить анкету.
+          <button type="button" class="linkBtn" id="parentResend">Отправить ещё раз</button>
+        </p>
+        <div class="parentCodeRow">
+          <input id="parentCode" type="text" inputmode="numeric" maxlength="4"
+                 autocomplete="one-time-code" placeholder="Код из письма">
+          <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
+        </div>
+        <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
+      </div>
       <!-- Почта аккаунта. Пока не подтверждена, доступ работает, а оплата
            закрыта: без пути назад брать деньги незачем. -->
       <p class="hint parentNote" id="emailNote" hidden>
@@ -140,9 +148,11 @@
         <input name="time" type="time" required>
       </label>
       <label><span data-i18n="profile.country">Страна</span>
-        <select name="country" id="country" autocomplete="country">
-          <option value="">— не выбрана —</option>
-        </select>
+        <!-- Поиск по буквам: человек пишет название, datalist подсказывает.
+             В анкету уходит ISO-код (data-code), в поле видно название. -->
+        <input name="country" id="country" type="text" list="countryList"
+               autocomplete="off" placeholder="Начните вводить: Россия, France…">
+        <datalist id="countryList"></datalist>
       </label>
       <label><span data-i18n="profile.birthPlace">Место рождения</span>
         <!-- autocomplete=off: иначе мобильный Chrome подставляет сюда
@@ -168,7 +178,7 @@
         <input name="utc" type="number" step="1" min="-12" max="14" value="3">
       </label>
 
-      <button type="submit" class="primary" data-i18n="profile.saveProfile">Сохранить профиль</button>
+      <button type="submit" class="primary" id="profileSubmit" data-i18n="profile.saveProfile">Сохранить профиль</button>
     </form>
 
     <div class="hint">

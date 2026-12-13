@@ -1783,6 +1783,15 @@ label.check input[type="checkbox"] {
 .parentBlock label { margin-top: 8px; }
 .parentNote { margin-top: 8px; }
 .parentNote[hidden] { display: none; }
+/* Ввод кода родителя: поле + кнопка в одну строку. */
+.parentCodeRow { display: flex; gap: 8px; }
+.parentCodeRow input {
+  flex: 1 1 auto; min-width: 0; letter-spacing: 6px; font-size: 18px;
+  text-align: center; font-weight: 700;
+}
+.parentCodeRow button { flex: 0 0 auto; }
+.parentCodeRow input, .parentCodeRow button { padding: 8px 10px; }
+.parentCodeRow[hidden] { display: none; }
 .linkBtn {
   margin-left: 6px; padding: 0; background: none; border: 0;
   color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;

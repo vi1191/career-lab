@@ -635,14 +635,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return
 
-    def _send_parent_link(self, user: dict) -> bool:
-        """Создать ссылку и отправить её родителю. True — письмо ушло."""
-        token = accounts.create_parent_consent(user["id"])
-        if not token:
+    def _send_parent_code(self, user: dict) -> bool:
+        """Создать 4-значный код и отправить его родителю. True — письмо ушло.
+
+        Родитель сообщает код ребёнку, тот вводит его в аккаунте — переходить
+        по ссылке не нужно. Так подтверждение работает сразу и не зависит от
+        того, дошло ли письмо до почты родителя.
+        """
+        code = accounts.create_parent_code(user["id"])
+        if not code:
             return False
-        link = f"{payments._site()}/api/auth/parent?token={token}"
-        return mailer.send_parent_consent(
-            user.get("parent_email") or "", link, user.get("name") or "")
+        return mailer.send_parent_code(
+            user.get("parent_email") or "", code, user.get("name") or "")
 
     def _parent_page(self, token: str):
         """Страница «согласие подтверждено» — открывается из письма.
@@ -712,13 +716,14 @@ class Handler(BaseHTTPRequestHandler):
             # ключа в чужом почтовом ящике.
             self._send_email_confirm(user)
             mailer.send_welcome(user.get("email") or "", user.get("name") or "")
-            # Аккаунт ребёнка: письмо родителю со ссылкой подтверждения.
-            # Если оно не ушло, человек всё равно продолжает работу —
-            # школьный тариф бесплатный, ждать нечего, — а в профиле
-            # висит напоминание с кнопкой «отправить ещё раз».
+            # Аккаунт ребёнка: код подтверждения на почту родителя. Родитель
+            # сообщает его ребёнку, тот вводит в аккаунте. Если письмо не
+            # ушло, человек всё равно продолжает работу — школьный тариф
+            # бесплатный, — а в профиле висит напоминание с кнопкой
+            # «отправить ещё раз».
             parent = accounts.parent_status(user)
             if parent["needed"] and not parent["confirmed"]:
-                self._send_parent_link(user)
+                self._send_parent_code(user)
             return self._json({"ok": True, "user": user, "parent": parent},
                               extra=[("Set-Cookie",
                                       self._session_cookie(accounts.new_session(user["id"])))])
@@ -741,9 +746,8 @@ class Handler(BaseHTTPRequestHandler):
                                       self._session_cookie(accounts.new_session(user["id"])))])
 
         if path == "/api/auth/parent/resend":
-            # Письмо с подтверждением могло не дойти или потеряться.
-            # Пересоздаём ссылку и отправляем заново — но только самому
-            # владельцу аккаунта, из его профиля.
+            # Письмо с кодом могло не дойти или потеряться. Пересоздаём код
+            # и отправляем заново — но только самому владельцу аккаунта.
             need = self._auth_required()
             if need:
                 return need
@@ -757,12 +761,40 @@ class Handler(BaseHTTPRequestHandler):
             if not user.get("parent_email"):
                 return self._json({"ok": False,
                                    "error": "у аккаунта нет почты родителя"}, 400)
-            sent = self._send_parent_link(user)
+            sent = self._send_parent_code(user)
             return self._json({
                 "ok": True, "sent": sent,
-                "note": "письмо отправлено" if sent else
+                "note": "код отправлен родителю" if sent else
                         "письмо не ушло — проверьте настройки почты",
             })
+
+        if path == "/api/auth/parent/code":
+            # Ребёнок вводит 4-значный код, который родитель получил на почту.
+            # Верный код отмечает согласие родителя и открывает сохранение анкеты.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            if not accounts.needs_parent(user):
+                return self._json({"ok": True,
+                                   "note": "подтверждение родителя не требуется",
+                                   "parent": accounts.parent_status(user)})
+            if accounts.parent_status(user)["confirmed"]:
+                return self._json({"ok": True, "note": "согласие уже подтверждено",
+                                   "parent": accounts.parent_status(user)})
+            res = accounts.verify_parent_code(user["id"],
+                                              str(data.get("code") or ""))
+            if not res:
+                return self._json(
+                    {"ok": False,
+                     "error": "код не верен или истёк — попросите родителя "
+                              "отправить новый"}, 400)
+            # Статус перечитываем из базы: verify_parent_code только что
+            # поставил отметку, а старый словарь user её ещё не содержит.
+            fresh = accounts.by_id(user["id"])
+            return self._json({"ok": True,
+                               "note": "согласие родителя подтверждено",
+                               "parent": accounts.parent_status(fresh)})
 
         if path == "/api/auth/email/resend":
             # Письмо с подтверждением могло не дойти или потеряться.
@@ -1012,7 +1044,11 @@ class Handler(BaseHTTPRequestHandler):
             cookie = (f"kl_cid={cid}; Path=/; HttpOnly; Max-Age=31536000; "
                       f"SameSite=Lax{secure}")
         if self.command != "HEAD":
-            analytics.record("visit", cid, src=src, dev=dev)
+            # Визиты владельца не считаем в статистику: консоль должна
+            # показывать реальных посетителей, а не заходы администратора
+            # и отладки. Проверяем по роли в сессии, а не по флагу фронта.
+            if not accounts.is_owner(self._user()):
+                analytics.record("visit", cid, src=src, dev=dev)
         self._cid = cid
         return cid, cookie
 
@@ -1719,8 +1755,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/track":
             # События с фронта: открыл вкладку, прошёл тест, нажал «купить».
+            # Владельца не считаем — та же причина, что и у визитов: чистая
+            # статистика без админских и отладочных заходов.
             cid = _cookie(self.headers, "kl_cid")
-            if cid and analytics.valid_cid(cid):
+            if cid and analytics.valid_cid(cid) and not accounts.is_owner(self._user()):
                 analytics.record(str(data.get("ev") or ""), cid,
                                  src=data.get("src"), tab=data.get("tab"),
                                  id=data.get("id"))
@@ -1817,15 +1855,15 @@ class Handler(BaseHTTPRequestHandler):
 
             # Данные ребёнка не сохраняются до подтверждения родителем:
             # младше 14 согласие даёт законный представитель (ч. 6 ст. 9
-            # 152-ФЗ). Пока ссылка подтверждения не пройдена, в базу не
-            # пишется ничего — предпросмотр расчёта остаётся доступен.
+            # 152-ФЗ). Пока код подтверждения не введён, в базу не пишется
+            # ничего — предпросмотр расчёта остаётся доступен.
             user = self._user()
             if (MULTIUSER and user and accounts.needs_parent(user)
                     and not accounts.parent_status(user)["confirmed"]):
                 return self._json({
-                    "error": "попросите родителя подтвердить согласие — до "
-                             "этого данные ребёнка не сохраняются. "
-                             "Предпросмотр расчёта остаётся доступен.",
+                    "error": "введите код от родителя — до этого данные "
+                             "ребёнка не сохраняются. Предпросмотр расчёта "
+                             "остаётся доступен.",
                     "parent": True,
                 }, 403)
 

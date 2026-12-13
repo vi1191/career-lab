@@ -168,6 +168,7 @@ const state = {
   citiesIndex: {},
   // Страны для поля «Страна» и текущий список городов выбранной страны.
   countries: [],
+  countryIndex: {},   // название (нижний регистр) -> ISO-код
   countryCities: {},
   glossary: {},
   tests: {},
@@ -1373,11 +1374,13 @@ function fillForm(b) {
   f.lon.value = b.lon;
   f.utc.value = b.utc;
   f.gender.value = b.gender || "";
-  // Страна: восстановить выбор и подгрузить именно её города, чтобы
-  // datalist соответствовал анкете. Пусто у старых профилей — ок.
+  // Страна: в поле — название, в data-code — ISO-код (он уходит в анкету).
+  // Города подгружаем именно для выбранной страны. Пусто у старых профилей — ок.
   if (f.country) {
-    f.country.value = b.country || "";
-    if (f.country.value) loadCitiesForCountry(f.country.value);
+    f.country.dataset.code = b.country || "";
+    f.country.dataset.loadedCode = b.country || "";
+    f.country.value = countryNameByCode(b.country) || b.country || "";
+    if (b.country) loadCitiesForCountry(b.country);
   }
 }
 
@@ -1393,7 +1396,9 @@ async function loadCities() {
   const dl = $("#cityList");
   dl.innerHTML = Object.keys(state.cities)
     .map((c) => `<option value="${esc(c)}">`).join("");
-  loadCountries();  // список стран нужен независимо от выбранных городов
+  // Страны грузим с ожиданием: fillForm восстанавливает выбранную страну по
+  // названию, а без готового индекса он бы показал пустое поле.
+  await loadCountries();
   bindCityEvents();
 }
 
@@ -1405,14 +1410,37 @@ async function loadCountries() {
   } catch (_) {
     state.countries = [];
   }
-  const sel = $("#country");
-  if (sel) {
-    const cur = sel.value;
-    sel.innerHTML = `<option value="">— не выбрана —</option>` +
-      state.countries.map((c) =>
-        `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join("");
-    if (cur) sel.value = cur;
+  // Индекс «название -> код»: человек пишет имя страны, а в анкету уходит
+  // её ISO-код. Поиск по буквам опирается именно на этот индекс.
+  state.countryIndex = {};
+  for (const c of state.countries) {
+    state.countryIndex[c.name.toLowerCase()] = c.code;
   }
+  const dl = $("#countryList");
+  if (dl) {
+    dl.innerHTML = state.countries.map((c) =>
+      `<option value="${esc(c.name)}">`).join("");
+  }
+}
+
+// Код страны по введённому тексту: точное совпадение имени, иначе первое
+// имя, начинающееся с введённого. Пусто — страна не выбрана.
+function resolveCountryCode(text) {
+  if (!text) return "";
+  const t = String(text).trim().toLowerCase();
+  if (!t) return "";
+  if (state.countryIndex && state.countryIndex[t]) return state.countryIndex[t];
+  for (const c of state.countries) {
+    if (c.name.toLowerCase().startsWith(t)) return c.code;
+  }
+  return "";
+}
+
+// Название страны по коду — чтобы восстановить выбор в анкете.
+function countryNameByCode(code) {
+  if (!code) return "";
+  const c = state.countries.find((x) => x.code === code);
+  return c ? c.name : "";
 }
 
 // Перестроить список городов под выбранную страну. Россия — локальный
@@ -1450,16 +1478,33 @@ function bindCityEvents() {
   cityEventsBound = true;
   const input = $("#city");
   if (!input) return;
-  // Смена страны: перестроить список городов и очистить поле города —
-  // старый город из другой страны не имеет смысла.
+  // Страна — текстовое поле с поиском по буквам. На каждый ввод обновляем
+  // код страны и список городов; при выборе страны очищаем город и координаты.
   const country = $("#country");
   if (country) {
+    const syncCode = () => {
+      const code = resolveCountryCode(country.value) || "";
+      country.dataset.code = code;
+      return code;
+    };
+    country.addEventListener("input", () => {
+      const code = syncCode();
+      // Города подстраиваются под страну сразу, без ожидания выбора:
+      // написал «рос» — и уже выбираешь город из России.
+      if (code !== country.dataset.loadedCode) {
+        country.dataset.loadedCode = code;
+        loadCitiesForCountry(code);
+      }
+    });
     country.addEventListener("change", () => {
+      syncCode();
+      // Выбор страны очищает город и координаты: город из другой страны
+      // не имеет смысла.
       input.value = "";
       const f = $("#form").elements;
       f.lat.value = "";
       f.lon.value = "";
-      loadCitiesForCountry(country.value);
+      loadCitiesForCountry(country.dataset.code);
     });
   }
   // Choosing a known city fills coordinates; a free-form city keeps them
@@ -1492,7 +1537,8 @@ function findCity(val) {
   if (key) return state.cities[key];
   // Города выбранной страны: если страна задана, основной справочник —
   // её список, и координаты надо брать оттуда, а не искать по миру.
-  const code = ($("#country") || {}).value;
+  const countryEl = $("#country");
+  const code = countryEl ? (countryEl.dataset.code || "") : "";
   const local = code ? state.countryCities[code] : null;
   if (local) {
     if (local[val]) return local[val];
@@ -1513,13 +1559,14 @@ async function submitForm(ev) {
     date: f.date.value,
     time: f.time.value,
     place: place,
-    country: (f.country && f.country.value) || null,
+    // В анкету уходит ISO-код страны (data-code), а не введённое название.
+    country: (f.country && f.country.dataset.code) || null,
     lat: parseFloat(f.lat.value) || 0,
     lon: parseFloat(f.lon.value) || 0,
     utc: auto ? null : (parseInt(f.utc.value, 10) || 0),
     gender: f.gender.value || null,
   };
-  const btn = $("#form button.primary");
+  const btn = $("#profileSubmit");
   btn.disabled = true;
   btn.textContent = "Считаю…";
   try {
@@ -1582,7 +1629,7 @@ function showGuestRegisterButton() {
     showAuth();
   };
   // Вставляем кнопку после основной кнопки формы.
-  const submit = form.querySelector("button.primary");
+  const submit = $("#profileSubmit");
   if (submit && submit.nextSibling) {
     form.insertBefore(btn, submit.nextSibling);
   } else {
@@ -1886,52 +1933,24 @@ function renderGuest() {
     const login = $("#guestLogin");
     if (login) login.onclick = () => { setAuthMode("login"); showAuth(); };
   }
-  const submit = $("#form button.primary");
+  const submit = $("#profileSubmit");
   if (submit) submit.textContent = "Показать результат";
 }
 
-// После предпросмотра: показать результат и предложить сохранить его
-// в аккаунте. Форма остаётся заполненной — данные не теряются.
+// После предпросмотра: показать результат. Кнопка регистрации живёт под
+// «Показать результат» в форме (showGuestRegisterButton) — центральное окно
+//-дубль убрано по решению владельца.
 function renderGuestResult(prof) {
   state.profile = prof;
   state.guestProfile = prof;
   const box = $("#view-profile");
-  const banner = document.createElement("div");
-  banner.className = "card guestSave";
-  banner.innerHTML = `<div>
-      <b>Проверьте данные.</b> Если всё верно — зарегистрируйтесь, и анкета
-      сохранится в аккаунте вместе с тестами и расчётами.
-    </div>
-    <div class="guestBtns">
-      <button type="button" class="primary" id="guestRegister">Данные верны — зарегистрироваться</button>
-      <button type="button" class="ghost" id="guestEdit">Исправить</button>
-    </div>`;
   if (box) {
     box.innerHTML = "";
-    box.append(banner);
     const body = document.createElement("div");
     body.id = "guestResultBody";
     box.append(body);
     renderProfile(prof, body, true);
   }
-  const reg = $("#guestRegister");
-  if (reg) reg.onclick = () => {
-    // Имя из анкеты подставляем в форму регистрации, чтобы не спрашивать дважды.
-    const name = (prof.birth && prof.birth.name) || "";
-    $("#authName").value = name;
-    setAuthMode("register");
-    showAuth();
-  };
-  const edit = $("#guestEdit");
-  if (edit) edit.onclick = () => {
-    if (box) box.innerHTML = "";
-    // Возврат к первым шагам: человек ещё выбирает, заполнять анкету или нет.
-    state.guestProfile = null;
-    renderGuest();
-    paintTeasers();
-    switchView("profile");
-    $("#form").elements.name.focus();
-  };
 }
 
 // ------------------------------------------------------------ вход
@@ -2084,9 +2103,9 @@ function paintParentBlock() {
   const why = $("#parentWhy");
   if (why) why.textContent =
     `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
-    "даёт родитель или законный представитель. Письмо со ссылкой подтверждения " +
-    "уйдёт на указанную почту; аккаунт при этом создаётся сразу, школьный тариф " +
-    "бесплатный и ждать подтверждения не нужно.";
+    "даёт родитель или законный представитель. Родителю на указанную почту " +
+    "придёт 4-значный код: сообщите его ребёнку, и он введёт код в аккаунте. " +
+    "Аккаунт создаётся сразу, школьный тариф бесплатный.";
 }
 
 function renderAccount() {
@@ -2393,10 +2412,12 @@ if ($("#authForm")) {
       // не сохраняет их данные, и это правильно, а не сбой.
       if (authMode === "register" && state.pendingBody) {
         if (r.parent && r.parent.needed && !r.parent.confirmed) {
-          notify("Аккаунт создан. Родителю отправлена ссылка подтверждения: "
-                 + "до её перехода данные ребёнка не сохраняются — "
-                 + "предпросмотр доступен. После подтверждения заполните "
-                 + "анкету и сохраните её заново.", true);
+          // Ребёнок младше 14: анкета сохранится после ввода кода родителя.
+          // Кладём её в localStorage, чтобы не потерять при перезагрузке.
+          localStorage.setItem("careerlab.pendingProfile",
+                               JSON.stringify(state.pendingBody));
+          notify("Аккаунт создан. Родителю отправлен 4-значный код — "
+                 + "введите его в профиле, чтобы сохранить анкету.", true);
         } else {
           try {
             const prof = await api.post("/api/profiles", state.pendingBody);
@@ -2451,6 +2472,48 @@ if ($("#authForm")) {
         notify(e.message, true);
       } finally {
         resend.disabled = false;
+      }
+    };
+  }
+
+  // Ввод кода родителя: ребёнок младше 14 вводит 4-значный код из письма
+  // родителя. Верный код засчитывает согласие и открывает сохранение анкеты.
+  const codeSubmit = $("#parentCodeSubmit");
+  if (codeSubmit) {
+    const codeMsg = $("#parentCodeMsg");
+    const say = (text, ok) => {
+      if (!codeMsg) return;
+      codeMsg.textContent = text;
+      codeMsg.hidden = false;
+      codeMsg.classList.toggle("ok", !!ok);
+    };
+    codeSubmit.onclick = async () => {
+      const input = $("#parentCode");
+      const code = ((input && input.value) || "").trim();
+      if (!/^\d{4}$/.test(code)) {
+        say("Введите 4 цифры из письма родителя.", false);
+        return;
+      }
+      codeSubmit.disabled = true;
+      try {
+        const r = await api.post("/api/auth/parent/code", { code });
+        say(r.note || "Согласие подтверждено.", true);
+        // Согласие есть: сохраняем отложенную анкету, если она была.
+        const pending = localStorage.getItem("careerlab.pendingProfile");
+        if (pending) {
+          try {
+            const prof = await api.post("/api/profiles", JSON.parse(pending));
+            state.profileId = prof.id;
+            localStorage.setItem("careerlab.profile", prof.id);
+            localStorage.removeItem("careerlab.pendingProfile");
+          } catch (e) {
+            notify("Согласие засчитано, но анкета не сохранилась: " + e.message, true);
+          }
+        }
+        setTimeout(() => location.reload(), 900);
+      } catch (e) {
+        say(e.message, false);
+        codeSubmit.disabled = false;
       }
     };
   }
