@@ -120,13 +120,13 @@
         Ошиблись в годе — напишите на
         <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
       </p>
-      <!-- Подтверждение двумя кодами (ребёнок <14): каждый получает свой
-           4-значный код на свою почту. Код ребёнка подтверждает его почту,
-           код родителя — согласие на обработку данных. -->
+      <!-- Ввод кодов подтверждения. Младше 14 — два кода: свой (почта) и
+           родительский (согласие). С 14 лет — один код: он подтверждает
+           почту владельца, родительского поля в этом случае нет. -->
       <div class="parentNote" id="parentNote" hidden>
         <p class="hint" style="margin:0 0 8px">
-          Введите два кода из писем — каждый подтверждает свою часть.
-          Коды приходят раздельно: вам и родителю.
+          <span id="parentNoteText">Введите два кода из писем — каждый
+          подтверждает свою часть. Коды приходят раздельно: вам и родителю.</span>
           <button type="button" class="linkBtn" id="parentResend">Отправить заново</button>
         </p>
         <label class="codeLabel">
@@ -142,14 +142,6 @@
         <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
         <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
       </div>
-      <!-- Почта аккаунта. Пока не подтверждена, доступ работает, а оплата
-           закрыта: без пути назад брать деньги незачем. -->
-      <p class="hint parentNote" id="emailNote" hidden>
-        Подтвердите почту: письмо отправлено на <b id="emailNoteEmail"></b>.
-        Без перехода по ссылке оплата недоступна — это защита от аккаунта,
-        к которому нет доступа.
-        <button type="button" class="linkBtn" id="emailResend">Отправить ещё раз</button>
-      </p>
       <label><span data-i18n="profile.birthTime">Время рождения</span>
         <input name="time" type="time" required>
       </label>

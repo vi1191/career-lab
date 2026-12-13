@@ -2160,28 +2160,33 @@ function renderAccount() {
   const parentNote = $("#parentNote");
   if (parentNote) {
     const p = auth.parent || {};
-    const anyPending = p.child_pending || p.parent_pending;
-    const waiting = show && p.needed && !p.confirmed && anyPending;
-    parentNote.hidden = !waiting;
+    const e = auth.email_confirm || {};
+    // Два случая, когда нужен ввод кода:
+    //   * младше 14 — два кода (своя почта и согласие родителя);
+    //   * 14 и старше — один код на свою почту, согласие родителя не нужно.
+    const parentFlow = show && p.needed && !p.confirmed
+      && (p.child_pending || p.parent_pending);
+    const emailCode = show && e.needed && !e.confirmed;
+    parentNote.hidden = !(parentFlow || emailCode);
+    const txt = $("#parentNoteText");
+    if (txt) {
+      txt.textContent = parentFlow
+        ? "Введите два кода из писем — каждый подтверждает свою часть. "
+          + "Коды приходят раздельно: вам и родителю."
+        : "Введите код из письма на вашу почту — он подтверждает, что "
+          + "почта ваша. Пока код не введён, оплата недоступна; "
+          + "бесплатный доступ работает как обычно.";
+    }
     // Поля показываем только для тех кодов, что ещё ждут ввода: уже
     // подтверждённую половину вводить не нужно.
     const childLabel = $("#childCode") && $("#childCode").closest("label");
     const parentLabel = $("#parentCode") && $("#parentCode").closest("label");
-    if (childLabel) childLabel.hidden = !p.child_pending;
+    // Код родителя показываем только в потоке младше 14: с 14 лет
+    // родительского кода нет вовсе.
+    if (childLabel) childLabel.hidden = !(p.child_pending || emailCode);
     if (parentLabel) parentLabel.hidden = !p.parent_pending;
   }
 
-  // Почта аккаунта: пока не подтверждена, показываем кому ушло письмо.
-  // Доступ при этом работает — закрыта только оплата.
-  const emailNote = $("#emailNote");
-  if (emailNote) {
-    const e = auth.email_confirm || {};
-    const waiting = show && e.needed && !e.confirmed;
-    emailNote.hidden = !waiting;
-    if (waiting) {
-      $("#emailNoteEmail").textContent = e.email || "вашу почту";
-    }
-  }
 
   // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
   // показываем: иначе нечем проверить, как это выглядит у покупателя.
@@ -2528,8 +2533,13 @@ if ($("#authForm")) {
       const parent = ((parentEl && parentEl.value) || "").trim();
       const childOk = /^\d{4}$/.test(child);
       const parentOk = /^\d{4}$/.test(parent);
+      // Родительского поля может не быть вовсе (14 и старше): тогда
+      // просим один код, а не «оба».
+      const twoCodes = parentEl && !parentEl.closest("label").hidden;
       if (!childOk && !parentOk) {
-        say("Введите оба кода — по 4 цифры из каждого письма.", false);
+        say(twoCodes
+            ? "Введите оба кода — по 4 цифры из каждого письма."
+            : "Введите код из письма на вашу почту — 4 цифры.", false);
         return;
       }
       codeSubmit.disabled = true;
@@ -2555,6 +2565,7 @@ if ($("#authForm")) {
         // Обновляем экран без перезагрузки: полная перезагрузка после кодов
         // показывала окно входа, если сессия в браузере не сохранилась.
         auth.parent = r.parent || auth.parent;
+        auth.email_confirm = r.email_confirm || auth.email_confirm;
         hideAuth();
         renderAccount();
         if (prof) {
@@ -2570,22 +2581,9 @@ if ($("#authForm")) {
     };
   }
 
-  // Письмо с подтверждением почты могло не дойти или попасть в спам.
-  // Отправить заново может только владелец аккаунта — кнопка в его профиле.
-  const emailResend = $("#emailResend");
-  if (emailResend) {
-    emailResend.onclick = async () => {
-      emailResend.disabled = true;
-      try {
-        const r = await api.post("/api/auth/email/resend", {});
-        notify(r.note || "готово", !r.sent);
-      } catch (e) {
-        notify(e.message, true);
-      } finally {
-        emailResend.disabled = false;
-      }
-    };
-  }
+  // Письмо с кодом подтверждения почты могло не дойти или попасть в спам.
+  // Кнопка «Отправить заново» общая (см. #parentResend): маршрут
+  // /api/auth/parent/resend сам решает, слать код родителя или код почты.
 
   // «Забыли пароль?» — просим ссылку на указанную почту. Если почта не
   // зарегистрирована, сервер ответит всё равно «отправили»: иначе форму

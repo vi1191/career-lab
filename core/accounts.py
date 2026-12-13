@@ -512,33 +512,42 @@ def consume_reset(token: str, new_password: str) -> str | None:
 # сброс пароля уходит в пустоту, а чек по 54-ФЗ — тоже, и человек теряет
 # доступ, за который уже заплатил. Поэтому оплата закрыта до подтверждения
 # почты: бесплатный доступ работает сразу, деньги — нет.
-
-EMAIL_DAYS = 1
+#
+# Подтверждение — 4-значный код на почту владельца (см. create_email_code):
+# ссылка в письме раньше, но код короче и не требует открывать почту ради
+# перехода по ссылке.
 
 
 def email_status(user: dict | None) -> dict:
     """Подтверждена ли почта и нужно ли её подтверждать.
 
-    Для ребёнка младше 14 отдельная ссылка «подтвердите почту» не нужна:
+    Для ребёнка младше 14 отдельная плашка «подтвердите почту» не нужна:
     аккаунт активирует код родителя, а оплата ребёнку <14 и так закрыта.
     Поэтому needed=False (плашка не показывается). Но confirmed возвращаем
     реально: код родителя подтверждает и почту автоматически, и это должно
     быть видно.
+
+    code_pending — живой ли код подтверждения почты: 4 цифры из письма на
+    почту владельца. С 14 лет подтверждение идёт кодом, а не ссылкой, и
+    поле ввода показывается, пока код жив.
     """
     if not user:
         return {"needed": False, "confirmed": False, "email": "",
-                "confirmed_at": ""}
+                "confirmed_at": "", "code_pending": False}
     confirmed_at = user.get("email_confirmed_at") or ""
-    # Младше 14: ссылку не показываем (needed=False), но confirmed — честно.
+    state = parent_codes_state(user["id"])
+    code_pending = bool(state["child"] and not confirmed_at)
+    # Младше 14: плашку не показываем (needed=False), но confirmed — честно.
     if needs_parent(user):
         return {"needed": False, "confirmed": bool(confirmed_at),
                 "email": user.get("email") or "",
-                "confirmed_at": confirmed_at}
+                "confirmed_at": confirmed_at, "code_pending": code_pending}
     return {
         "needed": True,
         "confirmed": bool(confirmed_at),
         "email": user.get("email") or "",
         "confirmed_at": confirmed_at,
+        "code_pending": code_pending,
     }
 
 
@@ -546,49 +555,33 @@ def email_confirmed(user: dict | None) -> bool:
     return bool((user or {}).get("email_confirmed_at"))
 
 
-def create_email_confirm(user_id: int) -> str | None:
-    """Создать ссылку подтверждения почты. None — если аккаунта нет."""
+def create_email_code(user_id: int) -> str | None:
+    """Создать 4-значный код подтверждения почты владельца. None — нет аккаунта
+    или почта уже подтверждена.
+
+    Схема та же, что и у кода ребёнка младше 14: код уходит на почту самого
+    владельца и вводится в профиле — ссылка не нужна. Хранится он в parent_codes
+    как child-отпечаток (parent-отпечаток пуст: с 14 лет согласие родителя не
+    подтверждают), поэтому проверка идёт через verify_child_code.
+    """
     user = by_id(user_id)
     if not user:
         return None
     if email_confirmed(user):
         return None
-    token = secrets.token_urlsafe(32)
-    conn = db._connect()
-    # Прежние ссылки гасим: письмо могло не дойти, и новая ссылка не должна
-    # конфликтовать со старой.
-    conn.execute(
-        """UPDATE email_confirmations SET confirmed_at=?
-           WHERE user_id=? AND confirmed_at IS NULL""", (_now(), user_id))
-    conn.execute(
-        """INSERT INTO email_confirmations (token, user_id, email, created_at)
-           VALUES (?,?,?,?)""",
-        (_reset_hash(token), user_id, user["email"], _now()))
-    return token
-
-
-def confirm_email(token: str) -> dict | None:
-    """Отметить почту подтверждённой. None — если ссылка недействительна."""
-    if not token or len(token) > 200:
-        return None
-    conn = db._connect()
-    row = conn.execute("SELECT * FROM email_confirmations WHERE token=?",
-                       (_reset_hash(token),)).fetchone()
-    if not row:
-        return None
-    if row["confirmed_at"]:
-        return {"user_id": row["user_id"], "email": row["email"],
-                "confirmed_at": row["confirmed_at"], "repeat": True}
-    created = datetime.strptime(row["created_at"], "%Y-%m-%dT%H:%M:%S")
-    if datetime.now() - created > timedelta(days=EMAIL_DAYS):
-        return None
+    code = _new_4digit()
     now = _now()
-    conn.execute("UPDATE email_confirmations SET confirmed_at=? WHERE token=?",
-                 (now, row["token"]))
-    conn.execute("UPDATE users SET email_confirmed_at=? WHERE id=?",
-                 (now, row["user_id"]))
-    return {"user_id": row["user_id"], "email": row["email"],
-            "confirmed_at": now, "repeat": False}
+    expires = (datetime.now() + timedelta(hours=PARENT_CODE_HOURS)
+               ).strftime("%Y-%m-%dT%H:%M:%S")
+    conn = db._connect()
+    # Прежний код гасим: новая отправка не должна конфликтовать со старой.
+    conn.execute(
+        """INSERT OR REPLACE INTO parent_codes
+           (user_id, child_code_hash, parent_code_hash, parent_email,
+            created_at, expires_at)
+           VALUES (?,?,NULL,'',?,?)""",
+        (user_id, _hash_parent_code(user_id, code, "child"), now, expires))
+    return code
 
 
 # ------------------------------------------------------- согласие родителя

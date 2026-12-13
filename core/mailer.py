@@ -125,22 +125,24 @@ def send_parent_code(to_email: str, code: str, child_name: str = "") -> bool:
     return _send(msg, f"code={code}")
 
 
-def send_email_confirm(to_email: str, link: str) -> bool:
-    """Отправить ссылку подтверждения своей почты. True — отправлено.
+def send_email_code(to_email: str, code: str, name: str = "") -> bool:
+    """Отправить 4-значный код подтверждения своей почты. True — отправлено.
 
-    Письмо отдельное от приветственного и короткое: цель у него одна —
-    чтобы человек нажал ссылку, а не читал текст.
+    Код заменяет ссылку: подтверждение происходит кодом в профиле, а не
+    переходом по ссылке из письма. Письмо отдельное от приветственного и
+    короткое: цель у него одна — чтобы человек ввёл код, а не читал текст.
     """
+    who = f", {name}" if name else ""
     msg = EmailMessage()
-    msg["Subject"] = "Подтвердите почту — Career Lab"
+    msg["Subject"] = "Код подтверждения почты — Career Lab"
     msg["From"] = formataddr(("Career Lab", _from()))
     msg["To"] = to_email
     msg.set_content(
-        "Здравствуйте!\n\n"
+        f"Здравствуйте{who}!\n\n"
         "Вы зарегистрировались в Career Lab. Остался один шаг: подтвердите, "
-        "что почта ваша. Откройте ссылку:\n\n"
-        f"{link}\n\n"
-        "Ссылка действует сутки и одноразовая.\n\n"
+        "что почта ваша.\n\n"
+        f"Код подтверждения почты: {code}\n\n"
+        "Введите его в профиле на сайте. Код действует 24 часа и одноразовый.\n\n"
         "Что это даёт: подтверждённая почта — это путь назад. Пока она не "
         "подтверждена, восстановить пароль некуда, а оплатить тариф нельзя: "
         "деньги за аккаунт, к которому нет доступа, брать незачем.\n\n"
@@ -149,9 +151,9 @@ def send_email_confirm(to_email: str, link: str) -> bool:
         "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
 
     if not configured():
-        _log(to_email, link)
+        _log(to_email, f"email_code={code}")
         return False
-    return _send(msg, link)
+    return _send(msg, f"email_code={code}")
 
 
 def send_welcome(to_email: str, name: str = "",

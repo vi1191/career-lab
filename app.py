@@ -579,61 +579,18 @@ class Handler(BaseHTTPRequestHandler):
         return (f"{accounts.COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; "
                 f"Max-Age={age}{secure}")
 
-    def _send_email_confirm(self, user: dict) -> bool:
-        """Создать ссылку подтверждения почты и отправить её. True — ушло."""
-        token = accounts.create_email_confirm(user["id"])
-        if not token:
-            return False
-        link = f"{payments._site()}/api/auth/confirm?token={token}"
-        return mailer.send_email_confirm(user.get("email") or "", link)
+    def _send_email_code(self, user: dict) -> bool:
+        """Создать код подтверждения почты и отправить его. True — ушло.
 
-    def _confirm_page(self, token: str):
-        """Страница «почта подтверждена» — открывается из письма.
-
-        После подтверждения:
-        - взрослый (≥18) → редирект на /prices?confirmed=1 (выбрать тариф);
-        - ребёнок → редирект на /?confirmed=1 (пользоваться школьным тарифом);
-        - ссылка недействительна → показать страницу с объяснением.
+        Код — 4 цифры на почту самого владельца: ссылка в письме раньше,
+        но код не требует открывать почту ради перехода и не живёт как
+        готовый ключ, если письмо перехватят.
         """
-        res = accounts.confirm_email(token)
-        if not res:
-            title = "Ссылка недействительна"
-            text = ("Возможно, срок истёк — ссылка живёт сутки, — или её уже "
-                    "использовали. Запросите новую в профиле на сайте.")
-            html = (
-                '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-                f"<title>{title} — Career Lab</title>"
-                '<meta name="viewport" content="width=device-width, initial-scale=1">'
-                "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
-                "justify-content:center;background:#070b14;color:#e8eef8;"
-                "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
-                ".card{max-width:520px;margin:24px;padding:32px;border-radius:18px;"
-                "background:#101828;border:1px solid #1f2b40}h1{margin:0 0 12px;font-size:24px}"
-                "p{margin:0 0 16px;color:#a9b6c9}a{color:#4cc4f0}</style></head><body>"
-                f'<div class="card"><h1>{title}</h1><p>{text}</p>'
-                '<p><a href="/">Перейти на сайт</a></p></div></body></html>'
-            )
-            return self._send(200, html.encode("utf-8"),
-                              "text/html; charset=utf-8", CACHE_NEVER)
-
-        # Определить возраст пользователя, чтобы выбрать редирект.
-        user = accounts.by_id(res["user_id"])
-        age = accounts.age_of(user.get("birth_date") or "") if user else None
-        is_adult = age is not None and age >= 18
-
-        if is_adult:
-            # Взрослый → на страницу тарифов с параметром confirmed=1.
-            target = "/prices?confirmed=1"
-        else:
-            # Ребёнок → на главную (школьный тариф бесплатный, доступа достаточно).
-            target = "/?confirmed=1"
-
-        # Редирект 302.
-        self.send_response(302)
-        self.send_header("Location", target)
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        return
+        code = accounts.create_email_code(user["id"])
+        if not code:
+            return False
+        return mailer.send_email_code(user.get("email") or "", code,
+                                      user.get("name") or "")
 
     def _send_parent_code(self, user: dict) -> dict:
         """Создать два кода и отправить: ребёнку — его, родителю — его.
@@ -680,7 +637,7 @@ class Handler(BaseHTTPRequestHandler):
             accounts.note_attempt(key, failed=False)
             # Письма сразу после регистрации. Порядок важен: сначала то,
             # без чего регистрация не завершена — коды ребёнку и родителю
-            # (младше 14) или ссылка подтверждения почты (14+) — и только
+            # (младше 14) или код подтверждения почты (14+) — и только
             # потом благодарность, чтобы письмо с кодом не терялось
             # под приветствием.
             parent = accounts.parent_status(user)
@@ -693,9 +650,11 @@ class Handler(BaseHTTPRequestHandler):
                 # (см. /api/auth/parent/code).
                 self._send_parent_code(user)
             else:
-                # Взрослый и подросток 14+: подтверждение своей почты нужно —
-                # без него у аккаунта нет пути назад, а оплата закрыта.
-                self._send_email_confirm(user)
+                # 14 и старше: подтверждение своей почты нужно — без него
+                # у аккаунта нет пути назад, а оплата закрыта. Подтверждение
+                # кодом на свою почту, без ссылки; согласие родителя с 14 лет
+                # не спрашиваем — человек даёт его сам (ч. 6 ст. 9 152-ФЗ).
+                self._send_email_code(user)
                 # Приветственное — благодарность и что делать дальше.
                 # Пароля в нём нет: письмо с паролем — это второй
                 # экземпляр ключа.
@@ -733,8 +692,18 @@ class Handler(BaseHTTPRequestHandler):
                 return need
             user = self._user()
             if not accounts.needs_parent(user):
-                return self._json({"ok": True, "sent": False,
-                                   "note": "подтверждение родителя не требуется"})
+                # 14 и старше: подтверждение только почтой, код — на почту
+                # владельца. Тот же маршрут, что и у кодов родителя: кнопка
+                # «Отправить заново» одна на оба случая.
+                if accounts.email_confirmed(user):
+                    return self._json({"ok": True, "sent": False,
+                                       "note": "почта уже подтверждена"})
+                sent = self._send_email_code(user)
+                return self._json({
+                    "ok": True, "sent": sent,
+                    "note": "код отправлен" if sent else
+                            "письмо не ушло — проверьте настройки почты",
+                })
             if accounts.parent_status(user)["confirmed"]:
                 return self._json({"ok": True, "sent": False,
                                    "note": "согласие уже подтверждено"})
@@ -750,19 +719,35 @@ class Handler(BaseHTTPRequestHandler):
             })
 
         if path == "/api/auth/parent/code":
-            # Ребёнок вводит два 4-значных кода: свой (из письма на его почту)
-            # и родительский (из письма родителю). Поля приходят отдельно:
-            # code_child и code_parent; каждый подтверждает свою половину.
+            # Ввод кодов. Младше 14 — два кода: свой (из письма на его почту)
+            # и родительский (из письма родителю); поля приходят отдельно:
+            # code_child и code_parent. С 14 лет код один — он подтверждает
+            # почту владельца, родительского поля в форме нет.
             need = self._auth_required()
             if need:
                 return need
             user = self._user()
-            if not accounts.needs_parent(user):
-                return self._json({"ok": True,
-                                   "note": "подтверждение родителя не требуется",
-                                   "parent": accounts.parent_status(user)})
             code_child = str(data.get("code_child") or "").strip()
             code_parent = str(data.get("code_parent") or "").strip()
+            if not accounts.needs_parent(user):
+                # 14 и старше: принимаем только код почты. Родительского
+                # кода у такого аккаунта нет вовсе — его ввод не ждём.
+                if not code_child:
+                    return self._json({
+                        "ok": False, "error": "введите код из письма",
+                        "parent": accounts.parent_status(user),
+                        "email_confirm": accounts.email_status(user)}, 400)
+                if accounts.verify_child_code(user["id"], code_child):
+                    fresh = accounts.by_id(user["id"])
+                    return self._json({
+                        "ok": True, "note": "почта подтверждена",
+                        "parent": accounts.parent_status(fresh),
+                        "email_confirm": accounts.email_status(fresh)})
+                return self._json({
+                    "ok": False,
+                    "error": "код из письма на вашу почту не верен или истёк",
+                    "parent": accounts.parent_status(user),
+                    "email_confirm": accounts.email_status(user)}, 400)
             notes = []
             errors = []
             # Код ребёнка: подтверждает почту. Если почта уже подтверждена —
@@ -782,7 +767,9 @@ class Handler(BaseHTTPRequestHandler):
             parent = accounts.parent_status(fresh)
             if errors:
                 return self._json({"ok": False, "error": "; ".join(errors),
-                                   "parent": parent}, 400)
+                                   "parent": parent,
+                                   "email_confirm": accounts.email_status(fresh)},
+                                  400)
             # Аккаунт активирован: почта ребёнка подтверждена и согласие
             # родителя засчитано. Вот теперь и уходит письмо-благодарность —
             # для младше 14 регистрация завершена именно в этот момент,
@@ -795,11 +782,12 @@ class Handler(BaseHTTPRequestHandler):
                                     fresh.get("name") or "", activated=True)
             return self._json({"ok": True,
                                "note": "; ".join(notes) or "готово",
-                               "parent": parent})
+                               "parent": parent,
+                               "email_confirm": accounts.email_status(fresh)})
 
         if path == "/api/auth/email/resend":
-            # Письмо с подтверждением могло не дойти или потеряться.
-            # Пересоздаём ссылку и отправляем заново — самому владельцу.
+            # Письмо с кодом могло не дойти или потеряться. Пересоздаём код
+            # и отправляем заново — самому владельцу.
             need = self._auth_required()
             if need:
                 return need
@@ -807,7 +795,7 @@ class Handler(BaseHTTPRequestHandler):
             if accounts.email_confirmed(user):
                 return self._json({"ok": True, "sent": False,
                                    "note": "почта уже подтверждена"})
-            sent = self._send_email_confirm(user)
+            sent = self._send_email_code(user)
             return self._json({
                 "ok": True, "sent": sent,
                 "note": "письмо отправлено" if sent else
@@ -1105,10 +1093,6 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 items = storage.list_profiles()
             return self._json(items)
-
-        if path == "/api/auth/confirm":
-            # Ссылка из письма подтверждения почты.
-            return self._confirm_page((query.get("token") or [""])[0])
 
         if path == "/api/auth/me":
             # Кто вошёл. Фронт по этому ответу решает, показать ли экран
