@@ -1648,10 +1648,18 @@ function renderBlocked(state) {
   const reason = state.reason || "";
   const title = reason === "adult" ? "Школьный тариф закончился"
     : reason === "noplan" ? "Тариф не выбран"
+    : reason === "email" ? "Подтвердите почту"
     : "Оплаченный год закончился";
   $("#blockedTitle").textContent = title;
   $("#blockedText").textContent = state.message ||
     "Выберите тариф, чтобы продолжить.";
+  // Код ввода показываем только когда доступ закрыт неподтверждённой
+  // почтой: это единственный шаг, который откроет доступ.
+  const codeBox = $("#blockedCodeBox");
+  const planBtn = $("#blockedPlan");
+  const needCode = reason === "email";
+  if (codeBox) codeBox.hidden = !needCode;
+  if (planBtn) planBtn.hidden = needCode;
   screen.hidden = false;
   // Приложение под экраном прячем: вкладки иначе остаются нажимаемыми и
   // вместо объяснения показывают ошибки.
@@ -2174,8 +2182,7 @@ function renderAccount() {
         ? "Введите два кода из писем — каждый подтверждает свою часть. "
           + "Коды приходят раздельно: вам и родителю."
         : "Введите код из письма на вашу почту — он подтверждает, что "
-          + "почта ваша. Пока код не введён, оплата недоступна; "
-          + "бесплатный доступ работает как обычно.";
+          + "почта ваша. Пока код не введён, оплата недоступна.";
     }
     // Поля показываем только для тех кодов, что ещё ждут ввода: уже
     // подтверждённую половину вводить не нужно.
@@ -2471,18 +2478,11 @@ if ($("#authForm")) {
         $("#saved").textContent = "данные сохранятся после ввода кодов";
         return;
       }
-      // После регистрации взрослого (≥18) перенаправить на страницу тарифов:
-      // ему нужно выбрать и оплатить тариф, чтобы получить доступ.
-      // Ребёнок (<18) остаётся в приложении — школьный тариф бесплатный.
-      if (authMode === "register") {
-        const birth = $("#birthDate") ? $("#birthDate").value : "";
-        const age = ageFromDate(birth);
-        if (age !== null && age >= 18) {
-          // Взрослый: на тарифы с параметром, что нужно подтвердить почту.
-          location.href = "/prices?registered=1";
-          return;
-        }
-      }
+      // После регистрации все остаются на главной и перезагружают её:
+      // экран блокировки сам покажет, что нужно сделать. 14+ — ввести код
+      // с почты, 18+ — после кода выбрать тариф. Отдельного редиректа на
+      // /prices больше нет: на той странице поля кода нет, и взрослый
+      // застрял бы без возможности подтвердить почту.
       location.reload();
     } catch (e) {
       err.textContent = e.message;
@@ -2579,6 +2579,52 @@ if ($("#authForm")) {
         codeSubmit.disabled = false;
       }
     };
+  }
+
+  // Ввод кода на экране блокировки (доступ закрыт неподтверждённой почтой,
+  // 14+). Тот же маршрут, что и у блока в профиле, но после успеха — полная
+  // перезагрузка: экран блокировки снят, приложение должно отрисоваться заново.
+  const blockedSubmit = $("#blockedCodeSubmit");
+  if (blockedSubmit) {
+    const msg = $("#blockedCodeMsg");
+    const say = (text, ok) => {
+      if (!msg) return;
+      msg.textContent = text;
+      msg.hidden = false;
+      msg.classList.toggle("ok", !!ok);
+    };
+    blockedSubmit.onclick = async () => {
+      const el = $("#blockedCode");
+      const code = ((el && el.value) || "").trim();
+      if (!/^\d{4}$/.test(code)) {
+        say("Введите код из письма — 4 цифры.", false);
+        return;
+      }
+      blockedSubmit.disabled = true;
+      try {
+        const r = await api.post("/api/auth/parent/code", { code_child: code });
+        // Код принят: доступ открыт. Перезагружаемся, чтобы boot() отрисовал
+        // приложение вместо экрана блокировки.
+        location.reload();
+      } catch (e) {
+        say(e.message, false);
+        blockedSubmit.disabled = false;
+      }
+    };
+    const blockedResend = $("#blockedResend");
+    if (blockedResend) {
+      blockedResend.onclick = async () => {
+        blockedResend.disabled = true;
+        try {
+          const r = await api.post("/api/auth/parent/resend", {});
+          say(r.note || "Код отправлен заново.", !r.sent);
+        } catch (e) {
+          say(e.message, false);
+        } finally {
+          blockedResend.disabled = false;
+        }
+      };
+    }
   }
 
   // Письмо с кодом подтверждения почты могло не дойти или попасть в спам.

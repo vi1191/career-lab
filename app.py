@@ -650,16 +650,11 @@ class Handler(BaseHTTPRequestHandler):
                 # (см. /api/auth/parent/code).
                 self._send_parent_code(user)
             else:
-                # 14 и старше: подтверждение своей почты нужно — без него
-                # у аккаунта нет пути назад, а оплата закрыта. Подтверждение
-                # кодом на свою почту, без ссылки; согласие родителя с 14 лет
-                # не спрашиваем — человек даёт его сам (ч. 6 ст. 9 152-ФЗ).
+                # 14 и старше: единственный шаг — код на свою почту.
+                # Благодарность здесь НЕ отправляем: аккаунт активируется
+                # вводом кода, и только тогда уходит письмо-спасибо
+                # (см. /api/auth/parent/code). До кода доступ закрыт.
                 self._send_email_code(user)
-                # Приветственное — благодарность и что делать дальше.
-                # Пароля в нём нет: письмо с паролем — это второй
-                # экземпляр ключа.
-                mailer.send_welcome(user.get("email") or "",
-                                    user.get("name") or "")
             # Статус перечитываем: после отправки появились флаги ожидания кодов.
             fresh = accounts.by_id(user["id"])
             parent = accounts.parent_status(fresh)
@@ -739,10 +734,18 @@ class Handler(BaseHTTPRequestHandler):
                         "email_confirm": accounts.email_status(user)}, 400)
                 if accounts.verify_child_code(user["id"], code_child):
                     fresh = accounts.by_id(user["id"])
+                    # Аккаунт активирован кодом: вот теперь и уходит
+                    # письмо-благодарность. При регистрации его не было —
+                    # иначе человек получил бы два письма сразу и открыл бы
+                    # код, не прочитав первое.
+                    mailer.send_welcome(fresh.get("email") or "",
+                                        fresh.get("name") or "",
+                                        activated=True)
                     return self._json({
                         "ok": True, "note": "почта подтверждена",
                         "parent": accounts.parent_status(fresh),
-                        "email_confirm": accounts.email_status(fresh)})
+                        "email_confirm": accounts.email_status(fresh),
+                        "access": accounts.access_state(fresh)})
                 return self._json({
                     "ok": False,
                     "error": "код из письма на вашу почту не верен или истёк",
@@ -1113,8 +1116,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Согласие родителя: нужно ли оно и стоит ли отметка.
                 # Фронт показывает в профиле плашку, пока его нет.
                 "parent": accounts.parent_status(user),
-                # Своя почта: подтверждена ли. Пока нет — оплата закрыта,
-                # доступ работает.
+                # Своя почта: подтверждена ли. Для 14+ это и есть активация:
+                # пока нет кода, доступ закрыт (см. access_state).
                 "email_confirm": accounts.email_status(user),
                 # Закрыт ли доступ: вырос из школьного тарифа или истёк
                 # оплаченный год. По этому полю фронт показывает плашку

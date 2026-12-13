@@ -119,12 +119,13 @@ def main() -> int:
               "сразу после регистрации почта не подтверждена")
         check(st.get("email") == "pochta@example.test", "почта показана человеку")
 
-        # Письма: код подтверждения и приветственное. Оба идут в файл, потому
-        # что SMTP не настроен — это и есть резервный путь.
+        # Письма при регистрации: только код подтверждения. Благодарность
+        # ещё не ушла — она придёт после ввода кода (активации аккаунта).
         text = Path(log_path).read_text(encoding="utf-8") if os.path.exists(log_path) else ""
         check("pochta@example.test" in text, "письмо записано в журнал")
         check("email_code=" in text, "есть код подтверждения (ссылки нет)")
-        check("welcome" in text, "ушло приветственное письмо")
+        check("welcome" not in text,
+              "благодарности при регистрации нет — только код")
         check("confirm?token=" not in text, "ссылка подтверждения не отправляется")
 
         print("\n-- оплата без подтверждения --")
@@ -155,6 +156,9 @@ def main() -> int:
         check(code == 200, f"код принят (код {code})")
         check((r.get("email_confirm") or {}).get("confirmed") is True,
               "в ответе видно, что почта подтверждена")
+        # Благодарность уходит именно после активации кодом.
+        text = Path(log_path).read_text(encoding="utf-8")
+        check("welcome" in text, "благодарность ушла после активации")
 
         code, me, _ = get("/api/auth/me", jar)
         check((me.get("email_confirm") or {}).get("confirmed") is True,
@@ -192,6 +196,13 @@ def main() -> int:
             "consent_data": 1,
         }, method="POST")
         check(code == 200, f"второй аккаунт создан (код {code})")
+        # Второй аккаунт — не владелец, поэтому для него работает блокировка
+        # по неподтверждённой почте. Первый в свежей базе становится owner,
+        # и его access_state всегда ok, так что блокировку проверяем здесь.
+        code, me2, _ = get("/api/auth/me", jar2)
+        acc = me2.get("access") or {}
+        check(acc.get("ok") is False and acc.get("reason") == "email",
+              f"до кода доступ закрыт (reason={acc.get('reason')})")
         call("/api/auth/forgot", {"email": "zabyl@example.test"}, method="POST")
         text = Path(log_path).read_text(encoding="utf-8")
         reset = re.search(r"\?reset=([A-Za-z0-9_\-]+)", text.splitlines()[-1])
@@ -210,6 +221,10 @@ def main() -> int:
             code, me, _ = get("/api/auth/me", jar3)
             check((me.get("email_confirm") or {}).get("confirmed") is True,
                   "владение ящиком доказано — почта подтверждена")
+            # Сброс пароля доказал владение ящиком — блокировка по почте снята.
+            acc3 = me.get("access") or {}
+            check(acc3.get("reason") != "email",
+                  "после подтверждения почты блокировка снята")
             code, order, _ = call("/api/orders", {"plan": "adult"}, jar3, "POST")
             check(code == 200, f"оплата доступна (код {code})")
     finally:

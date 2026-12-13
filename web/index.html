@@ -84,6 +84,21 @@
   <div class="card blockedCard">
     <h2 id="blockedTitle">Доступ приостановлен</h2>
     <p id="blockedText"></p>
+    <!-- Ввод кода подтверждения: показывается, когда доступ закрыт именно
+         неподтверждённой почтой (reason=email). Код приходит на почту,
+         ввод открывает доступ. -->
+    <div id="blockedCodeBox" hidden>
+      <label class="codeLabel" style="margin-top:16px">
+        <span>Код из письма на вашу почту</span>
+        <input id="blockedCode" type="text" inputmode="numeric" maxlength="4"
+               autocomplete="one-time-code" placeholder="4 цифры">
+      </label>
+      <div class="blockedActions">
+        <button type="button" class="primary" id="blockedCodeSubmit">Подтвердить</button>
+        <button type="button" class="linkBtn" id="blockedResend">Отправить код заново</button>
+      </div>
+      <p class="hint" id="blockedCodeMsg" hidden style="margin:8px 0 0"></p>
+    </div>
     <div class="blockedActions">
       <a class="primary" href="/prices" id="blockedPlan">Выбрать тариф</a>
       <button type="button" class="ghost" id="blockedLogout">Выйти</button>

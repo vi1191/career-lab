@@ -121,6 +121,14 @@ def codes_from_log(data_dir: str, email: str) -> dict:
 def main() -> int:
     proc, data_dir, log = start()
     try:
+        # Первый аккаунт в свежей базе становится владельцем, а владельцу
+        # блокировка доступа не показывается. Регистрируем служебного
+        # владельца, чтобы проверяемые аккаунты были обычными пользователями.
+        api("/api/auth/register", {
+            "email": "owner@example.test", "password": "kl-Test-2026",
+            "name": "Владелец", "birth_date": "1990-01-01",
+            "consent_data": 1,
+        }, method="POST")
         # Подросток 15 лет: школьный тариф, код только на свою почту.
         api("/api/auth/register", {
             "email": "teen@example.test", "password": "kl-Test-2026",
@@ -137,40 +145,43 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch()
 
-            print("-- 14+: один код, родительского поля нет --")
+            print("-- 14+: доступ закрыт до кода, родительского поля нет --")
             page = browser.new_page(bypass_csp=True,
                                     viewport={"width": 1400, "height": 1000})
             login(page, "teen@example.test", "kl-Test-2026")
-            check(page.is_visible("#parentNote"),
-                  "блок кодов показан после входа")
-            check(page.is_visible("#childCode"),
-                  "поле своего кода видно")
-            check(not page.is_visible("#parentCode"),
-                  "поля родительского кода нет")
-            txt = page.text_content("#parentNoteText") or ""
-            check("два кода" not in txt, "текст не обещает два кода")
-            check("код из письма" in txt, "текст про код из письма")
+            # До ввода кода приложение закрыто экраном блокировки: почта
+            # не подтверждена, аккаунт не активирован.
+            check(page.is_visible("#blockedScreen"),
+                  "экран блокировки показан до кода")
+            check(page.is_visible("#blockedCodeBox"),
+                  "поле кода на экране блокировки видно")
+            check(page.is_visible("#blockedCode"), "поле кода видно")
+            check(not page.is_visible("#blockedPlan"),
+                  "кнопки тарифа нет — сначала код")
+            title = page.text_content("#blockedTitle") or ""
+            check("почт" in title.lower(), f"заголовок про почту: {title!r}")
             page.screenshot(path=str(ROOT / "tools" / "shots" / "code_one.png"))
 
             # Неверный код — ошибка, блок остаётся.
-            page.fill("#childCode", "0000")
-            page.click("#parentCodeSubmit")
+            page.fill("#blockedCode", "0000")
+            page.click("#blockedCodeSubmit")
             page.wait_for_timeout(700)
-            check(page.is_visible("#parentNote"),
+            check(page.is_visible("#blockedCodeBox"),
                   "после неверного кода блок не исчез")
-            msg = page.text_content("#parentCodeMsg") or ""
+            msg = page.text_content("#blockedCodeMsg") or ""
             check("не верен" in msg or "истёк" in msg,
                   f"сервер объяснил ошибку: {msg!r}")
 
             teen = codes_from_log(data_dir, "teen@example.test")
             check(bool(teen.get("email_code")), "код прочитан из журнала")
-            page.fill("#childCode", teen["email_code"])
-            page.click("#parentCodeSubmit")
-            page.wait_for_timeout(900)
-            check(not page.is_visible("#parentNote"),
-                  "после верного кода блок скрыт")
-            msg = page.text_content("#parentCodeMsg") or ""
-            check("подтверждена" in msg, f"отметка принята: {msg!r}")
+            page.fill("#blockedCode", teen["email_code"])
+            page.click("#blockedCodeSubmit")
+            # После верного кода страница перезагружается и приложение
+            # открывается: экран блокировки скрыт.
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(1200)
+            check(not page.is_visible("#blockedScreen"),
+                  "после верного кода доступ открыт")
             page.screenshot(path=str(ROOT / "tools" / "shots" / "code_one_done.png"))
             page.close()
 
