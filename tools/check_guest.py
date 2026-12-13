@@ -49,10 +49,42 @@ def wait_up(timeout: float = 25) -> bool:
     return False
 
 
+def code_from_log(data_dir: str, email: str) -> str:
+    """Код подтверждения почты из журнала писем (SMTP не настроен)."""
+    import re
+    text = (Path(data_dir) / "reset.log").read_text(encoding="utf-8")
+    for line in reversed(text.splitlines()):
+        if email in line:
+            m = re.search(r"email_code=(\d{4})", line)
+            if m:
+                return m.group(1)
+    return ""
+
+
+def register_owner() -> None:
+    """Служебный владелец: первый аккаунт в свежей базе им становится, а
+    владельца блокировка доступа не касается — иначе шаг с кодом не проверить."""
+    import json
+    body = json.dumps({
+        "email": "owner@example.test", "password": "kl-Test-2026",
+        "name": "Владелец", "birth_date": "1990-01-01", "consent_data": 1,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        BASE + "/api/auth/register", data=body, method="POST",
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20):
+        pass
+
+
 def main() -> int:
     data_dir = tempfile.mkdtemp(prefix="careerlab_guest_")
     env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
-               KL_MULTIUSER="1", KL_HOST="127.0.0.1")
+               KL_MULTIUSER="1", KL_HOST="127.0.0.1",
+               # Письма никуда не уходят: код подтверждения почты пишется
+               # в журнал, полный текст — чтобы тест мог его прочитать.
+               KL_RESET_LOG_FULL="1")
+    env.pop("KL_SMTP_HOST", None)
+    env.pop("KL_SMTP_USER", None)
     py = ROOT / ".venv" / "Scripts" / "python.exe"
     if not py.exists():
         py = Path(sys.executable)
@@ -64,15 +96,23 @@ def main() -> int:
         if not wait_up():
             print("  FAIL  сервер не поднялся")
             return 1
+        register_owner()
 
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+            # Локаль задаём явно: headless-браузер по умолчанию en-US, и
+            # подписи кнопок приходили бы по-английски.
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900},
+                                      locale="ru-RU")
             page = ctx.new_page()
             errors: list[str] = []
             page.on("pageerror", lambda e: errors.append(str(e)))
+            # 403 до ввода кода — это правило, а не сбой: сервер закрывает
+            # анкеты и тесты, пока почта не подтверждена. В консоли браузер
+            # всё равно пишет «Failed to load resource», такие строки не
+            # считаем ошибками приложения.
             page.on("console", lambda m: errors.append(m.text)
-                    if m.type == "error" else None)
+                    if m.type == "error" and "403" not in m.text else None)
 
             page.goto(BASE, wait_until="networkidle")
 
@@ -116,18 +156,21 @@ def main() -> int:
             page.evaluate("() => window.switchView('profile')")
             page.wait_for_timeout(400)
 
-            # 2. Заполняем анкету и смотрим предпросмотр.
+            # 2. Заполняем анкету и смотрим предпросмотр. Возраст — школьный:
+            # после кода школьный тариф открывается сам, и анкета сохраняется.
+            # Взрослому доступ откроется только после оплаты, и проверка
+            # «анкета на месте» ждала бы денег, а не кода.
             page.fill('#form input[name="name"]', "Гость Проверка")
-            page.fill('#form input[name="date"]', "1992-07-09")
+            page.fill('#form input[name="date"]', "2011-07-09")
             page.fill('#form input[name="time"]', "09:15")
             page.fill("#city", "Москва")
-            page.click("#form button.primary")
-            page.wait_for_selector(".guestSave", timeout=60000)
+            page.click("#profileSubmit")
+            page.wait_for_selector("#guestRegisterInline", timeout=60000)
 
-            check(page.locator(".guestSave").is_visible(),
-                  "после расчёта появилось «данные верны — зарегистрируйтесь»")
-            check("Проверьте данные" in page.locator(".guestSave").inner_text(),
-                  "в плашке просят проверить данные")
+            check(page.locator("#guestRegisterInline").is_visible(),
+                  "после расчёта появилось «данные верны — зарегистрироваться»")
+            check("зарегистрироваться" in page.locator("#guestRegisterInline").inner_text(),
+                  "кнопка зовёт зарегистрироваться")
             # Удалять несохранённую анкету нечем — блока удаления быть не должно.
             check(page.locator("#delProfileBtn").count() == 0,
                   "у гостя нет кнопки удаления анкеты")
@@ -143,7 +186,7 @@ def main() -> int:
             page.wait_for_timeout(300)
 
             # 3. Регистрация из плашки: форма открывается, имя подставлено.
-            page.click("#guestRegister")
+            page.click("#guestRegisterInline")
             page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
             check(page.locator("#authGate").is_visible(), "открылось окно регистрации")
             check(page.input_value("#authName") == "Гость Проверка",
@@ -157,10 +200,10 @@ def main() -> int:
             page.wait_for_timeout(300)
             check(page.locator("#authGate").is_hidden(),
                   "крестик закрывает окно регистрации")
-            check(page.locator(".guestSave").is_visible(),
+            check(page.locator("#guestRegisterInline").is_visible(),
                   "после закрытия гость снова на своём результате")
 
-            page.click("#guestRegister")
+            page.click("#guestRegisterInline")
             page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
             page.fill("#authEmail", "gost@example.test")
             page.fill("#authPassword", "kl-Test-2026")
@@ -173,17 +216,33 @@ def main() -> int:
             page.wait_for_selector("#authGate", state="hidden", timeout=30000)
             page.wait_for_timeout(2500)
 
-            # 4. После регистрации анкета на месте, дата зафиксирована.
-            check(page.locator(".guestCard").count() == 0,
-                  "карточка гостя больше не показывается")
+            # 4. После регистрации анкета ещё не видна: 14+ подтверждает
+            #    почту кодом, и до кода доступ закрыт. Это и есть проверка
+            #    «сначала код — потом доступ», а не пустая форма.
             check(page.locator("#authGate").is_hidden(),
                   "окно регистрации закрылось")
-            # После перезагрузки boot() открывает сохранённую анкету и пишет
-            # в #saved её время, поэтому проверяем по имени: та же анкета,
-            # что человек заполнял гостем, теперь в аккаунте.
+            check(page.locator("#blockedScreen").is_visible(),
+                  "до кода показан экран блокировки")
+            check(page.locator("#blockedCodeBox").is_visible(),
+                  "на экране блокировки есть поле кода")
+            check(page.locator("#blockedPlan").is_hidden(),
+                  "кнопки тарифа до кода нет")
+
+            code = code_from_log(data_dir, "gost@example.test")
+            check(bool(code), "код подтверждения найден в журнале")
+            page.fill("#blockedCode", code)
+            page.click("#blockedCodeSubmit")
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(1500)
+
+            # 5. Код введён: анкета гостя на месте, дата зафиксирована.
+            check(page.locator("#blockedScreen").is_hidden(),
+                  "после кода экран блокировки скрыт")
+            check(page.locator(".guestCard").count() == 0,
+                  "карточка гостя больше не показывается")
             saved = page.locator("#saved").inner_text()
             check("профиль" in saved or "сохранено" in saved,
-                  f"анкета открылась после регистрации ({saved!r})")
+                  f"анкета открылась после кода ({saved!r})")
             check("Гость Проверка" in page.content(),
                   "анкета гостя сохранилась под тем же именем")
             date_ro = page.eval_on_selector("#birthDate", "el => el.readOnly")

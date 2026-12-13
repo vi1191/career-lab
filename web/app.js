@@ -1823,10 +1823,13 @@ async function boot() {
   // Ребёнок <14 ждёт коды: анкета уже лежит в localStorage, но после
   // перезагрузки форма оставалась пустой — выглядело так, будто введённые
   // данные пропали. Возвращаем их в поля, чтобы коды можно было вводить
-  // спокойно, ничего не набирая заново.
+  // спокойно, ничего не набирая заново. То же и для 14+: их анкета ждёт
+  // кода на экране блокировки, и если сохранение не успело — поля
+  // заполняются заново, а не остаются пустыми.
   const pendingRaw = localStorage.getItem("careerlab.pendingProfile");
-  if (pendingRaw && auth.parent && auth.parent.needed
-      && !auth.parent.confirmed) {
+  const waitingParent = auth.parent && auth.parent.needed
+      && !auth.parent.confirmed;
+  if (pendingRaw && (waitingParent || !state.profiles.length)) {
     try {
       fillForm(JSON.parse(pendingRaw));
       $("#saved").textContent = "данные сохранены — осталось ввести коды";
@@ -1955,7 +1958,13 @@ function renderGuest() {
     if (login) login.onclick = () => { setAuthMode("login"); showAuth(); };
   }
   const submit = $("#profileSubmit");
-  if (submit) submit.textContent = "Показать результат";
+  if (submit) {
+    // У гостя кнопка не сохраняет, а показывает результат. Атрибут перевода
+    // снимаем: i18n грузится асинхронно и иначе вернул бы «Сохранить
+    // профиль» — подпись, которая обещает не то, что кнопка делает.
+    submit.removeAttribute("data-i18n");
+    submit.textContent = "Показать результат";
+  }
 }
 
 // После предпросмотра: показать результат. Кнопка регистрации живёт под
@@ -2448,14 +2457,24 @@ if ($("#authForm")) {
           notify("Аккаунт создан. На вашу почту и на почту родителя пришли "
                  + "коды — введите оба в профиле, чтобы сохранить анкету.", true);
         } else {
+          // 14 и старше. Пробуем сохранить сразу: владельцу и тому, у кого
+          // почта уже подтверждена, сервер анкету примет. Остальным он
+          // отказывает до ввода кода — тогда анкета остаётся в localStorage
+          // и сохранится сразу после кода на экране блокировки. Раньше она
+          // просто терялась, и человек видел пустую форму.
           try {
             const prof = await api.post("/api/profiles", state.pendingBody);
             state.profileId = prof.id;
             localStorage.setItem("careerlab.profile", prof.id);
           } catch (e) {
-            // Аккаунт есть, анкета не сохранилась — скажем прямо,
-            // а не делаем вид, что всё прошло гладко.
-            notify("Аккаунт создан, но анкета не сохранилась: " + e.message, true);
+            if (e.blocked || e.reason === "email") {
+              localStorage.setItem("careerlab.pendingProfile",
+                                   JSON.stringify(state.pendingBody));
+            } else {
+              // Аккаунт есть, анкета не сохранилась — скажем прямо,
+              // а не делаем вид, что всё прошло гладко.
+              notify("Аккаунт создан, но анкета не сохранилась: " + e.message, true);
+            }
           }
         }
         state.pendingBody = null;
@@ -2593,6 +2612,11 @@ if ($("#authForm")) {
       msg.hidden = false;
       msg.classList.toggle("ok", !!ok);
     };
+    // Человек заполнил анкету до регистрации: скажем сразу, что она не
+    // потерялась и сохранится вместе с открытием доступа.
+    if (localStorage.getItem("careerlab.pendingProfile")) {
+      say("Анкета, которую вы заполнили, сохранится сразу после кода.", true);
+    }
     blockedSubmit.onclick = async () => {
       const el = $("#blockedCode");
       const code = ((el && el.value) || "").trim();
@@ -2602,9 +2626,26 @@ if ($("#authForm")) {
       }
       blockedSubmit.disabled = true;
       try {
-        const r = await api.post("/api/auth/parent/code", { code_child: code });
-        // Код принят: доступ открыт. Перезагружаемся, чтобы boot() отрисовал
-        // приложение вместо экрана блокировки.
+        await api.post("/api/auth/parent/code", { code_child: code });
+        // Код принят — доступ открыт. Анкета, которую человек заполнил до
+        // регистрации, ждала в localStorage: раньше сервер её не принял,
+        // пока почта не подтверждена. Сохраняем сейчас, иначе после
+        // перезагрузки человек увидел бы пустую форму вместо своих данных.
+        const pending = localStorage.getItem("careerlab.pendingProfile");
+        if (pending) {
+          try {
+            const prof = await api.post("/api/profiles", JSON.parse(pending));
+            if (prof && prof.id) {
+              localStorage.setItem("careerlab.profile", prof.id);
+            }
+            localStorage.removeItem("careerlab.pendingProfile");
+          } catch (_) {
+            // Не сохранилось — оставляем в localStorage: boot() вернёт
+            // данные в форму, ничего не потеряется.
+          }
+        }
+        // Перезагружаемся, чтобы boot() отрисовал приложение вместо
+        // экрана блокировки.
         location.reload();
       } catch (e) {
         say(e.message, false);
