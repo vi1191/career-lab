@@ -374,8 +374,8 @@ def main():
         check(parent.get("email") == "roditel-shkola@example.test",
               "почта родителя сохранена")
 
-        # Подтверждение приходит по ссылке из письма. В базе — только
-        # отпечаток токена, а не сам токен.
+        # Подтверждение приходит кодом из письма. В базе — только отпечаток
+        # кода (SHA-256 с привязкой к аккаунту), а не сам код.
         import sqlite3
         conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
         conn.row_factory = sqlite3.Row
@@ -386,16 +386,19 @@ def main():
         os.environ["KL_DATA_DIR"] = data_dir
         from core import accounts, db
         db.init()
-        token = accounts.create_parent_consent(row["id"])
-        check(bool(token), "ссылка подтверждения создана")
-        # Страница подтверждения — не JSON, а HTML: в неё приходят из письма.
-        code, _, html = raw("/api/auth/parent?token=net-takogo")
-        check(code == 200 and "недействительна" in html.decode("utf-8"),
-              "чужая ссылка не подтверждает согласие")
-        res = accounts.confirm_parent(token)
-        check(bool(res) and res["repeat"] is False, "ссылка подтверждает согласие")
-        check(accounts.confirm_parent(token)["repeat"] is True,
-              "повторное открытие той же ссылки ничего не меняет")
+        parent_code = accounts.create_parent_code(row["id"])
+        check(bool(parent_code) and len(parent_code) == 4,
+              "4-значный код подтверждения создан")
+        # Неверный код не подтверждает согласие.
+        wrong = "0000" if parent_code != "0000" else "1111"
+        check(accounts.verify_parent_code(row["id"], wrong) is None,
+              "неверный код не подтверждает согласие")
+        # Верный код подтверждает.
+        res = accounts.verify_parent_code(row["id"], parent_code)
+        check(bool(res) and res.get("confirmed_at"), "верный код подтверждает согласие")
+        # Код одноразовый: после успеха повторная проверка не проходит.
+        check(accounts.verify_parent_code(row["id"], parent_code) is None,
+              "код одноразовый — повторная проверка не проходит")
         code, me, _ = call("/api/auth/me", None, cookie=ck)
         check((me.get("parent") or {}).get("confirmed") is True,
               "после подтверждения отметка стоит")

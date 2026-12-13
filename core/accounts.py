@@ -578,11 +578,8 @@ def confirm_email(token: str) -> dict | None:
 # ------------------------------------------------------- согласие родителя
 #
 # Подросток заводит аккаунт сам, а подтверждение приходит со взрослой почты.
-# Ссылка одноразовая и живёт неделю: подтверждение — не секрет, но и вечно
-# действующей ссылкой пользоваться нельзя. В базе снова только отпечаток.
-
-PARENT_DAYS = 7
-
+# Родителю уходит 4-значный код (см. create_parent_code ниже), ребёнок
+# вводит его в своём аккаунте — переходить по ссылке не нужно.
 
 def needs_parent(user: dict | None) -> bool:
     """Требуется ли подтверждение родителя этому аккаунту.
@@ -699,49 +696,6 @@ def access_state(user: dict | None) -> dict:
         }
 
     return {"ok": True}
-
-
-def create_parent_consent(user_id: int) -> str | None:
-    """Создать ссылку подтверждения. None — если у аккаунта нет почты родителя."""
-    user = by_id(user_id)
-    if not user:
-        return None
-    parent_email = (user.get("parent_email") or "").strip().lower()
-    if not parent_email:
-        return None
-    token = secrets.token_urlsafe(32)
-    conn = db._connect()
-    # Прежние ссылки гасим: письмо могло не дойти, и новая ссылка
-    # не должна конфликтовать со старой.
-    conn.execute(
-        """INSERT INTO parent_consents (token, user_id, parent_email, created_at)
-           VALUES (?,?,?,?)""",
-        (_reset_hash(token), user_id, parent_email, _now()))
-    return token
-
-
-def confirm_parent(token: str) -> dict | None:
-    """Отметить согласие. None — если ссылка недействительна."""
-    if not token or len(token) > 200:
-        return None
-    conn = db._connect()
-    row = conn.execute("SELECT * FROM parent_consents WHERE token=?",
-                       (_reset_hash(token),)).fetchone()
-    if not row:
-        return None
-    if row["confirmed_at"]:
-        return {"user_id": row["user_id"], "parent_email": row["parent_email"],
-                "confirmed_at": row["confirmed_at"], "repeat": True}
-    created = datetime.strptime(row["created_at"], "%Y-%m-%dT%H:%M:%S")
-    if datetime.now() - created > timedelta(days=PARENT_DAYS):
-        return None
-    now = _now()
-    conn.execute("UPDATE parent_consents SET confirmed_at=? WHERE token=?",
-                 (now, row["token"]))
-    conn.execute("UPDATE users SET parent_confirmed_at=? WHERE id=?",
-                 (now, row["user_id"]))
-    return {"user_id": row["user_id"], "parent_email": row["parent_email"],
-            "confirmed_at": now, "repeat": False}
 
 
 # ------------------------------------------------- код подтверждения родителя

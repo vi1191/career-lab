@@ -648,41 +648,6 @@ class Handler(BaseHTTPRequestHandler):
         return mailer.send_parent_code(
             user.get("parent_email") or "", code, user.get("name") or "")
 
-    def _parent_page(self, token: str):
-        """Страница «согласие подтверждено» — открывается из письма.
-
-        Отдельная страница, а не приложение: человек приходит по ссылке
-        из почты и должен увидеть ответ сразу, без входа и без скриптов.
-        """
-        res = accounts.confirm_parent(token)
-        if not res:
-            title = "Ссылка недействительна"
-            text = ("Возможно, срок истёк — ссылка живёт неделю — или её уже "
-                    "использовали. Попросите ребёнка отправить письмо заново "
-                    "из своего профиля.")
-        elif res["repeat"]:
-            title = "Согласие уже подтверждено"
-            text = "Ничего делать не нужно: отметка стоит, данные обрабатываются законно."
-        else:
-            title = "Согласие подтверждено"
-            text = ("Спасибо. Теперь аккаунт ребёнка обрабатывается с вашего "
-                    "согласия. Отозвать его можно письмом на info@kariernayalab.ru.")
-        html = (
-            '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-            f"<title>{title} — Career Lab</title>"
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
-            "justify-content:center;background:#070b14;color:#e8eef8;"
-            "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
-            ".card{max-width:520px;margin:24px;padding:32px;border-radius:18px;"
-            "background:#101828;border:1px solid #1f2b40}h1{margin:0 0 12px;font-size:24px}"
-            "p{margin:0 0 16px;color:#a9b6c9}a{color:#4cc4f0}</style></head><body>"
-            f'<div class="card"><h1>{title}</h1><p>{text}</p>'
-            '<p><a href="/">Перейти на сайт</a></p></div></body></html>'
-        )
-        return self._send(200, html.encode("utf-8"),
-                          "text/html; charset=utf-8", CACHE_NEVER)
-
     def _auth_routes(self, path: str, data: dict):
         """POST-маршруты входа и регистрации."""
         if path == "/api/auth/register":
@@ -1104,12 +1069,6 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 items = storage.list_profiles()
             return self._json(items)
-
-        if path == "/api/auth/parent":
-            # Ссылка из письма родителю. Подтверждение ставится сразу,
-            # ответ — обычная страница: сюда приходят из почты, не из
-            # приложения.
-            return self._parent_page((query.get("token") or [""])[0])
 
         if path == "/api/auth/confirm":
             # Ссылка из письма подтверждения почты.
