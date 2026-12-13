@@ -678,19 +678,29 @@ class Handler(BaseHTTPRequestHandler):
                 accounts.note_attempt(key, failed=True)
                 return self._json({"ok": False, "error": err}, 400)
             accounts.note_attempt(key, failed=False)
-            # Письма сразу после регистрации.
-            # Приветственное — благодарность и что делать дальше. Пароля в
-            # нём нет: письмо с паролем — это второй экземпляр ключа.
-            mailer.send_welcome(user.get("email") or "", user.get("name") or "")
+            # Письма сразу после регистрации. Порядок важен: сначала то,
+            # без чего регистрация не завершена — коды ребёнку и родителю
+            # (младше 14) или ссылка подтверждения почты (14+) — и только
+            # потом благодарность, чтобы письмо с кодом не терялось
+            # под приветствием.
             parent = accounts.parent_status(user)
             if parent["needed"] and not parent["confirmed"]:
                 # Ребёнок младше 14: два кода — ребёнку (его почта) и родителю
                 # (согласие). Ребёнок вводит оба в своём аккаунте.
+                # Благодарность здесь НЕ отправляем: аккаунт ещё не
+                # активирован, пока не введены оба кода, — приветственное
+                # письмо уйдёт после их подтверждения
+                # (см. /api/auth/parent/code).
                 self._send_parent_code(user)
             else:
                 # Взрослый и подросток 14+: подтверждение своей почты нужно —
                 # без него у аккаунта нет пути назад, а оплата закрыта.
                 self._send_email_confirm(user)
+                # Приветственное — благодарность и что делать дальше.
+                # Пароля в нём нет: письмо с паролем — это второй
+                # экземпляр ключа.
+                mailer.send_welcome(user.get("email") or "",
+                                    user.get("name") or "")
             # Статус перечитываем: после отправки появились флаги ожидания кодов.
             fresh = accounts.by_id(user["id"])
             parent = accounts.parent_status(fresh)
@@ -773,6 +783,16 @@ class Handler(BaseHTTPRequestHandler):
             if errors:
                 return self._json({"ok": False, "error": "; ".join(errors),
                                    "parent": parent}, 400)
+            # Аккаунт активирован: почта ребёнка подтверждена и согласие
+            # родителя засчитано. Вот теперь и уходит письмо-благодарность —
+            # для младше 14 регистрация завершена именно в этот момент,
+            # а не при создании аккаунта. Условие «код введён в этом
+            # запросе» не даёт письмо переотправляться при повторных
+            # вызовах с уже пустыми полями.
+            if (code_child or code_parent) and parent["confirmed"] \
+                    and accounts.email_confirmed(fresh):
+                mailer.send_welcome(fresh.get("email") or "",
+                                    fresh.get("name") or "", activated=True)
             return self._json({"ok": True,
                                "note": "; ".join(notes) or "готово",
                                "parent": parent})

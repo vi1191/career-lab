@@ -1812,6 +1812,19 @@ async function boot() {
   await loadCities();
   state.profiles = await api.get("/api/profiles");
 
+  // Ребёнок <14 ждёт коды: анкета уже лежит в localStorage, но после
+  // перезагрузки форма оставалась пустой — выглядело так, будто введённые
+  // данные пропали. Возвращаем их в поля, чтобы коды можно было вводить
+  // спокойно, ничего не набирая заново.
+  const pendingRaw = localStorage.getItem("careerlab.pendingProfile");
+  if (pendingRaw && auth.parent && auth.parent.needed
+      && !auth.parent.confirmed) {
+    try {
+      fillForm(JSON.parse(pendingRaw));
+      $("#saved").textContent = "данные сохранены — осталось ввести коды";
+    } catch (_) { /* битый JSON — просто не восстанавливаем */ }
+  }
+
   if (!state.profiles.length) {
     $("#view-profile").innerHTML = '<div class="empty">Нет профилей. Заполните форму слева.</div>';
     await loadPeople();
@@ -2095,11 +2108,9 @@ function paintParentBlock() {
   const age = dateInput ? ageFromDate(dateInput.value) : null;
   const needsParent = reg && age !== null && age < PARENT_CONSENT_AGE;
   block.hidden = !needsParent;
-  if (!needsParent) {
-    const box = $("#consentParent");
-    if (box) box.checked = false;
-    return;
-  }
+  // Галочки «я родитель» больше нет: согласие подтверждает код с почты
+  // родителя, а не отметка ребёнка, — сбрасывать нечего.
+  if (!needsParent) return;
   const why = $("#parentWhy");
   if (why) why.textContent =
     `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
@@ -2400,13 +2411,11 @@ if ($("#authForm")) {
           if (!pEmail) {
             throw new Error("Укажите почту родителя: без неё аккаунт ребёнка не создать.");
           }
-          if (!$("#consentParent").checked) {
-            throw new Error("Отметьте, что вы родитель или законный представитель, и даёте согласие.");
-          }
+          // Галочки «я родитель» больше нет: отметка ребёнка ничего не
+          // доказывает. Согласие подтверждает сам родитель — на его почту
+          // приходит 4-значный код, и ребёнок вводит его в своём аккаунте
+          // (/api/auth/parent/code). Поэтому consent_parent не отправляем.
           body.parent_email = pEmail;
-          body.consent_parent = 1;
-        } else {
-          body.consent_parent = 0;
         }
       }
       const r = await api.post(`/api/auth/${authMode}`, body);
@@ -2414,12 +2423,16 @@ if ($("#authForm")) {
       // созданный аккаунт, чтобы ничего не набирать заново.
       // Исключение — дети младше 14: до подтверждения родителем сервер
       // не сохраняет их данные, и это правильно, а не сбой.
+      let waitingCodes = false;
       if (authMode === "register" && state.pendingBody) {
         if (r.parent && r.parent.needed && !r.parent.confirmed) {
           // Ребёнок младше 14: анкета сохранится после ввода обоих кодов.
-          // Кладём её в localStorage, чтобы не потерять при перезагрузке.
+          // Кладём её в localStorage, чтобы не потерять при перезагрузке,
+          // и остаёмся на странице: перезагрузка стёрла бы заполненную
+          // форму и результат, пока ребёнок ждёт коды.
           localStorage.setItem("careerlab.pendingProfile",
                                JSON.stringify(state.pendingBody));
+          waitingCodes = true;
           notify("Аккаунт создан. На вашу почту и на почту родителя пришли "
                  + "коды — введите оба в профиле, чтобы сохранить анкету.", true);
         } else {
@@ -2435,6 +2448,23 @@ if ($("#authForm")) {
         }
         state.pendingBody = null;
         localStorage.removeItem("careerlab.pendingPlan");
+      }
+      // Ребёнок ждёт коды: страницу не перезагружаем. Аккаунт уже создан,
+      // форма и результат остаются на экране, а в профиле появляется блок
+      // ввода кодов. Перезагрузка здесь и теряла введённые данные.
+      if (waitingCodes) {
+        auth.user = r.user;
+        auth.parent = r.parent;
+        auth.guest = false;
+        hideAuth();
+        const oldBtn = $("#guestRegisterInline");
+        if (oldBtn) oldBtn.remove();
+        const submitBtn = $("#profileSubmit");
+        if (submitBtn) submitBtn.textContent = "Сохранить профиль";
+        renderAccount();
+        paintTeasers();
+        $("#saved").textContent = "данные сохранятся после ввода кодов";
+        return;
       }
       // После регистрации взрослого (≥18) перенаправить на страницу тарифов:
       // ему нужно выбрать и оплатить тариф, чтобы получить доступ.
@@ -2511,9 +2541,10 @@ if ($("#authForm")) {
         say(r.note || "Готово.", true);
         // Оба кода приняты: сохраняем отложенную анкету, если она была.
         const pending = localStorage.getItem("careerlab.pendingProfile");
+        let prof = null;
         if (pending) {
           try {
-            const prof = await api.post("/api/profiles", JSON.parse(pending));
+            prof = await api.post("/api/profiles", JSON.parse(pending));
             state.profileId = prof.id;
             localStorage.setItem("careerlab.profile", prof.id);
             localStorage.removeItem("careerlab.pendingProfile");
@@ -2521,7 +2552,17 @@ if ($("#authForm")) {
             notify("Коды приняты, но анкета не сохранилась: " + e.message, true);
           }
         }
-        setTimeout(() => location.reload(), 900);
+        // Обновляем экран без перезагрузки: полная перезагрузка после кодов
+        // показывала окно входа, если сессия в браузере не сохранилась.
+        auth.parent = r.parent || auth.parent;
+        hideAuth();
+        renderAccount();
+        if (prof) {
+          await selectProfile(prof.id);
+          await loadPeople();
+          $("#saved").textContent = "сохранено";
+        }
+        codeSubmit.disabled = false;
       } catch (e) {
         say(e.message, false);
         codeSubmit.disabled = false;
