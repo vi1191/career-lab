@@ -136,6 +136,29 @@ def check_map() -> tuple[bool, str]:
     return False, "\n      " + "\n      ".join(report.splitlines()[:12])
 
 
+# ------------------------------------------------------------------ наборы
+
+# Три набора, которые ловят то, что не видно в синтаксисе и расчёте: права
+# на анкеты, лимиты тарифа и приём оплаты. Идут секунды, поэтому запускаются
+# по умолчанию — иначе расхождение живёт до ближайшего ручного прогона.
+QUICK_SUITES = ["check_auth.py", "check_limits.py", "check_payments.py"]
+
+
+def check_suites() -> tuple[bool, str]:
+    py = VENV_PY if VENV_PY.exists() else Path(sys.executable)
+    failed: list[str] = []
+    for name in QUICK_SUITES:
+        res = _run([str(py), f"tools/{name}"], timeout=300)
+        if res.returncode != 0:
+            failed.append(name)
+            tail = (res.stderr or res.stdout).strip().splitlines()
+            print(f"      --- {name} ---")
+            print("      " + "\n      ".join(tail[-10:]))
+    if failed:
+        return False, "  упали: " + ", ".join(failed)
+    return True, f"  наборов: {len(QUICK_SUITES)}"
+
+
 # ----------------------------------------------------------------- браузер
 
 
@@ -170,12 +193,19 @@ def main() -> int:
         metavar="НАБОР",
         help="дополнительно tools/check.py в браузере; без значения — tabs",
     )
+    ap.add_argument(
+        "--skip-suites",
+        action="store_true",
+        help="без наборов auth/limits/payments (когда правился только текст)",
+    )
     args = ap.parse_args()
 
     print("Быстрые проверки (секунды):")
     ok = _stage("синтаксис", check_syntax)
     ok = _stage("карта AGENTS.md", check_map) and ok
     ok = _stage("расчёт calc.py", check_calc) and ok
+    if not args.skip_suites:
+        ok = _stage("наборы: права, лимиты, оплата", check_suites) and ok
 
     if args.ui is not None:
         suites = args.ui or ["tabs"]

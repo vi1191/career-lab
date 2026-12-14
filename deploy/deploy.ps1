@@ -1,0 +1,82 @@
+﻿# Деплой Career Lab на боевой сервер одной командой (Windows, PowerShell).
+#
+# Зачем: обновление складывалось из четырёх ручных шагов — git push, ssh,
+# git pull на сервере, sudo bash deploy/update.sh, а потом ещё проверка, что
+# сайт жив. Каждый шаг легко забыть или выполнить не в том каталоге.
+#
+#   .\deploy\deploy.ps1                # push + pull + update.sh + smoke + https
+#   .\deploy\deploy.ps1 -SkipPush      # код уже в origin (например, коммит с другого ПК)
+#   .\deploy\deploy.ps1 -DryRun        # только показать команды, ничего не делать
+#
+# Ключ и адрес берутся из параметров, по умолчанию — боевые. SSH берётся из
+# Git for Windows: в PATH Windows его обычно нет.
+param(
+    [string]$Server = "root@155.212.191.97",
+    [string]$Key = "$HOME\.ssh\careerlab_vps",
+    [string]$App = "/opt/careerlab",
+    [string]$Site = "https://kariernayalab.ru",
+    [switch]$SkipPush,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = "Stop"
+
+function Find-Ssh {
+    $candidates = @(
+        "C:\Program Files\Git\usr\bin\ssh.exe",
+        "C:\Program Files (x86)\Git\usr\bin\ssh.exe"
+    )
+    foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
+    $cmd = Get-Command ssh -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw "ssh.exe не найден: установите Git for Windows"
+}
+
+$ssh = Find-Ssh
+# Явные опции вместо ~/.ssh/config: конфиг у всех разный, а ключ и
+# known_hosts нужны предсказуемые.
+$sshArgs = @(
+    "-i", $Key,
+    "-o", "StrictHostKeyChecking=accept-new",
+    "-o", "UserKnownHostsFile=$HOME\.ssh\known_hosts",
+    "-o", "BatchMode=yes",
+    $Server
+)
+
+function Run([string]$what, [scriptblock]$action) {
+    Write-Host "== $what ==" -ForegroundColor Cyan
+    if ($DryRun) { Write-Host "   (dry-run)"; return }
+    & $action
+    if ($LASTEXITCODE -ne 0) { throw "шаг провален: $what (код $LASTEXITCODE)" }
+}
+
+function Remote([string]$what, [string]$command) {
+    Run $what { & $ssh @sshArgs $command }
+}
+
+if (-not (Test-Path $Key)) { throw "нет ключа $Key" }
+
+$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+Run "локальные изменения закоммичены" {
+    if ((git status --porcelain).Trim()) { throw "есть незакоммиченные правки — сначала commit" }
+}
+
+if (-not $SkipPush) {
+    Run "push $branch -> origin" { git push origin $branch }
+}
+
+Remote "git pull на сервере" "cd $App && git pull --ff-only origin $branch"
+# update.sh запускается из клона в $App: из другого каталога rsync копирует
+# старый код сам в себя.
+Remote "обновление службы и nginx" "cd $App && sudo bash deploy/update.sh"
+Remote "smoke на сервере" "cd $App && python3 tools/smoke.py --skip-suites"
+
+Run "проверка сайта" {
+    $resp = Invoke-WebRequest -Uri $Site -UseBasicParsing -TimeoutSec 20
+    Write-Host "   $Site -> $($resp.StatusCode)"
+    if ($resp.StatusCode -ne 200) { throw "сайт ответил $($resp.StatusCode)" }
+    $me = Invoke-WebRequest -Uri "$Site/api/auth/me" -UseBasicParsing -TimeoutSec 20
+    Write-Host "   /api/auth/me -> $($me.StatusCode)"
+}
+
+Write-Host "`nГотово: $Site обновлён." -ForegroundColor Green

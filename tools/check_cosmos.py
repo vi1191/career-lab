@@ -5,7 +5,7 @@ in afterwards: mode buttons, toolbar toggles, console tabs, console rows, real
 clicks on 3D bodies in both modes, drag-to-rotate, wheel zoom, and camera
 stability (the camera must come to rest, not drift).
 
-Run:  python tools/check_cosmos.py      (server must be up on 8010)
+Run:  python tools/check_cosmos.py      (свой сервер поднимает tools/_harness.py)
 """
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8010/"
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+
+BASE = "http://127.0.0.1:8010/"   # переопределяется на адрес своего сервера
 OUT = Path("C:/Temp")
 
 # Projects a pickable's world position to viewport pixels, so the test can
@@ -216,6 +218,18 @@ def wait_stable(page, timeout_ms: int = 9000) -> bool:
 
 
 def main() -> int:
+    # Свой сервер в отдельной папке данных: гостю космос открыт и без анкеты,
+    # а чужой сервер на 8010 может быть не запущен или работать в другом режиме.
+    global BASE
+    # multiuser=False: в локальном режиме вкладка «Космос» открывается сразу,
+    # без входа и анкеты — так и проверяется сцена, а не экран блокировки.
+    with _harness.Server("cosmos", multiuser=False) as srv:
+        srv.start()
+        BASE = srv.base + "/"
+        return _run()
+
+
+def _run() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(bypass_csp=True, viewport={"width": 1600, "height": 1000})

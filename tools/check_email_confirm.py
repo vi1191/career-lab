@@ -34,7 +34,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-PORT = 8024
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 
 FAILED: list[str] = []
@@ -234,7 +235,8 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
     print()
     if FAILED:

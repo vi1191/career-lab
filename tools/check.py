@@ -758,9 +758,72 @@ def report_errors(errors: list[str], title: str) -> int:
     return 0
 
 
+def check_speed(headless: bool = True) -> int:
+    """Speed budget for the API the profile tab hammers.
+
+    The portrait and typology are cached by (profile, updated_at, version),
+    so the second call must be visibly cheaper than the first. The budget is
+    generous on purpose: it catches a regression (a cache that stopped
+    working, a formula that became quadratic), not micro-differences.
+    """
+    first_budget = 1500  # ms, cold: profile + portrait built from scratch
+    repeat_budget = 400  # ms, warm: served from the in-memory cache
+    code = 0
+    with Harness(headless=headless) as h:
+        try:
+            pid = (api("GET", "/api/profiles") or [{}])[0].get("id") or ""
+        except Exception:
+            pid = ""
+        if not pid:
+            # No saved profile in this data dir: seed nothing, just report.
+            print("  skip  speed: no profile")
+            return 0
+        for name, path, budget in (
+            ("portrait (cold)", f"/api/profiles/{pid}/portrait?tests=1",
+             first_budget),
+            ("portrait (warm)", f"/api/profiles/{pid}/portrait?tests=1",
+             repeat_budget),
+            ("typology (cold)", f"/api/profiles/{pid}/typology", first_budget),
+            ("typology (warm)", f"/api/profiles/{pid}/typology", repeat_budget),
+        ):
+            started = time.time()
+            api("GET", path)
+            ms = (time.time() - started) * 1000
+            bad = ms > budget
+            print(f"  {'FAIL' if bad else 'ok':4}  {name:16} {ms:7.0f} ms"
+                  f"  (бюджет {budget} ms)")
+            if bad:
+                h.errors.append(f"{name}: {ms:.0f} ms > {budget} ms")
+                code = 1
+
+        # ETag: повторный запрос с If-None-Match обязан получить 304.
+        # Иначе «кэш» просто держит ответ в памяти, а тело всё равно едет
+        # по сети — выигрыша нет.
+        path = f"/api/profiles/{pid}/portrait?tests=1"
+        with request.urlopen(request.Request(BASE + path), timeout=30) as r:
+            etag = r.headers.get("ETag") or ""
+        got = 200
+        if etag:
+            try:
+                with request.urlopen(request.Request(
+                        BASE + path,
+                        headers={"If-None-Match": etag}), timeout=30) as r2:
+                    got = r2.status
+            except request.HTTPError as exc:
+                got = exc.code
+        print(f"  {'ok' if got == 304 else 'FAIL':4}  etag 304"
+              f"  (получено {got}, etag {etag or 'нет'})")
+        if got != 304:
+            h.errors.append(f"etag: ожидали 304, получили {got}")
+            code = 1
+        code |= report(h, "speed")
+    return code
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Career Lab headless checks")
-    ap.add_argument("cmd", choices=["tabs", "matrix", "interact", "children"])
+    ap.add_argument("cmd",
+                    choices=["tabs", "matrix", "interact", "children", "speed"])
     ap.add_argument("--headed", action="store_true", help="show the browser")
     a = ap.parse_args()
     try:
@@ -770,6 +833,8 @@ def main() -> int:
             return check_matrix(not a.headed)
         if a.cmd == "children":
             return check_children(not a.headed)
+        if a.cmd == "speed":
+            return check_speed(not a.headed)
         return check_interact(not a.headed)
     except Exception as e:  # noqa: BLE001 - a harness must report, not traceback
         print(f"HARNESS FAILED: {type(e).__name__}: {e}")

@@ -1676,7 +1676,15 @@ function renderBlocked(state) {
   const planBtn = $("#blockedPlan");
   const needCode = reason === "email";
   if (codeBox) codeBox.hidden = !needCode;
-  if (planBtn) planBtn.hidden = needCode;
+  if (planBtn) {
+    planBtn.hidden = needCode;
+    // Один путь к оплате: окно выбора тарифа. Раньше рядом стояли две
+    // кнопки — «Оплатить тариф» и «Выбрать тариф» — и было непонятно,
+    // что нажимать и чем они отличаются.
+    planBtn.onclick = () => openPlans();
+    planBtn.textContent = reason === "expired" ? "Продлить тариф"
+                                               : "Выбрать тариф";
+  }
   // Школьнику доступ возвращается бесплатно и сразу: держать его за
   // экраном «выберите тариф» незачем. Сервер сам говорит, положен ли
   // школьный тариф (school_ok), — по возрасту, а не по флагу в браузере.
@@ -1695,42 +1703,13 @@ function renderBlocked(state) {
       } finally { schoolBtn.disabled = false; }
     };
   }
-  // Прямая оплата или продление: человек уже выбрал платный тариф
-  // (nopay — выбрал, но не оплатил; expired — год закончился), и вести
-  // его на витрину — лишний шаг. Кнопка зовёт тот же заказ, что и
-  // «Выбрать тариф», но для своего плана.
-  const payBtn = $("#blockedPay");
-  if (payBtn) {
-    const plan = (auth.user && auth.user.plan) || "";
-    const can = (reason === "nopay" || reason === "expired")
-      && (plan === "adult" || plan === "family");
-    payBtn.hidden = !can;
-    if (can) {
-      payBtn.textContent = reason === "expired" ? "Продлить тариф"
-                                                : "Оплатить тариф";
-      payBtn.onclick = () => startCheckout(plan);
-    }
-  }
   const msg = $("#blockedMsg");
   if (msg) { msg.hidden = true; msg.textContent = ""; }
-  // «Вернуться в профиль»: переспрашиваем сервер, не открылся ли доступ
-  // (тариф выдали из консоли, почту подтвердили в другой вкладке). Если
-  // всё ещё закрыт — так и говорим, а не молча оставляем на том же экране.
-  const back = $("#blockedBack");
-  if (back) back.onclick = async () => {
-    back.disabled = true;
-    try {
-      const me = await api.get("/api/auth/me");
-      if (me && me.access && me.access.ok) { location.reload(); return; }
-      const why = (me && me.access && me.access.message) || "";
-      if (msg) {
-        msg.textContent = why || "Доступ пока закрыт — выберите тариф.";
-        msg.hidden = false;
-      }
-    } catch (e) {
-      if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
-    } finally { back.disabled = false; }
-  };
+  // Кнопки «Вернуться в профиль» на этом экране больше нет: пока доступ
+  // закрыт, возвращаться некуда — приложение под экраном спрятано, а
+  // вкладки показали бы 403 на каждом запросе. Экран уходит сам, как только
+  // оплата подтверждена (проверка заказа в boot), и человек оказывается
+  // в профиле, а не ищет кнопку.
   screen.hidden = false;
   // Приложение под экраном прячем: вкладки иначе остаются нажимаемыми и
   // вместо объяснения показывают ошибки.
@@ -1879,6 +1858,15 @@ async function boot() {
   }
   renderAccount();
 
+  // Возврат со страницы оплаты: сначала проверяем заказ, потом решаем,
+  // пускать ли в приложение. Экран блокировки в этот момент ещё висит,
+  // и раньше человек видел «тариф не оплачен» уже после оплаты.
+  const paidOrder = new URLSearchParams(location.search).get("paid");
+  if (paidOrder) {
+    const ok = await checkPaidOrder(paidOrder);
+    if (ok) return;
+  }
+
   // Аккаунт закрыт: вырос из школьного тарифа или закончился оплаченный год.
   // Данные на месте, но пользоваться сервисом нельзя, пока не выбран тариф.
   // Показываем экран сразу и не грузим анкеты: иначе человек получил бы
@@ -1936,6 +1924,149 @@ async function boot() {
   }
 }
 
+// ------------------------------------------------------------- окно тарифов
+//
+// Выбор тарифа и оплата происходят в одном окне: карточки выбираются
+// нажатием, кнопка внизу одна. Раньше человек шёл на /prices, возвращался,
+// искал, где платить, и получал ещё один экран — лишние переходы.
+let plansCache = null;
+let plansChosen = "";
+
+async function loadPlans() {
+  if (plansCache) return plansCache;
+  plansCache = await api.get("/api/plans");
+  return plansCache;
+}
+
+function paintPlansPay() {
+  const btn = $("#plansPay");
+  const p = ((plansCache && plansCache.plans) || [])
+    .find((x) => x.id === plansChosen);
+  if (!btn || !p) return;
+  btn.dataset.plan = p.id;
+  const renew = !!(auth.access && (auth.access.reason === "expired"
+                                   || auth.access.reason === "nopay"));
+  if (p.price <= 0) btn.textContent = "Открыть бесплатно";
+  else btn.textContent = renew ? `Продлить год — ${p.price} ₽`
+                               : `Оплатить ${p.price} ₽`;
+}
+
+function paintPlansPick() {
+  $$("#planPick .planPickItem").forEach((el) => {
+    el.classList.toggle("on", el.dataset.plan === plansChosen);
+  });
+  paintPlansPay();
+}
+
+async function openPlans(prefer) {
+  const modal = $("#plansModal");
+  if (!modal) return;
+  try {
+    await loadPlans();
+  } catch (e) {
+    notify("тарифы не загрузились — попробуйте ещё раз", true);
+    return;
+  }
+  // Школьный тариф показываем только школьникам: взрослому сервер его не
+  // выдаст, и обещание «бесплатно» было бы обманом.
+  const age = ageFromDate((auth.user && auth.user.birth_date) || "");
+  const kid = age !== null && age < 18;
+  const list = ((plansCache && plansCache.plans) || [])
+    .filter((p) => p.id !== "school" || kid);
+  // Текущий тариф предвыбран: у человека, который уже выбрал adult, но не
+  // оплатил, не нужно вспоминать, что он выбирал.
+  const mine = (auth.user && auth.user.plan) || "";
+  plansChosen = prefer || (list.some((p) => p.id === mine) ? mine : "")
+    || (list[1] && list[1].id) || (list[0] && list[0].id) || "";
+
+  const pick = $("#planPick");
+  if (pick) {
+    pick.innerHTML = list.map((p) => `
+      <button type="button" class="planPickItem${p.id === plansChosen ? " on" : ""}"
+              data-plan="${esc(p.id)}">
+        <span class="planPickName">${esc(p.name)}</span>
+        <span class="planPickSum">${p.price} ₽ <small>за год</small></span>
+        <span class="planPickNote">${esc(p.note || "")}</span>
+        <span class="planPickPick">выбрано ✓</span>
+      </button>`).join("");
+    if (!pick.dataset.bound) {
+      pick.dataset.bound = "1";
+      pick.addEventListener("click", (ev) => {
+        const card = ev.target.closest(".planPickItem");
+        if (!card) return;
+        plansChosen = card.dataset.plan;
+        paintPlansPick();
+      });
+    }
+  }
+  const msg = $("#plansMsg");
+  if (msg) { msg.hidden = true; msg.textContent = ""; }
+  paintPlansPay();
+  modal.hidden = false;
+  modal.classList.remove("hidden");
+  switchView("profile");
+}
+
+function closePlans() {
+  const modal = $("#plansModal");
+  if (!modal) return;
+  modal.hidden = true;
+  modal.classList.add("hidden");
+}
+
+async function payChosenPlan() {
+  const plan = ($("#plansPay") || {}).dataset ? $("#plansPay").dataset.plan : "";
+  if (!plan) return;
+  const btn = $("#plansPay");
+  const msg = $("#plansMsg");
+  if (plan === "school") {
+    // Школьный тариф бесплатный и открывается нажатием, а не заказом.
+    btn.disabled = true;
+    try {
+      const r = await api.post("/api/plan", { plan: "school" });
+      if (r && r.ok) { location.reload(); return; }
+      if (msg) {
+        msg.textContent = (r && r.error) || "не получилось открыть тариф";
+        msg.hidden = false;
+      }
+    } catch (e) {
+      if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+  closePlans();
+  await startCheckout(plan);
+}
+
+// Возврат со страницы оплаты: ?paid=<заказ>. Ждём подтверждения от сервера,
+// а не от адреса страницы: адрес можно открыть руками, а доступ выдаёт
+// только перепроверенный платёж. Если уведомление от ЮKassa не дошло,
+// сервер переспросит платёжную систему сам — поэтому здесь достаточно
+// несколько раз спросить статус заказа.
+async function checkPaidOrder(orderId) {
+  const screen = $("#paidScreen");
+  if (screen) screen.hidden = false;
+  for (let i = 0; i < 20; i++) {
+    try {
+      const st = await api.get("/api/orders/" + encodeURIComponent(orderId));
+      if (st && st.paid) {
+        notify("Оплата получена — доступ открыт");
+        location.replace("/");
+        return true;
+      }
+    } catch (e) {
+      // 404 — заказа нет или он чужой: ждать нечего.
+      if (e && e.error && /не найден/.test(String(e.error))) break;
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  if (screen) screen.hidden = true;
+  notify("Оплата пока не подтверждена — проверьте через минуту", true);
+  return false;
+}
+
 async function startCheckout(plan) {
   // Гость: тариф запоминаем, но оформляем после регистрации — иначе
   // оплата придёт «в воздух», без аккаунта, куда её выдать.
@@ -1989,11 +2120,18 @@ function paintOrder(order, heading, note) {
     <p class="note">Заказ ${esc(order.order)} на ${order.amount} ₽ создан.</p>
     <p class="note">${esc(note || order.note || "")}</p>
     ${order.payment_url
-      ? `<p class="note">После оплаты доступ включится сам: вернитесь сюда
-           и обновите страницу через минуту.</p>`
+      ? `<p class="note">После оплаты страница вернётся сюда сама и
+           проверит платёж — обновлять и искать ничего не нужно.</p>`
       : ""}
-    <a class="priceBtn" href="/prices" style="max-width:220px">Вернуться к тарифам</a>
+    <div class="blockedActions">
+      <button type="button" class="primary" id="orderCheck">Проверить оплату</button>
+      <button type="button" class="ghost" id="orderPlans">К тарифам</button>
+    </div>
   </div>`;
+  const check = $("#orderCheck");
+  if (check) check.onclick = () => checkPaidOrder(order.order);
+  const plans = $("#orderPlans");
+  if (plans) plans.onclick = () => openPlans(order.plan);
 }
 
 // Доплата adult → family: год уже оплачен взрослым тарифом, поэтому
@@ -2647,6 +2785,30 @@ if ($("#authForm")) {
     localStorage.removeItem("careerlab.profile");
     location.reload();
   };
+
+  // Окно тарифов: открывается из шапки и с экрана блокировки, закрывается
+  // крестиком, Escape и «Отмена». Escape обрабатывается локально, чтобы не
+  // закрывать соседние окна по ошибке.
+  const plansOpen = $("#plansOpen");
+  if (plansOpen) plansOpen.onclick = () => openPlans();
+  const plansClose = $("#plansClose");
+  if (plansClose) plansClose.onclick = closePlans;
+  const plansCancel = $("#plansCancel");
+  if (plansCancel) plansCancel.onclick = closePlans;
+  const plansPay = $("#plansPay");
+  if (plansPay) plansPay.onclick = () => payChosenPlan();
+  const plansModal = $("#plansModal");
+  if (plansModal) {
+    plansModal.addEventListener("click", (ev) => {
+      if (ev.target === plansModal) closePlans();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !plansModal.classList.contains("hidden")) {
+        ev.stopPropagation();
+        closePlans();
+      }
+    }, true);
+  }
 
   // Письмо родителю могло не дойти или попасть в спам. Отправить заново
   // может только владелец аккаунта — кнопка есть в его профиле.

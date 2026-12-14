@@ -30,7 +30,8 @@ from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-PORT = 8022
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}/?show=cosmos"
 OUT = Path("C:/Temp")
 
@@ -150,7 +151,8 @@ def main() -> int:
             proc.wait(timeout=10)
         except Exception:
             proc.kill()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup([], data_dir,
+                         os.path.join(data_dir, "server.log"))
     px = diff.load()
     w, h = diff.size
 

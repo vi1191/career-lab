@@ -56,6 +56,11 @@ def load_profile(pid: str) -> dict | None:
     return db.load_profile(pid)
 
 
+def profile_version(pid: str) -> str:
+    """Отметка изменения анкеты — для кэша расчётов."""
+    return db.profile_version(pid)
+
+
 def delete_profile(pid: str) -> bool:
     return db.delete_profile(pid)
 

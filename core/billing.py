@@ -162,8 +162,24 @@ def find_order(order_id: str, days: int = 90) -> dict | None:
     return state.get(order_id)
 
 
+def attach_payment(order_id: str, payment_id: str) -> bool:
+    """Записать номер платежа к заказу.
+
+    Нужен, чтобы статус можно было переспросить у платёжной системы, когда
+    уведомление не дошло: человек вернулся с оплаты, а заказ всё ещё
+    «created». Без номера платежа статус пришлось бы искать по всему списку
+    платежей — дороже и медленнее.
+    """
+    if not RE_ORDER.match(order_id or "") or not payment_id:
+        return False
+    _append({"t": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+             "order": order_id, "status": "created",
+             "payment": str(payment_id)[:60]})
+    return True
+
+
 def mark_paid(order_id: str, provider: str = "", receipt: str = "") -> bool:
-    """Пометить заказ оплаченным. Вызывать только из обработчика вебхука."""
+    """Пометить заказ оплаченным. Вызывать только после проверки платежа."""
     if not RE_ORDER.match(order_id or ""):
         return False
     row = {"t": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),

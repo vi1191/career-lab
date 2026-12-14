@@ -56,8 +56,10 @@
   </nav>
 
   <div class="who">
-    <a class="ghost" href="/prices" title="Тарифы и оплата" data-i18n="nav.prices"
-       style="font-size:11px;padding:3px 8px;text-decoration:none;">Тарифы</a>
+    <!-- Тарифы открываются окном: выбор и оплата здесь, без перехода на
+         отдельную страницу. Ссылка /prices осталась для чтения условий. -->
+    <button class="ghost" id="plansOpen" title="Тарифы и оплата" data-i18n="nav.prices"
+            style="font-size:11px;padding:3px 8px;">Тарифы</button>
     <!-- Переключатель языка -->
     <button id="langSwitch" class="ghost" title="Switch language"
             style="font-size:11px;padding:3px 8px;min-width:40px;">🌐 RU</button>
@@ -112,21 +114,56 @@
       <button type="button" class="primary" id="blockedSchool" hidden>
         Школьный тариф — бесплатно
       </button>
-      <!-- Прямая оплата/продление своего тарифа: для «nopay» и «expired»
-           человек уже выбрал тариф, и вести его на витрину — лишний шаг.
-           Показывает renderBlocked, подпись ставит по причине. -->
-      <button type="button" class="primary" id="blockedPay" hidden>
-        Оплатить тариф
-      </button>
-      <button type="button" class="ghost" id="blockedBack">Вернуться в профиль</button>
+      <!-- Один путь к оплате: окно выбора тарифа. Отдельная кнопка
+           «Оплатить тариф» рядом с «Выбрать тариф» только запутывала:
+           непонятно, что из них нажимать и чем они отличаются. -->
+      <button type="button" class="primary" id="blockedPlan">Выбрать тариф</button>
       <button type="button" class="ghost" id="blockedLogout">Выйти</button>
-      <a class="primary" href="/prices" id="blockedPlan">Выбрать тариф</a>
     </div>
     <p class="hint" id="blockedMsg" hidden style="margin:10px 0 0"></p>
     <p class="note" style="margin:14px 0 0">
       Анкеты, ответы тестов и расчёты никуда не делись: как только тариф
       будет оплачен, вы продолжите с того же места. Вопросы —
       <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
+    </p>
+  </div>
+</div>
+
+<!-- Окно выбора тарифа: карточки выбираются нажатием, оплата — одной
+     кнопкой внизу. Отдельная страница /prices осталась для тех, кто
+     читает условия заранее, но платить с неё не нужно: выбор и оплата
+     происходят здесь, без переходов. -->
+<div id="plansModal" class="modal hidden" hidden>
+  <div class="card modalCard plansCard" role="dialog" aria-modal="true"
+       aria-labelledby="plansTitle">
+    <button type="button" class="modalClose" id="plansClose"
+            aria-label="Закрыть">✕</button>
+    <h3 id="plansTitle">Выберите тариф</h3>
+    <p class="note" id="plansNote">
+      Оплата за год, автопродления нет. Доступ включается в аккаунте сразу
+      после подтверждения оплаты.
+    </p>
+    <div class="planPick" id="planPick"></div>
+    <div class="blockedActions">
+      <button type="button" class="primary" id="plansPay">Оплатить</button>
+      <button type="button" class="ghost" id="plansCancel">Отмена</button>
+    </div>
+    <p class="hint" id="plansMsg" hidden style="margin:10px 0 0"></p>
+  </div>
+</div>
+
+<!-- Возврат со страницы оплаты: заказ ещё подтверждается платёжной
+     системой, экран показывает, что идёт проверка. -->
+<div id="paidScreen" class="blockedScreen" hidden>
+  <div class="card blockedCard">
+    <h2>Проверяем оплату</h2>
+    <p id="paidText">
+      Платёж принят. Сервер сверяет его с платёжной системой — это занимает
+      несколько секунд, страница обновится сама.
+    </p>
+    <p class="note" style="margin:14px 0 0">
+      Если оплата не пройдёт, ничего платить повторно не нужно: заказ
+      сохранён, и доступ откроется, как только платёж подтвердится.
     </p>
   </div>
 </div>

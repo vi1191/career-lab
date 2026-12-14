@@ -60,11 +60,14 @@ run.bat                  # то же через pythonw (без окна кон�
 | Аккаунты, сессии, роли, согласия | `core/accounts.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
 | Тарифы, заказы, ЮKassa | `core/billing.py`, `core/payments.py` |
+| Кэш расчётов (портрет, типология) | `core/cache.py` |
 | Экспорт в Word/Excel | `core/exporter.py` |
 | Резервные копии | `core/backup.py` |
 | Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html` |
 | CLI-расчёт без сервера | `calc.py` |
 | Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
+| Деплой с Windows одной командой | `deploy/deploy.ps1` |
+| Каркас наборов проверок | `tools/_harness.py` (порт, улики), запуск всех — `tools/check_all.py` |
 
 ## Ключевые функции (точки входа)
 
@@ -85,9 +88,10 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `save_profile`, `list_profiles` |
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit` |
-| `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `mark_paid` |
+| `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
+| `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
-| `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы) |
+| `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты) |
 
 ## Индекс JS-файлов (область → функция)
 
@@ -101,7 +105,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
 | Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
-| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade` |
+| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade`, `openPlans`, `closePlans`, `payChosenPlan`, `checkPaidOrder` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Утилиты | `apiFail`, `askConfirm`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
 
@@ -195,14 +199,24 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check.py matrix     # колесо арканов
 .venv\Scripts\python.exe tools\check.py interact   # панель, простои отрисовки
 .venv\Scripts\python.exe tools\check.py children   # 10 детей: формула и сервер
+.venv\Scripts\python.exe tools\check.py speed      # бюджет ответа API и 304
 ```
 
 Каждая проверка поднимает свой сервер в отдельной папке данных и порту —
-рабочую базу и запущенный рядом сервер не трогает. Полный список наборов
-(`check_auth`, `check_legal`, `check_backup`, `check_cosmos*`, …) — в README,
-раздел «Проверки». В VS Code то же самое в меню задач (Ctrl+Shift+B):
-«Быстрая проверка», «Быстрая проверка + вкладки», «Запуск сервера» —
-`.vscode/tasks.json`.
+рабочую базу и запущенный рядом сервер не трогает. Порт берётся свободный
+(`_harness.free_port()`), поэтому наборы можно запускать параллельно; при
+провале папка данных остаётся (путь печатается) — с уликами. Полный список
+наборов и запуск всех одной командой:
+
+```
+.venv\Scripts\python.exe tools\check_all.py            # все быстрые
+.venv\Scripts\python.exe tools\check_all.py --ui       # + браузерные
+.venv\Scripts\python.exe tools\check_all.py --only auth,limits
+```
+
+Описание наборов — в README, раздел «Проверки». В VS Code то же самое в
+меню задач (Ctrl+Shift+B): «Быстрая проверка», «Быстрая проверка + вкладки»,
+«Запуск сервера» — `.vscode/tasks.json`.
 
 **Тарифы, согласие родителя, детские тесты:**
 
@@ -223,11 +237,26 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 2. менялся UI (`web/`) → `python tools\smoke.py --ui tabs`;
 3. `AGENTS.md` и README отражают правку (новый роут, модуль, проверка).
 
+**Деплой** — одной командой с Windows:
+
+```
+.\deploy\deploy.ps1            # push → pull на сервере → update.sh → smoke → проверка https
+.\deploy\deploy.ps1 -DryRun    # показать шаги, ничего не менять
+```
+
 ## Правила, о которых легко забыть
 
 - Колесо матрицы статично: за секунду покоя ни одной перерисовки (флаг `dirty`).
 - В свёртке матрицы складываются **уже свёрнутые** числа; вычитания 22 нет.
 - Статус «оплачено» ставит сервер только после перепроверки платежа в ЮKassa.
+  Если уведомление не дошло, заказ подтверждает `GET /api/orders/<id>`:
+  статус переспрашивается у платёжной системы (`payments.fetch_payment`),
+  поэтому доступ открывается и без вебхука — экран возврата не «зависает».
+- Портрет и типология кэшируются (`core/cache.py`) по `updated_at` анкеты;
+  повторный запрос отдаёт 304. Меняли формулу — поднять `CACHE_VERSION`.
+- `/api/tests` отдаётся с `no-cache` и ETag: банк зависит от того, кто
+  смотрит (гость — весь, школьнику — только его набор). `max-age` здесь
+  показывал ребёнку гостевой банк из кэша браузера.
 - Доплата adult → family меняет только тариф: срок не продлевается
   (`accounts.upgrade_plan`), и вебхук по заказу с `upgrade` не зовёт `grant_plan`.
 - Обновление на сервере: запускать `deploy/install.sh` из клона репозитория,

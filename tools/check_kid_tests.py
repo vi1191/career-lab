@@ -21,7 +21,8 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-PORT = 8027
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}/"
 EMAIL = "kid-test@example.com"
 EMAIL_JUNIOR = "kid7-test@example.com"
@@ -185,7 +186,8 @@ def main() -> int:
             proc.wait(timeout=10)
         except Exception:
             proc.kill()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(fails, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
     print()
     if fails:

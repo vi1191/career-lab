@@ -26,7 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-PORT = 8021
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}/?show=cosmos"
 PROFILE = "valeriy-1991-04-11"
 
@@ -197,7 +198,8 @@ def main() -> int:
             proc.wait(timeout=10)
         except Exception:
             proc.kill()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(fails, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
     print()
     if fails:

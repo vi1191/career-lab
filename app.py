@@ -8,6 +8,7 @@ Standard library only: nothing to install.
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ sys.path.insert(0, HERE)
 
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
+from core import cache as memo                                        # noqa: E402
 from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
 from core.place import datalist_cities, cities_by_country            # noqa: E402
 from core import countries                                          # noqa: E402
@@ -96,6 +98,9 @@ MIME = {
 CACHE_IMMUTABLE = "public, max-age=31536000, immutable"
 CACHE_REVALIDATE = "no-cache"
 CACHE_NEVER = "no-store"
+# Персональные данные: браузеру можно держать копию, но каждый раз
+# переспрашивать. Это и даёт 304 вместо повторной загрузки портрета.
+CACHE_PRIVATE = "private, no-cache"
 
 # Текстовые ответы жмём: JSON глоссария и матрицы сжимается в ~5 раз.
 # KL_NOGZIP=1 выключает сжатие — удобно при диагностике странных клиентов.
@@ -211,6 +216,13 @@ RE_IP = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$|^[0-9a-fA-F:]{3,45}$")
 # параллельных уведомления одного заказа иначе могут одновременно пройти
 # проверку «ещё не оплачен» и дважды выдать тариф.
 _WEBHOOK_LOCK = threading.Lock()
+
+# Проверка статуса заказа при возвращении с оплаты: переспрашивать ЮKassa
+# чаще раза в несколько секунд незачем, а страница возврата опрашивает
+# статус несколько раз.
+_ORDER_PROBE: dict[str, float] = {}
+_ORDER_PROBE_LOCK = threading.Lock()
+ORDER_PROBE_SECONDS = 5.0
 
 
 def _visitor_ip(headers, remote: str) -> str:
@@ -340,6 +352,7 @@ RE_SPACE = re.compile(r"^/api/profiles/([^/]+)/space$")
 RE_EXPORT = re.compile(r"^/api/profiles/([^/]+)/export$")
 RE_FORECAST = re.compile(r"^/api/profiles/([^/]+)/forecast$")
 RE_TYPOLOGY = re.compile(r"^/api/profiles/([^/]+)/typology$")
+RE_ORDER_STATUS = re.compile(r"^/api/orders/(o_[a-z0-9]{10,20})$")
 
 # Юридические страницы: адрес без .html. Платёжная система, банк и человек
 # ссылаются на «/offer», а не на «/offer.html».
@@ -428,9 +441,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _json(self, obj, code: int = 200, cache: str = CACHE_NEVER,
-              extra: list[tuple[str, str]] | None = None):
+              extra: list[tuple[str, str]] | None = None,
+              etag: str | None = None):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                   "application/json; charset=utf-8", cache, extra=extra)
+                   "application/json; charset=utf-8", cache, etag=etag,
+                   extra=extra)
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -982,33 +997,51 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
 
         order_id = payments.order_from_payment(payment)
-        # Под блокировкой: два параллельных вебхука одного заказа не должны
+        self._grant_order(order_id, payment)
+        return self._json({"ok": True})
+
+    def _grant_order(self, order_id: str, payment: dict | None) -> dict:
+        """Перепроверить платёж и выдать доступ. Один путь для всех случаев.
+
+        Вызывается из двух мест: из вебхука ЮKassa и из проверки статуса
+        заказа, когда человек вернулся со страницы оплаты. Второе нужно
+        потому, что уведомление может не дойти: тогда заказ оставался
+        «created», доступ не открывался, и человек платил без результата.
+        Статус при этом всё равно берётся из ответа ЮKassa, а не из запроса:
+        «оплачено» сервер ставит сам, после перепроверки.
+        """
+        out = {"status": "created", "plan": "", "granted": False}
+        if not payments.configured() or not order_id:
+            return out
+        # Под блокировкой: два параллельных запроса одного заказа не должны
         # одновременно пройти проверку «ещё не оплачен» и дважды выдать тариф.
         with _WEBHOOK_LOCK:
             order = billing.find_order(order_id)
             if not order:
                 audit.log("pay_ok", who="yookassa", ip=self._ip(),
                           order=order_id, note="заказ не найден")
-                return self._json({"ok": True})
+                return out
 
             if str(order.get("status") or "") == "paid":
                 # Заказ уже оплачен. ЮKassa может прислать одно и то же
                 # уведомление повторно (ретраи, дубли) — без этой проверки
                 # каждый повтор продлевал бы тариф ещё на год бесплатно:
                 # grant_plan считает срок от текущего plan_until.
-                return self._json({"ok": True})
+                out.update({"status": "paid",
+                            "plan": str(order.get("plan") or "")})
+                return out
 
-            if not payments.is_paid(payment):
-                return self._json({"ok": True})
+            if not payments.is_paid(payment or {}):
+                return out
 
             if payments.paid_amount(payment) < int(order.get("price") or 0):
                 audit.log("pay_ok", who="yookassa", ip=self._ip(),
                           order=order_id, note="сумма меньше цены тарифа")
-                return self._json({"ok": True})
+                return out
 
             plan = str(order.get("plan") or "")
             if plan not in billing.PLANS:
-                return self._json({"ok": True})
+                return out
 
             user = None
             if order.get("user_id"):
@@ -1021,10 +1054,11 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 audit.log("pay_ok", who="yookassa", ip=self._ip(),
                           order=order_id, note="аккаунт для заказа не найден")
-                return self._json({"ok": True})
+                return out
 
             days = int(billing.PLANS[plan].get("period_days") or billing.PERIOD_DAYS)
-            billing.mark_paid(order_id, provider="yookassa", receipt=pid)
+            billing.mark_paid(order_id, provider="yookassa",
+                              receipt=str((payment or {}).get("id") or ""))
             if order.get("upgrade"):
                 # Доплата: год уже оплачен старым тарифом — меняем только
                 # тариф, срок не продлеваем (иначе доплата 1000 ₽ давала бы
@@ -1043,7 +1077,50 @@ class Handler(BaseHTTPRequestHandler):
                 accounts.grant_plan(user["id"], plan, days)
                 audit.log("pay_ok", who=str(user.get("email") or ""), ip=self._ip(),
                           order=order_id, plan=plan, days=days)
-        return self._json({"ok": True})
+            out.update({"status": "paid", "plan": plan, "granted": True,
+                        "upgrade": bool(order.get("upgrade")),
+                        "until": ""})
+            return out
+
+    def _order_status(self, order_id: str) -> tuple[int, dict] | None:
+        """Статус заказа для человека, вернувшегося с оплаты.
+
+        Отвечает только владельцу заказа: чужой номер не раскрывает ничего,
+        кроме факта существования. Если заказ ещё «created» и ключи ЮKassa
+        есть, статус переспрашивается у платёжной системы — доступ открывается
+        и без вебхука.
+        """
+        user = self._user()
+        if not user:
+            return 401, {"error": "нужен вход"}
+        order = billing.find_order(order_id)
+        if not order:
+            return 404, {"error": "заказ не найден"}
+        if order.get("user_id") and int(order["user_id"]) != int(user["id"]):
+            return 404, {"error": "заказ не найден"}
+        status = str(order.get("status") or "created")
+        granted = False
+        if status != "paid" and payments.configured():
+            pid = str(order.get("payment") or "")
+            # Переспрашивать чаще раза в несколько секунд незачем: страница
+            # возврата опрашивает статус, а ЮKassa подтверждает не мгновенно.
+            last = _ORDER_PROBE.get(order_id, 0.0)
+            if time.time() - last >= ORDER_PROBE_SECONDS:
+                with _ORDER_PROBE_LOCK:
+                    _ORDER_PROBE[order_id] = time.time()
+                try:
+                    payment = payments.fetch_payment(pid)
+                except Exception as exc:
+                    self.log_message("order probe failed: %s: %s",
+                                     type(exc).__name__, exc)
+                    payment = None
+                if payment:
+                    res = self._grant_order(order_id, payment)
+                    status = res.get("status") or status
+                    granted = bool(res.get("granted"))
+        return 200, {"order": order_id, "status": status, "paid": status == "paid",
+                     "granted": granted, "plan": order.get("plan") or "",
+                     "amount": int(order.get("price") or 0)}
 
     def _refund_webhook(self, obj: dict):
         """Уведомление о возврате: пометить заказ возвращённым, записать в журнал.
@@ -1258,7 +1335,15 @@ class Handler(BaseHTTPRequestHandler):
                 age = _age_from(user.get("birth_date") or "")
                 allow = _kid_tests_for(age) if _is_kid(age) else ADULT_TESTS
                 bank = {k: v for k, v in bank.items() if k in allow}
-            return self._json(bank)
+            # Банк зависит от того, кто смотрит: гостю — весь, школьнику —
+            # только его набор. Поэтому кэш с ETag, а не max-age: браузер
+            # обязан переспросить. Иначе после входа ребёнка он показал бы
+            # гостевой (полный) банк из своего кэша — проверка это и поймала.
+            raw = json.dumps(bank, ensure_ascii=False, sort_keys=True)
+            etag = '"t' + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16] + '"'
+            if self.headers.get("If-None-Match") == etag:
+                return self._not_modified(etag, CACHE_PRIVATE)
+            return self._json(bank, cache=CACHE_PRIVATE, etag=etag)
 
         if path == "/api/glossary":
             return self._json(glossary.dump())
@@ -1278,6 +1363,21 @@ class Handler(BaseHTTPRequestHandler):
             # Справочник стран для поля «Страна»: ISO-код, русское название,
             # центроид (чтобы сразу предложить крупнейший город страны).
             return self._json(countries.countries_list())
+
+        if path == "/api/plans":
+            # Тарифы для окна выбора в приложении. Цены подставляются из
+            # того же источника, что и на витрине /prices, — иначе окно и
+            # страница тарифов могут разойтись после изменения цены.
+            return self._json({
+                "period_days": billing.PERIOD_DAYS,
+                "plans": [{"id": k, "name": v["name"], "price": billing.price(k),
+                           "per_month": billing.per_month(k),
+                           "period_days": v.get("period_days"),
+                           "note": v.get("note", ""),
+                           "profiles": v.get("profiles", 1),
+                           "adults": v.get("adults", 1)}
+                          for k, v in billing.PLANS.items()],
+            }, cache="private, max-age=300")
 
         if path == "/api/default":
             return self._json(_default_profile())
@@ -1415,21 +1515,52 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(f"профессия не найдена: {pname}", 404)
             return self._json(tree)
 
+        m = RE_ORDER_STATUS.match(path)
+        if m:
+            # Возврат со страницы оплаты: человек спрашивает «а зачтено ли».
+            # Ответ строится по перепроверенному платежу, а не по адресу.
+            code, body = self._order_status(m.group(1))
+            return self._json(body, code)
+
         m = RE_PORTRAIT.match(path)
         if m:
-            prof = self._profile(m.group(1))
+            pid = m.group(1)
+            prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
             with_tests = (query.get("tests", ["0"])[0] == "1")
-            return self._json(portrait.build(prof, with_tests=with_tests))
+            # Портрет зависит только от анкеты: кэш по её отметке изменения.
+            # ETag даёт 304 — браузер не качает тело заново при каждом
+            # переключении вкладки, а сервер не считает секции заново.
+            key = (pid, storage.profile_version(pid), memo.CACHE_VERSION,
+                   with_tests)
+            etag = '"p' + hashlib.sha1(repr(key).encode()).hexdigest()[:16] + '"'
+            if self.headers.get("If-None-Match") == etag:
+                return self._not_modified(etag, CACHE_PRIVATE)
+            body = memo.PORTRAIT.get(key)
+            if body is None:
+                body = portrait.build(prof, with_tests=with_tests)
+                memo.PORTRAIT.put(key, body)
+            return self._json(body, cache=CACHE_PRIVATE, etag=etag)
 
         m = RE_TYPOLOGY.match(path)
         if m:
-            prof = self._profile(m.group(1))
+            pid = m.group(1)
+            prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
             try:
-                return self._json(typology.build(prof))
+                key = (pid, storage.profile_version(pid), memo.CACHE_VERSION)
+                etag = ('"t'
+                        + hashlib.sha1(repr(key).encode()).hexdigest()[:16]
+                        + '"')
+                if self.headers.get("If-None-Match") == etag:
+                    return self._not_modified(etag, CACHE_PRIVATE)
+                body = memo.TYPOLOGY.get(key)
+                if body is None:
+                    body = typology.build(prof)
+                    memo.TYPOLOGY.put(key, body)
+                return self._json(body, cache=CACHE_PRIVATE, etag=etag)
             except Exception as exc:
                 return self._fail(exc, 400, "не удалось выполнить запрос")
 
@@ -2000,6 +2131,9 @@ class Handler(BaseHTTPRequestHandler):
                         row["order"], row["price"], desc, email=email)
                     url = (pay.get("confirmation") or {}).get("confirmation_url")
                     note = "перейдите на страницу оплаты"
+                    # Номер платежа пишем к заказу: если уведомление от
+                    # ЮKassa не дойдёт, статус можно переспросить сами.
+                    billing.attach_payment(row["order"], pay.get("id") or "")
                 except Exception as exc:
                     # Заказ остаётся созданным: оплату можно повторить.
                     # Детали ошибки ЮKassa — в журнал, клиенту — нейтрально.

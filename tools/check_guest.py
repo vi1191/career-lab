@@ -24,7 +24,8 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-PORT = 8019
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 
 FAILED: list[str] = []
@@ -125,6 +126,40 @@ def main() -> int:
             submit_text = page.locator("#form button.primary").inner_text()
             check("Показать результат" in submit_text,
                   f"кнопка формы говорит «{submit_text}»")
+
+            # Окно тарифов: выбор карточкой и одна кнопка оплаты. Раньше
+            # человек уходил на /prices, возвращался и снова искал, где
+            # платить, — и на экране блокировки видел две кнопки оплаты.
+            page.click("#plansOpen")
+            page.wait_for_selector("#plansModal:not(.hidden)", timeout=8000)
+            check(page.locator("#plansModal").is_visible(),
+                  "окно тарифов открывается из шапки")
+            cards = page.locator("#planPick .planPickItem")
+            check(cards.count() >= 2,
+                  f"в окне есть карточки тарифов ({cards.count()})")
+            check(page.locator("#planPick .planPickItem.on").count() == 1,
+                  "по умолчанию выбран ровно один тариф")
+            first_pay = page.locator("#plansPay").inner_text()
+            check("₽" in first_pay or "бесплатно" in first_pay.lower(),
+                  f"кнопка оплаты подписана ценой ({first_pay!r})")
+            page.locator("#planPick .planPickItem",
+                         has_text="Семейный").click()
+            page.wait_for_timeout(250)
+            # Сравниваем по data-plan: подпись карточки выводится капсом
+            # через CSS, и text-transform меняет видимый текст.
+            picked = page.eval_on_selector(
+                "#planPick .planPickItem.on", "el => el.dataset.plan")
+            check(picked == "family",
+                  f"нажатие на карточку выбирает тариф ({picked})")
+            pay_text = page.locator("#plansPay").inner_text()
+            check("₽" in pay_text,
+                  f"подпись кнопки следует за выбором ({pay_text!r})")
+            (ROOT / "tools" / "shots").mkdir(exist_ok=True)
+            page.screenshot(path=str(ROOT / "tools" / "shots" / "plans.png"))
+            page.click("#plansClose")
+            page.wait_for_timeout(250)
+            check(page.locator("#plansModal").is_hidden(),
+                  "крестик закрывает окно тарифов")
 
             # Гость видит, что получит после регистрации: иначе вкладки
             # «Портрет» и «Профессии» выглядят пустыми и сломанными.
@@ -269,7 +304,8 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
     print("=" * 60)
     if FAILED:

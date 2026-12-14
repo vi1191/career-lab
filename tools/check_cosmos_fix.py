@@ -21,7 +21,8 @@ import urllib.request as request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PORT = 8019
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 DATA = ROOT / "_check_cosmos_data"
 SHOTS = ROOT / "tools" / "shots"

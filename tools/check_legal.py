@@ -23,7 +23,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-PORT = 8018
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 
 FAILED: list[str] = []
@@ -134,6 +135,18 @@ def start():
             time.sleep(0.25)
     proc.terminate()
     raise RuntimeError("сервер не поднялся")
+
+
+def confirm_email(data_dir: str, email: str,
+                  plan: str = "school") -> None:
+    """Рабочий аккаунт: подтверждённая почта и подходящий тариф.
+
+    Здесь проверяются выгрузка, наборы тестов и лимит анкет — не коды
+    подтверждения (для них отдельные наборы). Взрослому школьный тариф не
+    положен, и сервер закрыл бы анкеты правилом «тариф не оплачен».
+    """
+    _harness.activate(os.path.join(data_dir, "careerlab.db"), email,
+                      plan=plan)
 
 
 def main():
@@ -301,6 +314,7 @@ def main():
             "name": "Выгрузка", "birth_date": "1988-02-03",
             "consent_data": 1})
         check(code == 200 and jar, f"аккаунт для выгрузки создан (код {code})")
+        confirm_email(data_dir, "vygruzka@example.test", plan="adult")
         code, prof_body, _ = call("/api/profiles", {
             "name": "Выгрузка", "date": "1988-02-03", "time": "12:00",
             "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3}, cookie=jar)
@@ -343,6 +357,8 @@ def main():
             body["consent_parent"] = 1
             code, _, ck = call("/api/auth/register", body)
             check(code == 200 and ck, f"аккаунт {label} создан (код {code})")
+            confirm_email(data_dir, mail,
+                          plan="school" if minor else "adult")
             code, bank, _ = call("/api/tests", None, cookie=ck)
             got = set((bank or {}).keys())
             check(code == 200 and got == want,
@@ -461,6 +477,7 @@ def main():
         # по которому выбираются тесты, можно переключить в любой момент.
         code, _, ck = call("/api/auth/login", {"email": "vzroslyj@example.test",
                                                "password": "kl-Test-2026"})
+        confirm_email(data_dir, "vzroslyj@example.test", plan="adult")
         code, me, _ = call("/api/auth/me", None, cookie=ck)
         check((me.get("user") or {}).get("birth_date") == "1990-05-01",
               "дата рождения из анкеты сохранилась в аккаунте")
@@ -490,7 +507,8 @@ def main():
             proc.wait(timeout=8)
         except subprocess.TimeoutExpired:
             proc.kill()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
 
 if __name__ == "__main__":

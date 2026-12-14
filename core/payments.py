@@ -31,6 +31,17 @@ from datetime import datetime
 API = "https://api.yookassa.ru/v3"
 
 
+def _api_base() -> str:
+    """Адрес API ЮKassa.
+
+    KL_YOOKASSA_API подменяет его только в проверках: без этого путь оплаты
+    (создать заказ → подтвердить платёж → выдать доступ) нельзя прогнать
+    локально, не отправляя настоящих платежей. На боевом сервере переменная
+    не задана, и адрес остаётся боевым.
+    """
+    return (os.environ.get("KL_YOOKASSA_API") or API).rstrip("/")
+
+
 def configured() -> bool:
     return bool(os.environ.get("KL_YOOKASSA_SHOP_ID")
                 and os.environ.get("KL_YOOKASSA_SECRET"))
@@ -53,7 +64,7 @@ def _request(method: str, path: str, body: dict | None = None,
     if idempotence:
         headers["Idempotence-Key"] = idempotence[:64]
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body else None
-    req = urllib.request.Request(API + path, data=data, headers=headers,
+    req = urllib.request.Request(_api_base() + path, data=data, headers=headers,
                                  method=method)
     ctx = ssl.create_default_context()
     with urllib.request.urlopen(req, timeout=20, context=ctx) as r:

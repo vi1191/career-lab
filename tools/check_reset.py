@@ -21,7 +21,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-PORT = 8014
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 
 OLD = "staraya-parolia-2026"
@@ -130,6 +131,16 @@ def start():
     raise RuntimeError(f"сервер не поднял порт {PORT}")
 
 
+def confirm_email(data_dir: str, email: str) -> None:
+    """Рабочий аккаунт: подтверждённая почта и оплаченный тариф.
+
+    Здесь проверяется сброс пароля, а не касса: без тарифа сервер закрыл бы
+    анкеты правилом «тариф не оплачен» и проверка упала бы не там, где надо.
+    """
+    _harness.activate(os.path.join(data_dir, "careerlab.db"), email,
+                      plan="adult")
+
+
 def reset_token_from_log(data_dir: str) -> str:
     """Достать токен из data/reset.log — там ссылка, куда не ушло письмо."""
     path = os.path.join(data_dir, "reset.log")
@@ -161,13 +172,15 @@ def main():
                                 "birth_date": "1990-05-05",
                                 "consent_data": 1})
         check(code == 200 and j.get("ok"), "второй аккаунт зарегистрирован")
+        confirm_email(data_dir, "zabyl@test.ru")
 
         # Анкета этому аккаунту — проверим, что удалится вместе с аккаунтом.
         call("/api/profiles", {"name": "Тест", "date": "1990-05-05",
                                "time": "12:00", "place": "Москва"},
              cookie=cookie, method="POST")
         code, j, _ = call("/api/profiles", cookie=cookie)
-        check(code == 200 and len(j) >= 1, "анкета создана до сброса")
+        check(code == 200 and len(j) >= 1,
+              f"анкета создана до сброса ({code} {str(j)[:120]})")
 
         # Запрос ссылки.SMTP не настроен — ссылка уходит в reset.log.
         code, j, _ = call("/api/auth/forgot", {"email": "zabyl@test.ru"})
@@ -232,7 +245,8 @@ def main():
             proc.wait(timeout=5)
         except Exception:
             pass
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
     print()
     if FAILED:

@@ -20,7 +20,8 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-PORT = 8017
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 PASSWORD = "audit-test-password"
 
@@ -183,7 +184,8 @@ def main():
             proc.wait(timeout=8)
         except subprocess.TimeoutExpired:
             proc.kill()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
     print("=" * 62)
     if FAILED:

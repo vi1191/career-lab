@@ -27,7 +27,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-PORT = 8022
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+PORT = _harness.free_port()
 BASE = f"http://127.0.0.1:{PORT}"
 
 FAILED: list[str] = []
@@ -41,12 +42,14 @@ def check(cond: bool, msg: str):
         print(f"  FAIL  {msg}")
 
 
-def call(path: str, body=None, cookie: str = "") -> tuple[int, dict, str]:
+def call(path: str, body=None, cookie: str = "",
+         base: str | None = None) -> tuple[int, dict, str]:
     headers = {"Content-Type": "application/json"}
     if cookie:
         headers["Cookie"] = cookie
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(BASE + path, data=data, headers=headers,
+    req = urllib.request.Request((base or BASE) + path, data=data,
+                                 headers=headers,
                                  method="POST" if body is not None else "GET")
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
@@ -134,6 +137,17 @@ def test_orders():
     check(billing.find_order("нет-такого-номера") is None,
           "чужого номера заказа нет")
 
+    # Номер платежа привязывается к заказу: без него статус не переспросить,
+    # если уведомление от платёжной системы не дошло.
+    check(billing.attach_payment(row["order"], "pay-1"),
+          "номер платежа привязан к заказу")
+    check((billing.find_order(row["order"]) or {}).get("payment") == "pay-1",
+          "привязанный платёж виден в заказе")
+    check(not billing.attach_payment("мусор", "pay-1"),
+          "битый номер заказа не принимает платёж")
+    check(not billing.attach_payment(row["order"], ""),
+          "пустой номер платежа не пишется")
+
 
 def test_server():
     """Поддельный вебхук не выдаёт доступ."""
@@ -185,6 +199,17 @@ def test_server():
               "с призрачными ключами ссылка на оплату не выдаётся")
         check(order.get("note"), "человеку объяснено, что с оплатой не так")
 
+        # Статус заказа: без входа закрыт, владельцу доступен. Это путь,
+        # которым человек проверяет оплату после возврата со страницы оплаты.
+        code, _, _ = call("/api/orders/" + order["order"], None, "")
+        check(code == 401, f"чужой человек статус заказа не видит (код {code})")
+        code, st, _ = call("/api/orders/" + order["order"], None, cookie=jar)
+        check(code == 200 and st.get("status") == "created",
+              f"владелец видит статус заказа ({code}, {st.get('status')})")
+        check(not st.get("paid"), "неоплаченный заказ не считается оплаченным")
+        code, _, _ = call("/api/orders/o_0000000000", None, cookie=jar)
+        check(code == 404, f"чужого заказа нет (код {code})")
+
         # Поддельное уведомление: «оплати, вот номер платежа».
         forged = {"event": "payment.succeeded",
                   "object": {"id": "poddelka-1", "status": "succeeded",
@@ -214,7 +239,152 @@ def test_server():
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
-        shutil.rmtree(data_dir, ignore_errors=True)
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
+
+
+def start_fake_yoo():
+    """Крошечная замена API ЮKassa: создаёт платёж и сразу отдаёт оплаченным.
+
+    Нужна, чтобы прогнать весь путь оплаты локально: настоящая ЮKassa
+    списала бы деньги, а поддельный вебхук проверяет только отказ. Здесь
+    проверяется обратное — что доступ открывается, когда уведомление не
+    дошло, а платёж при этом действительно прошёл.
+    """
+    import http.server
+    import secrets
+    import threading
+
+    class Yoo(http.server.BaseHTTPRequestHandler):
+        payments: dict = {}
+
+        def log_message(self, *args):  # тишина в консоли проверки
+            pass
+
+        def _send(self, code: int, obj: dict):
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                body = {}
+            pid = "pay-" + secrets.token_hex(4)
+            order = str((body.get("metadata") or {}).get("order_id") or "")
+            Yoo.payments[pid] = {
+                "id": pid, "status": "succeeded", "paid": True,
+                "amount": body.get("amount")
+                or {"value": "1.00", "currency": "RUB"},
+                "metadata": {"order_id": order},
+            }
+            self._send(200, {
+                "id": pid, "status": "pending",
+                "confirmation": {"type": "redirect",
+                                 "confirmation_url": "https://pay.example.test/"},
+            })
+
+        def do_GET(self):
+            pid = self.path.rsplit("/", 1)[-1]
+            pay = Yoo.payments.get(pid)
+            if not pay:
+                self._send(404, {"type": "error", "description": "not found"})
+            else:
+                self._send(200, pay)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Yoo)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, srv.server_address[1]
+
+
+def test_paid_without_webhook():
+    """Оплата засчитывается, даже если уведомление от ЮKassa не дошло.
+
+    Живой случай: в кассе платёж succeeded, а заказ в журнале остался
+    created, и человек после оплаты видел «тариф не оплачен». Причина —
+    уведомление не приходило. Теперь статус заказа переспрашивается у
+    платёжной системы при возврате с оплаты, и доступ выдаётся без вебхука.
+    """
+    fake, fake_port = start_fake_yoo()
+    port = _harness.free_port()
+    base = f"http://127.0.0.1:{port}"
+    data_dir = tempfile.mkdtemp(prefix="careerlab_paid_")
+    env = dict(os.environ, KL_PORT=str(port), KL_DATA_DIR=data_dir,
+               KL_MULTIUSER="1", KL_HOST="127.0.0.1",
+               KL_YOOKASSA_SHOP_ID="000000-0000", KL_YOOKASSA_SECRET="test",
+               KL_YOOKASSA_API=f"http://127.0.0.1:{fake_port}/v3",
+               KL_RESET_LOG_FULL="1")
+    py = ROOT / ".venv" / "Scripts" / "python.exe"
+    if not py.exists():
+        py = Path(sys.executable)
+    log = open(HERE / "server.log", "a", encoding="utf-8")
+    proc = subprocess.Popen([str(py), str(ROOT / "app.py"), "--no-browser"],
+                            cwd=str(ROOT), env=env, stdout=log,
+                            stderr=subprocess.STDOUT)
+    try:
+        for _ in range(80):
+            try:
+                urllib.request.urlopen(base + "/api/auth/me", timeout=2)
+                break
+            except Exception:
+                time.sleep(0.3)
+
+        code, _, jar = call("/api/auth/register", {
+            "email": "oplata@exam.test", "password": "kl-Test-2026",
+            "name": "Оплата", "birth_date": "1990-05-01",
+            "consent_data": 1}, base=base)
+        check(code == 200 and jar, f"аккаунт создан (код {code})")
+        conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
+        conn.execute("UPDATE users SET email_confirmed_at=? WHERE email=?",
+                     (time.strftime("%Y-%m-%dT%H:%M:%S"), "oplata@exam.test"))
+        conn.commit()
+        conn.close()
+
+        code, order, _ = call("/api/orders", {"plan": "adult"}, cookie=jar,
+                              base=base)
+        check(code == 200, f"заказ создан (код {code})")
+        check(bool(order.get("payment_url")),
+              "ссылка на оплату выдана (платёжная система отвечает)")
+
+        # Уведомления нет — только человек вернулся с оплаты. Статус
+        # спрашиваем так же, как это делает страница возврата.
+        code, st, _ = call("/api/orders/" + order["order"], cookie=jar,
+                           base=base)
+        check(code == 200 and st.get("paid"),
+              f"статус заказа подтвердил оплату (код {code}, "
+              f"{st.get('status')})")
+        check(st.get("granted") is True, "доступ выдан по проверенному платежу")
+
+        code, me, _ = call("/api/auth/me", cookie=jar, base=base)
+        plan = ((me.get("user") or {}).get("plan")) or ""
+        until = ((me.get("user") or {}).get("plan_until")) or ""
+        check(plan == "adult", f"тариф стал взрослым ({plan})")
+        check(bool(until), f"срок доступа проставлен ({until})")
+        check(bool((me.get("access") or {}).get("ok")),
+              "доступ открыт после оплаты")
+
+        # Повторная проверка того же заказа не продлевает год второй раз.
+        code, st2, _ = call("/api/orders/" + order["order"], cookie=jar,
+                            base=base)
+        code, me2, _ = call("/api/auth/me", cookie=jar, base=base)
+        until2 = ((me2.get("user") or {}).get("plan_until")) or ""
+        check(st2.get("paid") and until2 == until,
+              f"повторная проверка не продлевает срок ({until} → {until2})")
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log.close()
+        fake.shutdown()
+        _harness.cleanup(FAILED, data_dir,
+                         os.path.join(data_dir, "server.log"))
 
 
 def main() -> int:
@@ -237,6 +407,11 @@ def main() -> int:
     print("  поддельный вебхук")
     print("=" * 60)
     test_server()
+    print()
+    print("=" * 60)
+    print("  оплата без уведомления")
+    print("=" * 60)
+    test_paid_without_webhook()
 
     print()
     if FAILED:

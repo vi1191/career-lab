@@ -320,6 +320,18 @@ def load_profile(pid: str) -> dict | None:
         return None
 
 
+def profile_version(pid: str) -> str:
+    """Версия анкеты для кэша расчётов: время последнего сохранения.
+
+    Портрет и типология зависят только от анкеты, поэтому кэш сверяет эту
+    отметку. Отдельный лёгкий запрос дешевле, чем хранить в памяти копию
+    всей анкеты ради сравнения.
+    """
+    row = _connect().execute(
+        "SELECT updated_at FROM profiles WHERE id=?", (pid,)).fetchone()
+    return (row["updated_at"] or "") if row else ""
+
+
 def delete_profile(pid: str) -> bool:
     conn = _connect()
     conn.execute("BEGIN IMMEDIATE")

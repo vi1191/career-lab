@@ -16,8 +16,10 @@ import urllib.request as request
 
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8010"
-FAIL = []
+import _harness  # общий каркас: свободный порт, сохранение улик при провале
+
+FAIL: list = []
+BASE = "http://127.0.0.1:8010"   # переопределяется на адрес своего сервера
 
 
 def check(label, cond, detail=""):
@@ -32,6 +34,16 @@ def head(path):
 
 
 def main() -> int:
+    # Свой сервер в отдельной папке данных: набор проверяет раздачу статики,
+    # а не состояние чужого сервера на 8010.
+    global BASE
+    with _harness.Server("icons") as srv:
+        srv.start()
+        BASE = srv.base
+        return _check()
+
+
+def _check() -> int:
     print("=== 1. Файлы отдаются с правильным типом ===")
     want = {
         "/favicon.svg": "image/svg+xml",
