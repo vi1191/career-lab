@@ -120,8 +120,8 @@ def _cache_for(ext: str) -> str:
 
 
 # Файлы, чья версия попадает в адрес как ?v=…
-_ASSET_FILES = ("app.js", "tests.js", "matrix.js", "cosmos.js", "cosmos.css",
-                "style.css", "admin.js", "admin.html")
+_ASSET_FILES = ("app.js", "account.js", "tests.js", "matrix.js", "cosmos.js",
+                "cosmos.css", "style.css", "admin.js", "admin.html")
 
 
 def _asset_version() -> str:

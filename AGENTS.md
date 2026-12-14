@@ -29,7 +29,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | Файл | Строк | Чем искать |
 |---|---|---|
 | `web/cosmos.js` | ~3080 | `grep_search` по имени функции |
-| `web/app.js` | ~2960 | `grep_search` по id элемента или имени функции |
+| `web/app.js` | ~2290 | `grep_search` по id элемента или имени функции |
+| `web/account.js` | ~1240 | `grep_search` по имени функции |
 | `app.py` | ~2180 | `grep_search` по пути `/api/...` |
 | `core/professions.py` | ~1470 | `grep_search` |
 | `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
@@ -65,6 +66,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Экспорт в Word/Excel | `core/exporter.py` |
 | Резервные копии | `core/backup.py` |
 | Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html` |
+| Аккаунт, тарифы, оплата (окно входа, заказ) | `web/account.js` (`window.Account`) |
 | CLI-расчёт без сервера | `calc.py` |
 | Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
 | Деплой с Windows одной командой | `deploy/deploy.ps1` |
@@ -93,24 +95,33 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
-| `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты) |
+| `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 
 ## Индекс JS-файлов (область → функция)
 
-`web/app.js` (~2960 строк, все функции верхнего уровня):
+`web/app.js` (~2290 строк, все функции верхнего уровня):
 
 | Область | Функции |
 |---|---|
-| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `birthError`, `ageFromDate`, `yearsWord` |
+| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `card`, `mcell`, `paintMasterToggle` |
 | Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
-| Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderDanger`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
+| Данные и удаление анкеты | `renderDanger` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
-| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade`, `openPlans`, `closePlans`, `loadPlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `checkPaidOrder`, `askConfirm`, `askCheck`, `askClose` |
+| Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
 | Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
+
+`web/account.js` (~1240 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
+
+| Область | Функции |
+|---|---|
+| Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `paintParentBlock` |
+| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `startLive`, `refreshLive` |
+| Гость | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
+| Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `startCheckout`, `paintOrder`, `checkPaidOrder`, `startUpgrade` |
 
 `web/admin.js` — консоль владельца (данные с `/api/admin/*`):
 
@@ -156,7 +167,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Что добавили | Куда вписать в эту карту |
 |---|---|
 | Функцию в `core/...` | строку модуля в «Ключевые функции» (если функция публичная и точка входа) |
-| Функцию в `web/app.js` / `web/cosmos.js` | нужную строку области в «Индекс JS-файлов» |
+| Функцию в `web/app.js` / `web/account.js` / `web/cosmos.js` | нужную строку области в «Индекс JS-файлов» |
 | Новый модуль или файл | строку в «Куда смотреть (якоря)» + в таблицу размеров, если файл больше ~1000 строк |
 | Новый API-роут | «Новый API-роут — порядок», шаг 6 |
 | Новую проверку `tools/check_*.py` | раздел «Проверки» и README |
@@ -185,6 +196,9 @@ run.bat                  # то же через pythonw (без окна кон�
   неизвестных городов (Nominatim, `core/place.py`).
 - Вёрстка одна на компьютер и телефон; тяжёлое (`three.min.js`, `cosmos.js`)
   грузится лениво через `ensureCosmos()` в `web/app.js`.
+- `web/account.js` подключается **после** `app.js` и сам зовёт
+  `initTooltips(); boot();` — в начале app.js его запуска нет. Порядок в
+  `index.html` менять нельзя, иначе приложение не стартует.
 
 ## Проверки
 

@@ -1,0 +1,1236 @@
+// Аккаунт, тарифы и оплата: окно входа и регистрации, коды подтверждения
+// почты и согласия родителя, экран блокировки, окно выбора тарифа, заказ и
+// опрос его статуса, панель владельца. Вынесено из app.js, чтобы формы,
+// расчёт и вёрстка профиля не тонули в оплате.
+//
+// Файл — обычный скрипт (не модуль) и подключается ПОСЛЕ app.js: берёт
+// оттуда $, api, state, auth, notify, switchView, renderProfile и другие
+// общие помощники. Заканчивается запуском приложения (initTooltips, boot) —
+// он здесь, потому что boot() зовёт renderAccount и открывает окно тарифов.
+
+// Кнопка «Данные верны — зарегистрироваться» ниже «Показать результат» в форме.
+// Появляется после того, как гость увидел результат. При нажатии открывает
+// форму регистрации без поля имени (имя уже в анкете).
+function showGuestRegisterButton() {
+  const form = $("#form");
+  if (!form) return;
+  // Удаляем старую кнопку, если она уже есть.
+  const old = $("#guestRegisterInline");
+  if (old) old.remove();
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "guestRegisterInline";
+  btn.className = "primary";
+  btn.style.marginTop = "8px";
+  btn.textContent = "Данные верны — зарегистрироваться";
+  btn.onclick = () => {
+    // Имя из анкеты подставляем в форму регистрации, чтобы не спрашивать дважды.
+    const prof = state.guestProfile;
+    const name = (prof && prof.birth && prof.birth.name) || "";
+    $("#authName").value = name;
+    setAuthMode("register", true);  // fromProfile=true — скрыть поле имени
+    showAuth();
+  };
+  // Вставляем кнопку после основной кнопки формы.
+  const submit = $("#profileSubmit");
+  if (submit && submit.nextSibling) {
+    form.insertBefore(btn, submit.nextSibling);
+  } else {
+    form.appendChild(btn);
+  }
+}
+
+// ------------------------------------------------------------------ views
+
+// Экран закрытого аккаунта. Текст приходит с сервера: правило «вырос из
+// школьного тарифа» и «закончился год» разные, и объяснять их должен тот,
+// кто их и применяет.
+function renderBlocked(state) {
+  const screen = $("#blockedScreen");
+  if (!screen) return;
+  const reason = state.reason || "";
+  const title = reason === "adult" ? "Школьный тариф закончился"
+    : reason === "noplan" ? "Тариф не выбран"
+    : reason === "nopay" ? "Тариф не оплачен"
+    : reason === "email" ? "Подтвердите почту"
+    : "Оплаченный год закончился";
+  $("#blockedTitle").textContent = title;
+  $("#blockedText").textContent = state.message ||
+    "Выберите тариф, чтобы продолжить.";
+  // Код ввода показываем только когда доступ закрыт неподтверждённой
+  // почтой: это единственный шаг, который откроет доступ.
+  const codeBox = $("#blockedCodeBox");
+  const planBtn = $("#blockedPlan");
+  const needCode = reason === "email";
+  if (codeBox) codeBox.hidden = !needCode;
+  if (planBtn) {
+    planBtn.hidden = needCode;
+    // Один путь к оплате: окно выбора тарифа. Раньше рядом стояли две
+    // кнопки — «Оплатить тариф» и «Выбрать тариф» — и было непонятно,
+    // что нажимать и чем они отличаются.
+    planBtn.onclick = () => openPlans();
+    planBtn.textContent = reason === "expired" ? "Продлить тариф"
+                                               : "Выбрать тариф";
+  }
+  // Школьнику доступ возвращается бесплатно и сразу: держать его за
+  // экраном «выберите тариф» незачем. Сервер сам говорит, положен ли
+  // школьный тариф (school_ok), — по возрасту, а не по флагу в браузере.
+  const schoolBtn = $("#blockedSchool");
+  if (schoolBtn) {
+    schoolBtn.hidden = !state.school_ok;
+    schoolBtn.onclick = async () => {
+      schoolBtn.disabled = true;
+      const msg = $("#blockedMsg");
+      try {
+        const r = await api.post("/api/plan", { plan: "school" });
+        if (r && r.ok) { location.reload(); return; }
+        if (msg) { msg.textContent = (r && r.error) || "не получилось"; msg.hidden = false; }
+      } catch (e) {
+        if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
+      } finally { schoolBtn.disabled = false; }
+    };
+  }
+  const msg = $("#blockedMsg");
+  if (msg) { msg.hidden = true; msg.textContent = ""; }
+  // Кнопки «Вернуться в профиль» на этом экране больше нет: пока доступ
+  // закрыт, возвращаться некуда — приложение под экраном спрятано, а
+  // вкладки показали бы 403 на каждом запросе. Экран уходит сам, как только
+  // оплата подтверждена (проверка заказа в boot), и человек оказывается
+  // в профиле, а не ищет кнопку.
+  screen.hidden = false;
+  // Приложение под экраном прячем: вкладки иначе остаются нажимаемыми и
+  // вместо объяснения показывают ошибки.
+  const layout = $(".layout");
+  const tabs = $(".tabs");
+  if (layout) layout.hidden = true;
+  if (tabs) tabs.hidden = true;
+  const out = $("#blockedLogout");
+  if (out) out.onclick = async () => {
+    try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
+    localStorage.removeItem("careerlab.profile");
+    location.reload();
+  };
+}
+
+// ------------------------------------------------------------- окно тарифов
+//
+// Выбор тарифа и оплата происходят в одном окне: карточки выбираются
+// нажатием, кнопка внизу одна. Раньше человек шёл на /prices, возвращался,
+// искал, где платить, и получал ещё один экран — лишние переходы.
+let plansCache = null;
+let plansChosen = "";
+
+async function loadPlans() {
+  if (plansCache) return plansCache;
+  plansCache = await api.get("/api/plans");
+  return plansCache;
+}
+
+function paintPlansPay() {
+  const btn = $("#plansPay");
+  const p = ((plansCache && plansCache.plans) || [])
+    .find((x) => x.id === plansChosen);
+  if (!btn || !p) return;
+  btn.dataset.plan = p.id;
+  const renew = !!(auth.access && (auth.access.reason === "expired"
+                                   || auth.access.reason === "nopay"));
+  if (p.price <= 0) btn.textContent = "Открыть бесплатно";
+  else btn.textContent = renew ? `Продлить год — ${p.price} ₽`
+                               : `Оплатить ${p.price} ₽`;
+}
+
+function paintPlansPick() {
+  $$("#planPick .planPickItem").forEach((el) => {
+    el.classList.toggle("on", el.dataset.plan === plansChosen);
+  });
+  paintPlansPay();
+}
+
+async function openPlans(prefer) {
+  const modal = $("#plansModal");
+  if (!modal) return;
+  try {
+    await loadPlans();
+  } catch (e) {
+    notify("тарифы не загрузились — попробуйте ещё раз", true);
+    return;
+  }
+  // Школьный тариф показываем только школьникам: взрослому сервер его не
+  // выдаст, и обещание «бесплатно» было бы обманом.
+  const age = ageFromDate((auth.user && auth.user.birth_date) || "");
+  const kid = age !== null && age < 18;
+  const list = ((plansCache && plansCache.plans) || [])
+    .filter((p) => p.id !== "school" || kid);
+  // Текущий тариф предвыбран: у человека, который уже выбрал adult, но не
+  // оплатил, не нужно вспоминать, что он выбирал.
+  const mine = (auth.user && auth.user.plan) || "";
+  plansChosen = prefer || (list.some((p) => p.id === mine) ? mine : "")
+    || (list[1] && list[1].id) || (list[0] && list[0].id) || "";
+
+  const pick = $("#planPick");
+  if (pick) {
+    pick.innerHTML = list.map((p) => `
+      <button type="button" class="planPickItem${p.id === plansChosen ? " on" : ""}"
+              data-plan="${esc(p.id)}">
+        <span class="planPickName">${esc(p.name)}</span>
+        <span class="planPickSum">${p.price} ₽ <small>за год</small></span>
+        <span class="planPickNote">${esc(p.note || "")}</span>
+        <span class="planPickPick">выбрано ✓</span>
+      </button>`).join("");
+    if (!pick.dataset.bound) {
+      pick.dataset.bound = "1";
+      pick.addEventListener("click", (ev) => {
+        const card = ev.target.closest(".planPickItem");
+        if (!card) return;
+        plansChosen = card.dataset.plan;
+        paintPlansPick();
+      });
+    }
+  }
+  const msg = $("#plansMsg");
+  if (msg) { msg.hidden = true; msg.textContent = ""; }
+  paintPlansPay();
+  modal.hidden = false;
+  modal.classList.remove("hidden");
+  switchView("profile");
+}
+
+function closePlans() {
+  const modal = $("#plansModal");
+  if (!modal) return;
+  modal.hidden = true;
+  modal.classList.add("hidden");
+}
+
+async function payChosenPlan() {
+  const plan = ($("#plansPay") || {}).dataset ? $("#plansPay").dataset.plan : "";
+  if (!plan) return;
+  const btn = $("#plansPay");
+  const msg = $("#plansMsg");
+  if (plan === "school") {
+    // Школьный тариф бесплатный и открывается нажатием, а не заказом.
+    btn.disabled = true;
+    try {
+      const r = await api.post("/api/plan", { plan: "school" });
+      if (r && r.ok) { location.reload(); return; }
+      if (msg) {
+        msg.textContent = (r && r.error) || "не получилось открыть тариф";
+        msg.hidden = false;
+      }
+    } catch (e) {
+      if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+  closePlans();
+  await startCheckout(plan);
+}
+
+// Возврат со страницы оплаты: ?paid=<заказ>. Ждём подтверждения от сервера,
+// а не от адреса страницы: адрес можно открыть руками, а доступ выдаёт
+// только перепроверенный платёж. Если уведомление от ЮKassa не дошло,
+// сервер переспросит платёжную систему сам — поэтому здесь достаточно
+// несколько раз спросить статус заказа.
+async function checkPaidOrder(orderId) {
+  const screen = $("#paidScreen");
+  if (screen) screen.hidden = false;
+  for (let i = 0; i < 20; i++) {
+    try {
+      const st = await api.get("/api/orders/" + encodeURIComponent(orderId));
+      if (st && st.paid) {
+        notify("Оплата получена — доступ открыт");
+        location.replace("/");
+        return true;
+      }
+    } catch (e) {
+      // 404 — заказа нет или он чужой: ждать нечего.
+      if (e && e.error && /не найден/.test(String(e.error))) break;
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  if (screen) screen.hidden = true;
+  notify("Оплата пока не подтверждена — проверьте через минуту", true);
+  return false;
+}
+
+async function startCheckout(plan) {
+  // Гость: тариф запоминаем, но оформляем после регистрации — иначе
+  // оплата придёт «в воздух», без аккаунта, куда её выдать.
+  if (auth.guest) {
+    localStorage.setItem("careerlab.pendingPlan", plan);
+    notify("Сначала зарегистрируйтесь: тариф сохраним и оформим сразу после входа.");
+    setAuthMode("register");
+    showAuth();
+    return;
+  }
+  const names = { adult: "Взрослый", family: "Семейный", school: "Школьный" };
+  const name = names[plan] || plan;
+  let order;
+  try {
+    order = await api.post("/api/orders", { plan });
+  } catch (e) {
+    // Почта не подтверждена: доступ есть, оплата закрыта. Это не ошибка,
+    // а правило — показываем, что делать, а не просим войти заново.
+    if (e && e.need_email) {
+      notify(e.message, true);
+      renderAccount();
+      switchView("profile");
+      return;
+    }
+    // Младше 14 без подтверждения родителя: платный тариф не оформится,
+    // но входить заново не нужно — объясняем, что сделать.
+    if (e && e.parent) {
+      notify(e.message, true);
+      return;
+    }
+    showAuth("Чтобы оформить доступ, войдите или создайте аккаунт.");
+    return;
+  }
+  const years = order.period_days >= 365 ? "на год" : `на ${order.period_days} дней`;
+  paintOrder(order, `Доступ «${name}» ${years}`);
+  if (order.payment_url) location.href = order.payment_url;
+  // Когда оплата не настроена или тариф бесплатный: карточка — единственное
+  // объяснение, но на экране блокировки она спрятана за ним — причину
+  // дублируем тостом.
+  else if (order.note) notify(order.note, true);
+}
+
+// Экран заказа: общий для покупки тарифа и доплаты. Говорит честно:
+// «доступ включится» случается после подтверждения оплаты сервером, а не
+// в момент создания заказа.
+function paintOrder(order, heading, note) {
+  const box = $("#view-profile");
+  if (!box) return;
+  box.innerHTML = `<div class="card">
+    <h3>${esc(heading)}</h3>
+    <p class="note">Заказ ${esc(order.order)} на ${order.amount} ₽ создан.</p>
+    <p class="note">${esc(note || order.note || "")}</p>
+    ${order.payment_url
+      ? `<p class="note">После оплаты страница вернётся сюда сама и
+           проверит платёж — обновлять и искать ничего не нужно.</p>`
+      : ""}
+    <div class="blockedActions">
+      <button type="button" class="primary" id="orderCheck">Проверить оплату</button>
+      <button type="button" class="ghost" id="orderPlans">К тарифам</button>
+    </div>
+  </div>`;
+  const check = $("#orderCheck");
+  if (check) check.onclick = () => checkPaidOrder(order.order);
+  const plans = $("#orderPlans");
+  if (plans) plans.onclick = () => openPlans(order.plan);
+}
+
+// Доплата adult → family: год уже оплачен взрослым тарифом, поэтому
+// платится только разница, а тариф меняется до конца оплаченного срока.
+// Условия («взрослый тариф активен») перепроверяет сервер.
+async function startUpgrade() {
+  let order;
+  try {
+    order = await api.post("/api/orders", { plan: "family", upgrade: true });
+  } catch (e) {
+    // Сервер отказал (тариф истёк, почта не подтверждена и т.п.) —
+    // показываем причину, никуда не переходим.
+    notify((e && e.message) || "не получилось оформить доплату", true);
+    return;
+  }
+  paintOrder(order, "Переход на «Семейный»",
+    "Год уже оплачен тарифом «Взрослый» — вы платите только разницу. "
+    + "Тариф сменится до конца оплаченного срока, анкеты и тесты на месте.");
+  if (order.payment_url) location.href = order.payment_url;
+}
+
+// ------------------------------------------------------------ гость
+
+// Что видит человек, который ещё не зарегистрирован. Он уже может заполнить
+// форму и получить расчёт: регистрация нужна, чтобы сохранить анкету, пройти
+// тесты и открыть платные разделы.
+// Гость видит, что получит после регистрации: вместо пустого экрана —
+// пример портрета и подбора профессий. Иначе вкладки выглядят сломанными,
+// и человек уходит, так и не поняв, за что платит.
+//
+// Скрываются только после успешной регистрации: у зарегистрированного
+// человека свои данные, и пример ему не нужен. До регистрации пример нужен
+// даже после «Показать результат» — человек ещё смотрит, стоит ли
+// регистрироваться, и сравнение своего расчёта с примером ему на пользу.
+function paintTeasers() {
+  const guest = !!auth.guest;
+  for (const id of ["#portraitTeaser", "#profTeaser"]) {
+    const el = $(id);
+    if (el) el.hidden = !guest;
+  }
+}
+
+function renderGuest() {
+  // У гостя профилей нет — селект активного профиля со стрелкой прячем.
+  const who = $("#who");
+  if (who) { who.hidden = true; who.disabled = true; }
+  const box = $("#view-profile");
+  if (box) {
+    box.innerHTML = `<div class="card guestCard">
+      <h3>Сначала — ваши данные</h3>
+      <p class="note" style="margin:0 0 14px">
+        Заполните имя, дату, время и место рождения слева и нажмите
+        «Показать результат». Это бесплатно и ни к чему не обязывает:
+        вы увидите портрет, матрицу и подходящие направления.
+      </p>
+      <div class="guestSteps">
+        <span class="on">1. Данные</span>
+        <span>2. Результат</span>
+        <span>3. Регистрация</span>
+      </div>
+      <div class="guestBtns">
+        <button type="button" class="ghost" id="guestLogin">У меня есть аккаунт</button>
+      </div>
+    </div>`;
+    const login = $("#guestLogin");
+    if (login) login.onclick = () => { setAuthMode("login"); showAuth(); };
+  }
+  const submit = $("#profileSubmit");
+  if (submit) {
+    // У гостя кнопка не сохраняет, а показывает результат. Атрибут перевода
+    // снимаем: i18n грузится асинхронно и иначе вернул бы «Сохранить
+    // профиль» — подпись, которая обещает не то, что кнопка делает.
+    submit.removeAttribute("data-i18n");
+    submit.textContent = "Показать результат";
+  }
+}
+
+// После предпросмотра: показать результат. Кнопка регистрации живёт под
+// «Показать результат» в форме (showGuestRegisterButton) — центральное окно
+//-дубль убрано по решению владельца.
+function renderGuestResult(prof) {
+  state.profile = prof;
+  state.guestProfile = prof;
+  const box = $("#view-profile");
+  if (box) {
+    box.innerHTML = "";
+    const body = document.createElement("div");
+    body.id = "guestResultBody";
+    box.append(body);
+    renderProfile(prof, body, true);
+  }
+}
+
+// ------------------------------------------------------------ вход
+
+// Регистрация и вход отличаются только адресом и лишним полем имени,
+// поэтому форма одна, а режим хранится в этом флаге.
+let authMode = "login";
+
+function showAuth(reason) {
+  const gate = $("#authGate");
+  if (!gate) return;
+  gate.classList.remove("hidden");
+  if (reason) {
+    $("#authError").textContent = reason;
+    $("#authError").hidden = false;
+  }
+  setTimeout(() => $("#authEmail").focus(), 50);
+}
+
+function hideAuth() {
+  const gate = $("#authGate");
+  if (gate) gate.classList.add("hidden");
+}
+
+function setAuthMode(mode, fromProfile) {
+  authMode = mode;
+  const reg = mode === "register";
+  const reset = mode === "reset";
+  $("#authTitle").textContent = reset ? "Новый пароль"
+    : reg ? "Создание аккаунта" : "Вход";
+  $("#authHint").textContent = reset
+    ? "Задайте новый пароль — он заменит старый."
+    : reg
+      ? "Анкеты будут видны только вам. Пароль — от 8 символов."
+      : "Анкеты видны только вам.";
+  // Поле имени скрыто, когда регистрация идёт после анкеты (имя уже введено).
+  // При обычной регистрации имя нужно.
+  $("#authNameRow").hidden = !reg || !!fromProfile;
+  // При сбросе почта уже известна из ссылки — поле не нужно и не обязательно.
+  const emailRow = $("#authEmailRow");
+  if (emailRow) emailRow.hidden = reset;
+  $("#authEmail").required = !reset;
+  const rows = $("#consentRows");
+  if (rows) rows.hidden = !reg;
+  // При сбросе вместо текущего пароля показываем поле нового.
+  const passRow = $("#authPassword").closest("label");
+  if (passRow) passRow.hidden = reset;
+  const newRow = $("#authNewRow");
+  if (newRow) newRow.hidden = !reset;
+  // Повтор пароля показываем только при создании аккаунта: при входе
+  // и при сбросе второй поля нет — там человек либо входит, либо
+  // задаёт новый пароль по ссылке из письма.
+  const confirmRow = $("#authConfirmRow");
+  if (confirmRow) confirmRow.hidden = !reg;
+  const confirmInput = $("#authConfirm");
+  if (confirmInput) confirmInput.value = "";
+  // Пароль всегда снова скрыт при смене режима: показанный при регистрации
+  // пароль не должен оставаться видимым на форме входа.
+  for (const id of ["authPassword", "authNew", "authConfirm"]) {
+    const inp = document.getElementById(id);
+    if (!inp) continue;
+    inp.type = "password";
+    const eye = document.querySelector(`.pwToggle[data-pw="${id}"]`);
+    if (eye) {
+      eye.textContent = "👁";
+      eye.title = "Показать пароль";
+      eye.setAttribute("aria-label", "Показать пароль");
+    }
+  }
+  const note = $("#authResetNote");
+  if (note) note.hidden = !reset;
+  const forgot = $("#authForgot");
+  if (forgot) forgot.hidden = reset || reg;
+  $("#authPassword").autocomplete = reg ? "new-password" : "current-password";
+  $("#authSubmit").textContent = reset ? "Сохранить пароль"
+    : reg ? "Создать аккаунт" : "Войти";
+  $("#authSwitch").textContent = reg ? "У меня уже есть аккаунт" : "Создать аккаунт";
+  $("#authSwitch").hidden = reset;
+  $("#authError").hidden = true;
+  $("#authError").classList.remove("ok");
+  paintParentBlock();
+}
+
+// Полных лет по дате из анкеты. null — если дата пустая или кривая:
+// тогда возраст неизвестен и «ребёнком» человек не считается.
+function ageFromDate(value) {
+  if (!value || value.length < 10) return null;
+  const born = new Date(value + "T00:00:00");
+  if (isNaN(born.getTime())) return null;
+  const now = new Date();
+  let years = now.getFullYear() - born.getFullYear();
+  const m = now.getMonth() - born.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < born.getDate())) years -= 1;
+  return years >= 0 && years < 130 ? years : null;
+}
+
+function yearsWord(n) {
+  const ten = n % 100;
+  if (ten >= 11 && ten <= 14) return "лет";
+  const one = n % 10;
+  if (one === 1) return "год";
+  if (one >= 2 && one <= 4) return "года";
+  return "лет";
+}
+
+// Те же границы, что на сервере (accounts.check_birth_date). Браузер
+// подсказывает до отправки, сервер решает окончательно: атрибут max у поля
+// type=date — только подсказка, значение можно вписать руками.
+const MIN_AGE = 6;
+const MAX_AGE = 110;
+// С 14 лет согласие на обработку данных человек даёт сам (ч. 6 ст. 9
+// 152-ФЗ); подтверждение родителя нужно только младше 14. Та же граница —
+// в PARENT_CONSENT_AGE на сервере.
+const PARENT_CONSENT_AGE = 14;
+
+function birthError(value) {
+  const raw = (value || "").trim();
+  if (!raw) return "нужна дата рождения";
+  if (raw.length !== 10) return "дата рождения указана неправильно";
+  const born = new Date(raw + "T00:00:00");
+  if (isNaN(born.getTime())) return "дата рождения указана неправильно";
+  const now = new Date();
+  if (born > now) return "дата рождения не может быть в будущем";
+  const age = ageFromDate(raw);
+  if (age === null) return "проверьте год рождения";
+  if (age < MIN_AGE) {
+    return `сервис рассчитан на школьников от ${MIN_AGE} лет — по этой дате получается ${age}`;
+  }
+  if (age > MAX_AGE) return "проверьте год рождения — он выглядит ошибочным";
+  return "";
+}
+
+// Показывать ли блок «подтверждение родителя». Решает дата рождения, а не
+// галочка: раньше ребёнок сам ставил «мне нет 14», и это ничего не значило.
+// Блок нужен только младше 14: с 14 лет согласие человек даёт сам
+// (ч. 6 ст. 9 152-ФЗ), и спрашивать родителя не у кого и незачем.
+function paintParentBlock() {
+  const block = $("#parentBlock");
+  if (!block) return;
+  const reg = authMode === "register";
+  const dateInput = $("#birthDate");
+  const age = dateInput ? ageFromDate(dateInput.value) : null;
+  const needsParent = reg && age !== null && age < PARENT_CONSENT_AGE;
+  block.hidden = !needsParent;
+  // Галочки «я родитель» больше нет: согласие подтверждает код с почты
+  // родителя, а не отметка ребёнка, — сбрасывать нечего.
+  if (!needsParent) return;
+  const why = $("#parentWhy");
+  if (why) why.textContent =
+    `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
+    "даёт родитель или законный представитель. На вашу почту и на почту " +
+    "родителя придут по 4 цифры: введите оба кода в профиле — свой " +
+    "подтверждает почту, код родителя подтверждает согласие; а школьный " +
+    "тариф бесплатный и уже открыт — ждать кода, чтобы начать, не нужно.";
+}
+
+function renderAccount() {
+  const box = $("#account");
+  if (!box) return;
+  const show = auth.multiuser && auth.user;
+  box.hidden = !show;
+
+  // «Полный доступ» снимает возрастное разделение тестов. Это инструмент
+  // владельца, а не обычного посетителя: у остальных кнопки нет вовсе.
+  // Право берётся с сервера (auth.owner), а не из localStorage: иначе
+  // «доступ» включался бы одной строкой в консоли браузера.
+  const owner = auth.owner || (show && (auth.user.role || "user") === "owner");
+  const master = $("#masterToggle");
+  if (master) {
+    master.hidden = !(owner || !auth.multiuser);
+    paintMasterToggle();
+  }
+
+  // Дата рождения аккаунта задаётся один раз. Для семейного тарифа у каждого
+  // человека своя дата, поэтому там поле остаётся редактируемым.
+  const birth = (auth.user && auth.user.birth_date) || "";
+  const locked = !!(birth && auth.user && auth.user.plan !== "family");
+  const dateInput = $("#birthDate");
+  if (dateInput) {
+    dateInput.readOnly = locked;
+    dateInput.title = locked
+      ? "Дата рождения аккаунта не меняется"
+      : "";
+    // Дата аккаунта показывается в форме, даже когда анкета ещё не
+    // сохранена: поле только для чтения, а пустым оно быть не должно —
+    // иначе сервер не получит дату и откажет в создании анкеты.
+    if (locked && !dateInput.value && birth) dateInput.value = birth;
+  }
+  const lockedNote = $("#birthLocked");
+  if (lockedNote) lockedNote.hidden = !locked;
+
+  // Подтверждение двумя кодами (ребёнок <14): пока хотя бы один код не введён,
+  // показываем блок ввода. Аккаунт при этом работает — школьный тариф
+  // бесплатный, и ждать подтверждения, чтобы начать, незачем.
+  const parentNote = $("#parentNote");
+  if (parentNote) {
+    const p = auth.parent || {};
+    const e = auth.email_confirm || {};
+    // Два случая, когда нужен ввод кода:
+    //   * младше 14 — два кода (своя почта и согласие родителя);
+    //   * 14 и старше — один код на свою почту, согласие родителя не нужно.
+    const parentFlow = show && p.needed && !p.confirmed;
+    // Коды могли истечь (24 часа): блок про родителя остаётся видимым, ведь
+    // адрес всё ещё можно исправить и получить код заново, а поля ввода и
+    // кнопка «Подтвердить» без живых кодов не нужны.
+    const codeFlow = parentFlow && (p.child_pending || p.parent_pending);
+    const emailCode = show && e.needed && !e.confirmed;
+    parentNote.hidden = !(parentFlow || emailCode);
+    const txt = $("#parentNoteText");
+    if (txt) {
+      txt.textContent = codeFlow
+        ? "Введите два кода из писем — каждый подтверждает свою часть. "
+          + "Коды приходят раздельно: вам и родителю."
+        : parentFlow
+          ? "Согласие родителя ещё не подтверждено. Если в адресе родителя "
+            + "опечатка — исправьте его ниже, и код придёт заново."
+          : "Введите код из письма на вашу почту — он подтверждает, что "
+            + "почта ваша. Пока код не введён, оплата недоступна.";
+    }
+    // Поля показываем только для тех кодов, что ещё ждут ввода: уже
+    // подтверждённую половину вводить не нужно.
+    const childLabel = $("#childCode") && $("#childCode").closest("label");
+    const parentLabel = $("#parentCode") && $("#parentCode").closest("label");
+    // Код родителя показываем только в потоке младше 14: с 14 лет
+    // родительского кода нет вовсе.
+    if (childLabel) childLabel.hidden = !(p.child_pending || emailCode);
+    if (parentLabel) parentLabel.hidden = !p.parent_pending;
+    // Подтверждать нечего, если ни одного кода не ждёт ввода.
+    const codeSubmit = $("#parentCodeSubmit");
+    if (codeSubmit) codeSubmit.hidden = !(codeFlow || emailCode);
+    // Смена почты родителя: только до подтверждения согласия. После него
+    // адрес уже не важен, и менять его незачем.
+    const emailBox = $("#parentEmailBox");
+    if (emailBox) emailBox.hidden = !parentFlow;
+  }
+
+
+  // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
+  // показываем: иначе нечем проверить, как это выглядит у покупателя.
+  const familyTab = $('.tab[data-view="people"]');
+  if (familyTab) {
+    const family = show && auth.user.plan === "family";
+    familyTab.hidden = !(family || owner || !auth.multiuser);
+  }
+
+  if (!show) return;
+  const planName = (auth.limits && auth.limits.name) || auth.user.plan || "";
+  $("#accountEmail").textContent = auth.user.email;
+  $("#accountEmail").title = planName
+    ? `Тариф: ${planName}` : "";
+  const admin = $("#adminLink");
+  if (admin) admin.hidden = !owner;
+  const pulse = $("#liveBtn");
+  if (pulse) pulse.hidden = !owner;
+  if (owner) startLive();
+
+  // Доплата adult → family: кнопка видна, только пока взрослый тариф
+  // оплачен и действует (auth.upgrade приходит с сервера). Условия заказ
+  // перепроверяет сервер — кнопка лишь зовёт.
+  const upBtn = $("#upgradeBtn");
+  if (upBtn) {
+    const up = auth.upgrade;
+    upBtn.hidden = !(show && up && up.amount > 0);
+    if (up && up.amount > 0) {
+      upBtn.textContent = `Семейный · ${up.amount} ₽`;
+      upBtn.onclick = () => startUpgrade();
+    }
+  }
+}
+
+// ------------------------------------------------------- панель владельца
+//
+// Владельцу нужно одновременно смотреть, как выглядит сайт для человека,
+// и видеть, что на нём происходит. Отдельная страница консоли для этого
+// не годится: переключение туда-сюда сбивает. Поэтому панель живёт поверх
+// любого экрана и опрашивает сервер, пока открыта. Закрытая — не опрашивает
+// вовсе, чтобы не создавать нагрузку, которую сама консоль и показывает.
+
+let liveTimer = null;
+
+function startLive() {
+  const btn = $("#liveBtn");
+  if (!btn || btn.dataset.bound === "1") return;
+  btn.dataset.bound = "1";
+  btn.onclick = () => {
+    const panel = $("#livePanel");
+    if (panel.classList.contains("hidden")) {
+      panel.classList.remove("hidden");
+      refreshLive();
+      liveTimer = setInterval(refreshLive, 10000);
+    } else {
+      panel.classList.add("hidden");
+      clearInterval(liveTimer);
+      liveTimer = null;
+    }
+  };
+  const close = $("#liveClose");
+  if (close) close.onclick = () => $("#liveBtn").click();
+}
+
+const liveCell = (label, value, cls) =>
+  `<div class="liveCell${cls ? " " + cls : ""}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+
+async function refreshLive() {
+  let d;
+  try { d = await api.get("/api/admin/live"); }
+  catch (e) {
+    const box = $("#liveBody");
+    if (box) box.innerHTML = '<p class="liveVerdict">Нет доступа к цифрам: '
+      + esc(e.message) + "</p>";
+    return;
+  }
+  const t = d.today || {};
+  $("#liveAt").textContent = "обновлено в " + (d.at || "");
+  $("#liveToday").innerHTML = [
+    liveCell("зашли сегодня", t.visits ?? 0),
+    liveCell("человек", t.people ?? 0),
+    liveCell("открыли вкладку", t.tabs ?? 0),
+    liveCell("прошли тест", t.tests ?? 0),
+    liveCell("регистраций", t.signups ?? 0),
+    liveCell("аккаунтов всего", d.users ?? 0),
+  ].join("");
+  const mem = d.mem_used_pct;
+  const disk = d.disk_used_pct;
+  $("#liveServer").innerHTML = [
+    liveCell("запросов/мин", d.rps ?? 0),
+    liveCell("пик запросов/мин", d.rps_peak ?? 0),
+    liveCell("память", mem == null ? "—" : mem + " %",
+             mem > 88 ? "bad" : mem > 70 ? "warn" : ""),
+    liveCell("диск занят", disk == null ? "—" : disk + " %",
+             disk > 90 ? "bad" : disk > 75 ? "warn" : ""),
+    liveCell("свободно на диске", d.disk_free_human || "—"),
+    liveCell("загрузка 1 мин", d.load1 == null ? "—" : d.load1),
+    liveCell("анкет", d.profiles ?? 0),
+    liveCell("сессий", d.sessions ?? 0),
+    liveCell("база", d.db_human || "—"),
+    liveCell("работает без перезапуска", d.uptime_human || "—"),
+    liveCell("тариф", d.plan || "—"),
+    liveCell("оплата до", d.plan_until || "—",
+             (d.days_left ?? 99) < 5 ? "warn" : ""),
+    liveCell("осталось дней", d.days_left ?? "—",
+             (d.days_left ?? 99) < 5 ? "warn" : ""),
+  ].join("");
+  const v = d.verdict || {};
+  const level = v.level || "ok";
+  const parts = [];
+  if (v.title) parts.push(v.title);
+  if ((v.reasons || []).length) parts.push(v.reasons.join(" · "));
+  else if ((v.attn || []).length && level === "ok") parts.push(v.attn[0]);
+  $("#liveVerdict").textContent = parts.join(" — ");
+  $("#liveVerdict").className = "liveVerdict " + level;
+}
+
+if ($("#authForm")) {
+  setAuthMode("login");
+  $("#authSwitch").onclick = () => setAuthMode(authMode === "login" ? "register" : "login");
+
+  // «Глазик»: показать/скрыть пароль. Кнопка[data-pw] переключает тип
+  // связанного поля и саму иконку. Слушаем клик на форме — работает и для
+  // полей, которые появляются/скрываются сменой режима.
+  $("#authForm").addEventListener("click", (ev) => {
+    const btn = ev.target.closest(".pwToggle");
+    if (!btn) return;
+    const input = document.getElementById(btn.dataset.pw);
+    if (!input) return;
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    btn.textContent = show ? "🙈" : "👁";
+    btn.title = show ? "Скрыть пароль" : "Показать пароль";
+    btn.setAttribute("aria-label", btn.title);
+  });
+
+  // Крестик и Escape закрывают окно: оно открывается поверх анкеты, и
+  // человек должен иметь возможность вернуться к ней, ничего не заполняя.
+  const closeBtn = $("#authClose");
+  if (closeBtn) closeBtn.onclick = () => hideAuth();
+  document.addEventListener("keydown", (e) => {
+    const gate = $("#authGate");
+    if (e.key === "Escape" && gate && !gate.classList.contains("hidden")) {
+      hideAuth();
+    }
+  });
+
+  // Дата рождения меняется — сразу видно, понадобится ли родитель.
+  const birthEl = $("#birthDate");
+  if (birthEl) {
+    birthEl.addEventListener("change", () => {
+      if (authMode === "register") paintParentBlock();
+    });
+  }
+
+  // Кнопки на картинках-примерах: вернуть человека к анкете.
+  for (const id of ["#teaserPortraitGo", "#teaserProfGo"]) {
+    const b = $(id);
+    if (b) b.onclick = () => {
+      switchView("profile");
+      const name = $('#form input[name="name"]');
+      if (name) name.focus();
+    };
+  }
+
+  $("#authForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("#authSubmit");
+    const err = $("#authError");
+    err.hidden = true;
+    err.classList.remove("ok");
+    // Длину пароля проверяем сами, а не через minlength у поля: браузерная
+    // подсказка выглядит чужеродно и не красным, а сообщение должно
+    // вставать в ту же строку, куда встают все остальные ошибки формы.
+    const pass = $("#authPassword").value;
+    if (authMode !== "reset" && pass && pass.length < 8) {
+      err.textContent = "пароль короче 8 символов";
+      err.hidden = false;
+      $("#authPassword").focus();
+      return;
+    }
+    // При создании аккаунта сверяем пароль с повтором: опечатку видно
+    // сразу, а не после первого неудачного входа. Серверу повтор не нужен —
+    // это защита от ошибки человека, а не от подделки.
+    if (authMode === "register" && $("#authConfirm").value !== pass) {
+      err.textContent = "пароли не совпадают";
+      err.hidden = false;
+      $("#authConfirm").focus();
+      return;
+    }
+    btn.disabled = true;
+    try {
+      // Сброс пароля по ссылке из письма: почта не нужна, нужен только
+      // новый пароль и токен из адреса страницы.
+      if (authMode === "reset") {
+        const token = new URLSearchParams(location.search).get("reset") || "";
+        await api.post("/api/auth/reset",
+                       { token, password: $("#authNew").value });
+        history.replaceState(null, "", location.pathname);
+        setAuthMode("login");
+        err.textContent = "Пароль изменён. Войдите с новым паролем.";
+        err.classList.add("ok");
+        err.hidden = false;
+        return;
+      }
+      const body = {
+        email: $("#authEmail").value.trim(),
+        password: $("#authPassword").value,
+      };
+      if (authMode === "register") {
+        body.name = $("#authName").value.trim();
+        // Согласие на обработку данных — не формальность: без него сервер
+        // не имеет права строить профиль. Рассылка необязательна, поэтому
+        // проверяется отдельно и по умолчанию выключена.
+        if (!$("#consentData").checked) {
+          throw new Error("Поставьте галочку согласия на обработку данных — без неё сервис не может работать.");
+        }
+        // Согласие уходит на сервер: галочку в браузере подделать проще,
+        // чем запрос, поэтому без него регистрация не создаётся.
+        body.consent_data = 1;
+        body.consent_news = $("#consentNews").checked ? 1 : 0;
+        // Дата рождения берётся из анкеты, которую человек только что
+        // заполнил. Она задаётся один раз и больше не меняется. Без неё
+        // нельзя ни подобрать тесты, ни понять, школьник это или взрослый.
+        const dateInput = $("#birthDate");
+        const birth = dateInput ? dateInput.value : "";
+        if (!birth) {
+          throw new Error("Сначала заполните дату рождения в анкете слева: по ней подбираются тесты и определяется тариф.");
+        }
+        const badBirth = birthError(birth);
+        if (badBirth) throw new Error(badBirth);
+        body.birth_date = birth;
+        // Младше 14 — согласие даёт законный представитель; 14 и старше
+        // человек согласен сам (ч. 6 ст. 9 152-ФЗ). Возраст считает и
+        // браузер (чтобы показать блок), и сервер (чтобы его нельзя было
+        // обойти, убрав блок из разметки).
+        const age = ageFromDate(birth);
+        if (age !== null && age < PARENT_CONSENT_AGE) {
+          const pEmail = ($("#parentEmail").value || "").trim();
+          if (!pEmail) {
+            throw new Error("Укажите почту родителя: без неё аккаунт ребёнка не создать.");
+          }
+          // Галочки «я родитель» больше нет: отметка ребёнка ничего не
+          // доказывает. Согласие подтверждает сам родитель — на его почту
+          // приходит 4-значный код, и ребёнок вводит его в своём аккаунте
+          // (/api/auth/parent/code). Поэтому consent_parent не отправляем.
+          body.parent_email = pEmail;
+        }
+      }
+      const r = await api.post(`/api/auth/${authMode}`, body);
+      // Гость уже заполнил анкету и подтвердил данные: сохраняем её в
+      // созданный аккаунт, чтобы ничего не набирать заново.
+      // Исключение — дети младше 14: до подтверждения родителем сервер
+      // не сохраняет их данные, и это правильно, а не сбой.
+      let waitingCodes = false;
+      if (authMode === "register" && state.pendingBody) {
+        if (r.parent && r.parent.needed && !r.parent.confirmed) {
+          // Ребёнок младше 14: анкета сохранится после ввода обоих кодов.
+          // Кладём её в localStorage, чтобы не потерять при перезагрузке,
+          // и остаёмся на странице: перезагрузка стёрла бы заполненную
+          // форму и результат, пока ребёнок ждёт коды.
+          localStorage.setItem("careerlab.pendingProfile",
+                               JSON.stringify(state.pendingBody));
+          waitingCodes = true;
+          notify("Аккаунт создан. На вашу почту и на почту родителя пришли "
+                 + "коды — введите оба в профиле, чтобы сохранить анкету.", true);
+        } else {
+          // 14 и старше. Пробуем сохранить сразу: владельцу и тому, у кого
+          // почта уже подтверждена, сервер анкету примет. Остальным он
+          // отказывает до ввода кода — тогда анкета остаётся в localStorage
+          // и сохранится сразу после кода на экране блокировки. Раньше она
+          // просто терялась, и человек видел пустую форму.
+          try {
+            const prof = await api.post("/api/profiles", state.pendingBody);
+            state.profileId = prof.id;
+            localStorage.setItem("careerlab.profile", prof.id);
+          } catch (e) {
+            if (e.blocked || e.reason === "email") {
+              localStorage.setItem("careerlab.pendingProfile",
+                                   JSON.stringify(state.pendingBody));
+            } else {
+              // Аккаунт есть, анкета не сохранилась — скажем прямо,
+              // а не делаем вид, что всё прошло гладко.
+              notify("Аккаунт создан, но анкета не сохранилась: " + e.message, true);
+            }
+          }
+        }
+        state.pendingBody = null;
+        localStorage.removeItem("careerlab.pendingPlan");
+      }
+      // Ребёнок ждёт коды: страницу не перезагружаем. Аккаунт уже создан,
+      // форма и результат остаются на экране, а в профиле появляется блок
+      // ввода кодов. Перезагрузка здесь и теряла введённые данные.
+      if (waitingCodes) {
+        auth.user = r.user;
+        auth.parent = r.parent;
+        auth.guest = false;
+        hideAuth();
+        const oldBtn = $("#guestRegisterInline");
+        if (oldBtn) oldBtn.remove();
+        const submitBtn = $("#profileSubmit");
+        if (submitBtn) submitBtn.textContent = "Сохранить профиль";
+        renderAccount();
+        paintTeasers();
+        $("#saved").textContent = "данные сохранятся после ввода кодов";
+        return;
+      }
+      // После регистрации все остаются на главной и перезагружают её:
+      // экран блокировки сам покажет, что нужно сделать. 14+ — ввести код
+      // с почты, 18+ — после кода выбрать тариф. Отдельного редиректа на
+      // /prices больше нет: на той странице поля кода нет, и взрослый
+      // застрял бы без возможности подтвердить почту.
+      location.reload();
+    } catch (e) {
+      err.textContent = e.message;
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("#logoutBtn").onclick = async () => {
+    try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
+    localStorage.removeItem("careerlab.profile");
+    location.reload();
+  };
+
+  // Окно тарифов: открывается из шапки и с экрана блокировки, закрывается
+  // крестиком, Escape и «Отмена». Escape обрабатывается локально, чтобы не
+  // закрывать соседние окна по ошибке.
+  const plansOpen = $("#plansOpen");
+  if (plansOpen) plansOpen.onclick = () => openPlans();
+  const plansClose = $("#plansClose");
+  if (plansClose) plansClose.onclick = closePlans;
+  const plansCancel = $("#plansCancel");
+  if (plansCancel) plansCancel.onclick = closePlans;
+  const plansPay = $("#plansPay");
+  if (plansPay) plansPay.onclick = () => payChosenPlan();
+  const plansModal = $("#plansModal");
+  if (plansModal) {
+    plansModal.addEventListener("click", (ev) => {
+      if (ev.target === plansModal) closePlans();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !plansModal.classList.contains("hidden")) {
+        ev.stopPropagation();
+        closePlans();
+      }
+    }, true);
+  }
+
+  // Письмо родителю могло не дойти или попасть в спам. Отправить заново
+  // может только владелец аккаунта — кнопка есть в его профиле.
+  const resend = $("#parentResend");
+  if (resend) {
+    resend.onclick = async () => {
+      resend.disabled = true;
+      try {
+        const r = await api.post("/api/auth/parent/resend", {});
+        notify(r.note || "готово", !r.sent);
+      } catch (e) {
+        notify(e.message, true);
+      } finally {
+        resend.disabled = false;
+      }
+    };
+  }
+
+  // Смена почты родителя: опечатку в адресе можно исправить, пока согласие
+  // не подтверждено. Условия (младше 14, не подтверждено) проверяет сервер —
+  // кнопка лишь зовёт; после успеха блок скрывается через renderAccount.
+  const emailSave = $("#parentEmailSave");
+  if (emailSave) {
+    emailSave.onclick = async () => {
+      const input = $("#parentEmailInput");
+      const msg = $("#parentEmailMsg");
+      const email = ((input && input.value) || "").trim();
+      const say = (text, ok) => {
+        if (!msg) return;
+        msg.textContent = text;
+        msg.hidden = false;
+        msg.classList.toggle("ok", !!ok);
+      };
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        say("Введите почту родителя вида name@example.ru", false);
+        return;
+      }
+      emailSave.disabled = true;
+      try {
+        const r = await api.post("/api/auth/parent/email", { parent_email: email });
+        say(r.note || "готово", true);
+        auth.parent = r.parent || auth.parent;
+        if (input) input.value = "";
+        renderAccount();
+      } catch (e) {
+        say(e.message, false);
+      } finally {
+        emailSave.disabled = false;
+      }
+    };
+  }
+
+  // Ввод двух кодов (ребёнок <14): свой код подтверждает почту, код родителя
+  // — согласие на обработку данных. Оба отправляются одним запросом.
+  const codeSubmit = $("#parentCodeSubmit");
+  if (codeSubmit) {
+    const codeMsg = $("#parentCodeMsg");
+    const say = (text, ok) => {
+      if (!codeMsg) return;
+      codeMsg.textContent = text;
+      codeMsg.hidden = false;
+      codeMsg.classList.toggle("ok", !!ok);
+    };
+    codeSubmit.onclick = async () => {
+      const childEl = $("#childCode");
+      const parentEl = $("#parentCode");
+      const child = ((childEl && childEl.value) || "").trim();
+      const parent = ((parentEl && parentEl.value) || "").trim();
+      const childOk = /^\d{4}$/.test(child);
+      const parentOk = /^\d{4}$/.test(parent);
+      // Родительского поля может не быть вовсе (14 и старше): тогда
+      // просим один код, а не «оба».
+      const twoCodes = parentEl && !parentEl.closest("label").hidden;
+      if (!childOk && !parentOk) {
+        say(twoCodes
+            ? "Введите оба кода — по 4 цифры из каждого письма."
+            : "Введите код из письма на вашу почту — 4 цифры.", false);
+        return;
+      }
+      codeSubmit.disabled = true;
+      try {
+        const body = {};
+        if (childOk) body.code_child = child;
+        if (parentOk) body.code_parent = parent;
+        const r = await api.post("/api/auth/parent/code", body);
+        say(r.note || "Готово.", true);
+        // Оба кода приняты: сохраняем отложенную анкету, если она была.
+        const pending = localStorage.getItem("careerlab.pendingProfile");
+        let prof = null;
+        if (pending) {
+          try {
+            prof = await api.post("/api/profiles", JSON.parse(pending));
+            state.profileId = prof.id;
+            localStorage.setItem("careerlab.profile", prof.id);
+            localStorage.removeItem("careerlab.pendingProfile");
+          } catch (e) {
+            notify("Коды приняты, но анкета не сохранилась: " + e.message, true);
+          }
+        }
+        // Обновляем экран без перезагрузки: полная перезагрузка после кодов
+        // показывала окно входа, если сессия в браузере не сохранилась.
+        auth.parent = r.parent || auth.parent;
+        auth.email_confirm = r.email_confirm || auth.email_confirm;
+        hideAuth();
+        renderAccount();
+        if (prof) {
+          await selectProfile(prof.id);
+          await loadPeople();
+          $("#saved").textContent = "сохранено";
+        }
+        codeSubmit.disabled = false;
+      } catch (e) {
+        say(e.message, false);
+        codeSubmit.disabled = false;
+      }
+    };
+  }
+
+  // Ввод кода на экране блокировки (доступ закрыт неподтверждённой почтой,
+  // 14+). Тот же маршрут, что и у блока в профиле, но после успеха — полная
+  // перезагрузка: экран блокировки снят, приложение должно отрисоваться заново.
+  const blockedSubmit = $("#blockedCodeSubmit");
+  if (blockedSubmit) {
+    const msg = $("#blockedCodeMsg");
+    const say = (text, ok) => {
+      if (!msg) return;
+      msg.textContent = text;
+      msg.hidden = false;
+      msg.classList.toggle("ok", !!ok);
+    };
+    // Человек заполнил анкету до регистрации: скажем сразу, что она не
+    // потерялась и сохранится вместе с открытием доступа.
+    if (localStorage.getItem("careerlab.pendingProfile")) {
+      say("Анкета, которую вы заполнили, сохранится сразу после кода.", true);
+    }
+    blockedSubmit.onclick = async () => {
+      const el = $("#blockedCode");
+      const code = ((el && el.value) || "").trim();
+      if (!/^\d{4}$/.test(code)) {
+        say("Введите код из письма — 4 цифры.", false);
+        return;
+      }
+      blockedSubmit.disabled = true;
+      try {
+        await api.post("/api/auth/parent/code", { code_child: code });
+        // Код принят — доступ открыт. Анкета, которую человек заполнил до
+        // регистрации, ждала в localStorage: раньше сервер её не принял,
+        // пока почта не подтверждена. Сохраняем сейчас, иначе после
+        // перезагрузки человек увидел бы пустую форму вместо своих данных.
+        const pending = localStorage.getItem("careerlab.pendingProfile");
+        if (pending) {
+          try {
+            const prof = await api.post("/api/profiles", JSON.parse(pending));
+            if (prof && prof.id) {
+              localStorage.setItem("careerlab.profile", prof.id);
+            }
+            localStorage.removeItem("careerlab.pendingProfile");
+          } catch (_) {
+            // Не сохранилось — оставляем в localStorage: boot() вернёт
+            // данные в форму, ничего не потеряется.
+          }
+        }
+        // Перезагружаемся, чтобы boot() отрисовал приложение вместо
+        // экрана блокировки.
+        location.reload();
+      } catch (e) {
+        say(e.message, false);
+        blockedSubmit.disabled = false;
+      }
+    };
+    const blockedResend = $("#blockedResend");
+    if (blockedResend) {
+      blockedResend.onclick = async () => {
+        blockedResend.disabled = true;
+        try {
+          const r = await api.post("/api/auth/parent/resend", {});
+          say(r.note || "Код отправлен заново.", !r.sent);
+        } catch (e) {
+          say(e.message, false);
+        } finally {
+          blockedResend.disabled = false;
+        }
+      };
+    }
+  }
+
+  // Письмо с кодом подтверждения почты могло не дойти или попасть в спам.
+  // Кнопка «Отправить заново» общая (см. #parentResend): маршрут
+  // /api/auth/parent/resend сам решает, слать код родителя или код почты.
+
+  // «Забыли пароль?» — просим ссылку на указанную почту. Если почта не
+  // зарегистрирована, сервер ответит всё равно «отправили»: иначе форму
+  // можно использовать, чтобы узнать, кто есть в базе.
+  const forgot = $("#authForgot");
+  if (forgot) {
+    forgot.onclick = async () => {
+      const err = $("#authError");
+      err.classList.remove("ok");
+      const email = $("#authEmail").value.trim();
+      if (!email) {
+        err.textContent = "Введите почту и нажмите «Забыли пароль?» ещё раз.";
+        err.hidden = false;
+        $("#authEmail").focus();
+        return;
+      }
+      const btn = $("#authSubmit");
+      btn.disabled = true;
+      try {
+        const r = await api.post("/api/auth/forgot", { email });
+        err.textContent = r.message || "Если такая почта есть, ссылка отправлена.";
+        err.classList.add("ok");
+        err.hidden = false;
+      } catch (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+}
+
+// ------------------------------------------------------------------ запуск
+
+// Запуск всего приложения — после того как объявлены и профиль, и аккаунт:
+// boot() спрашивает сервер, кто вошёл, и рисует либо анкету, либо экран
+// блокировки.
+window.Account = {
+  renderAccount, renderBlocked, renderGuest, renderGuestResult,
+  paintTeasers, paintParentBlock, paintPlansPick, paintPlansPay,
+  openPlans, closePlans, showAuth, hideAuth, setAuthMode,
+  startCheckout, startUpgrade, checkPaidOrder, startLive, refreshLive,
+  showGuestRegisterButton,
+};
+
+initTooltips();
+boot();
