@@ -296,6 +296,7 @@ const AUDIT_NAMES = {
   role_revoke: "роль владельца снята",
   pay_ok: "оплата подтверждена",
   pay_refund: "возврат платежа",
+  account_delete: "удаление аккаунта",
   restore: "восстановление из копии",
 };
 
@@ -370,7 +371,7 @@ function renderVisitors() {
     <table>
       <thead><tr>
         <th>Имя</th><th>Почта</th><th>Регистрация</th>
-        <th>Тариф</th><th>Оплата</th>
+        <th>Тариф</th><th>Оплата</th><th></th>
       </tr></thead>
       <tbody>${items.map(rowVisitor).join("")}</tbody>
     </table>`;
@@ -397,14 +398,42 @@ function rowVisitor(u) {
   }
   const until = u.plan_until
     ? ` · до ${esc(u.plan_until.split("-").reverse().join("."))}` : "";
+  // Удаление: человек просит стереть аккаунт, а сам войти уже не может.
+  // Кнопка в строке — чтобы не искать почту в другом поле и не промахнуться.
   return `<tr>
     <td class="name">${name}</td>
     <td class="muted">${email}</td>
     <td class="muted">${reg}</td>
     <td>${plan}${until}</td>
     <td>${pill}</td>
+    <td><button class="ghost visDel" type="button"
+        data-email="${email}" data-name="${name}">удалить</button></td>
   </tr>`;
 }
+
+// Делегирование: таблица перерисовывается целиком, поэтому слушатель — на
+// контейнере, а не на кнопках.
+$("#visTable").addEventListener("click", async (e) => {
+  const btn = e.target.closest(".visDel");
+  if (!btn) return;
+  const email = btn.dataset.email;
+  const name = btn.dataset.name || email;
+  if (!confirm(`Удалить аккаунт «${name}» (${email}) со всеми анкетами? `
+               + "Восстановить его будет нельзя.")) return;
+  btn.disabled = true;
+  try {
+    const r = await api.post("/api/admin/delete", { email });
+    alert(`Аккаунт ${r.email} удалён` +
+          (r.profiles ? `, анкет: ${r.profiles}` : "") + ".");
+    await loadVisitors();
+    state.audit = (await api.get("/api/admin/audit")
+      .catch(() => ({ items: [] }))).items || [];
+    render();
+  } catch (err) {
+    btn.disabled = false;
+    alert("Не получилось: " + err.message);
+  }
+});
 
 // Пресеты периода и свой диапазон дат.
 document.querySelectorAll("#visChips .chip").forEach((b) => {

@@ -224,7 +224,7 @@ def main() -> int:
     # multiuser=False: в локальном режиме вкладка «Космос» открывается сразу,
     # без входа и анкеты — так и проверяется сцена, а не экран блокировки.
     with _harness.Server("cosmos", multiuser=False) as srv:
-        srv.start()
+        # `with` уже поднял сервер (__enter__ зовёт start).
         BASE = srv.base + "/"
         return _run()
 

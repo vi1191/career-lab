@@ -92,16 +92,46 @@ def summary(title: str = "") -> int:
 def free_port() -> int:
     """Свободный порт: 0 просит ядро выдать любой незанятый.
 
-    Окно между закрытием сокета и стартом сервера есть, но набор поднимает
-    свой сервер сразу — и даже при попадании занятого порта сервер не
-    стартует молча: `Server.start` ждёт ответа по HTTP и падает по таймауту.
+    На Windows bind() на занятый порт проходит, если сокет не попросил
+    эксклюзивности: ядро выдаёт тот же порт, что уже слушает чужой сервер,
+    и потом app.py падает с «Не удалось занять порт». Поэтому после bind
+    проверяем порт ещё и попыткой подключиться: если кто-то отвечает —
+    берём следующий.
     """
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+    for _ in range(20):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        if not port_busy(port):
+            return port
+    raise RuntimeError("не удалось найти свободный порт")
 
 
 # ----------------------------------------------------------------- сервер
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Снять сервер вместе с дочерними процессами.
+
+    На Windows `.venv\\Scripts\\python.exe` — это лаунчер venv: он запускает
+    настоящий python дочерним процессом. `terminate()` убивает лаунчер, а
+    сервер остаётся сиротой и держит порт до перезагрузки. Поэтому на
+    Windows рубим дерево целиком (taskkill /T), на остальных — обычный
+    terminate с запасным kill.
+    """
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                       capture_output=True)
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except Exception:
+        proc.kill()
+
 
 class Server:
     """Сервер набора: свой порт, своя папка данных, снятие при выходе.
@@ -170,6 +200,11 @@ class Server:
 
     # -- запуск
     def start(self, ready_path: str = "/api/auth/me", timeout: float = 30.0):
+        # Повторный start оставил бы первый процесс сиротой на том же порту:
+        # второй не сможет занять порт и молча умрёт, а набор будет думать,
+        # что сервер свой. `with` уже зовёт start — явный вызов не нужен.
+        if self._proc is not None:
+            return self
         py = os.path.join(str(ROOT), ".venv", "Scripts", "python.exe")
         if not os.path.exists(py):
             py = sys.executable
@@ -206,11 +241,7 @@ class Server:
         except ValueError:
             pass
         if self._proc is not None:
-            self._proc.terminate()
-            try:
-                self._proc.wait(timeout=10)
-            except Exception:
-                self._proc.kill()
+            _kill_tree(self._proc)
             self._proc = None
         if self._log is not None:
             try:

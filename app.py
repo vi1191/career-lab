@@ -1913,6 +1913,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "email": email, "plan": plan,
                                "days": days})
 
+        if path == "/api/admin/delete":
+            # Удаление аккаунта по просьбе человека (забыл пароль, просил
+            # стереть данные). В приложении это может сделать только сам
+            # пользователь, а если он написал владельцу — нужен этот путь.
+            # Владельца не удаляем: без него консоль осталась бы без входа.
+            email = str(data.get("email") or "").strip().lower()
+            user = accounts.by_email(email)
+            if not user:
+                return self._error("аккаунт с такой почтой не найден", 404)
+            try:
+                n = accounts.delete_account(user["id"])
+            except ValueError as exc:
+                return self._error(str(exc), 403)
+            audit.log("account_delete", who=self._who(), ip=self._ip(),
+                      email=email, profiles=n)
+            return self._json({"ok": True, "email": email, "profiles": n})
+
         return self._error("неизвестный запрос", 404)
 
     # ------------------------------------------------------------- POST

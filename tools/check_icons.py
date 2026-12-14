@@ -38,7 +38,7 @@ def main() -> int:
     # а не состояние чужого сервера на 8010.
     global BASE
     with _harness.Server("icons") as srv:
-        srv.start()
+        # `with` уже поднял сервер (__enter__ зовёт start).
         BASE = srv.base
         return _check()
 

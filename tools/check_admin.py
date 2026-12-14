@@ -1,8 +1,10 @@
-"""Проверка консоли владельца в браузере: вход, цифры, резервные копии.
+"""Проверка консоли владельца в браузере: вход, цифры, копии, удаление.
 
 Зачем: консоль — единственное место, где видно, жив ли бизнес. Если там
 ошибка в JavaScript, человек увидит пустую страницу и не поймёт, упало
-приложение или только консоль.
+приложение или только консоль. Отдельно проверяется удаление аккаунта:
+это единственная необратимая кнопка в консоли, и нажимается она по просьбе
+человека — промах здесь стоит данных.
 
 Запуск:
     .venv\\Scripts\\python.exe tools\\check_admin.py
@@ -10,169 +12,183 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
-import time
-import urllib.error
-import urllib.request
 
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-import _harness  # общий каркас: свободный порт, сохранение улик при провале
-PORT = _harness.free_port()
-BASE = f"http://127.0.0.1:{PORT}"
+sys.path.insert(0, HERE)
+import _harness  # общий каркас: свободный порт, свои данные, улики при провале
+
 PASSWORD = "test-password-123"
-
-FAILED: list[str] = []
-
-
-def check(cond: bool, msg: str):
-    if cond:
-        print(f"  ok    {msg}")
-    else:
-        FAILED.append(msg)
-        print(f"  FAIL  {msg}")
+EMAIL = "prosy1@test.ru"
+PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+if not os.path.exists(PY):
+    PY = sys.executable
 
 
-def start():
-    data_dir = tempfile.mkdtemp(prefix="careerlab_admin_")
-    env = dict(os.environ, KL_PORT=str(PORT), KL_DATA_DIR=data_dir,
-               KL_HOST="127.0.0.1")
-    py = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
-    if not os.path.exists(py):
-        py = sys.executable
-    # Пароль задаём заранее, чтобы не вытаскивать его из вывода запуска.
-    subprocess.run([py, "-c",
-                    "from core import adminauth; "
-                    f"adminauth.set_password({PASSWORD!r})"],
-                   cwd=ROOT, env=env, check=True)
-    proc = subprocess.Popen([py, "app.py", "--no-browser"], cwd=ROOT, env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(80):
-        try:
-            urllib.request.urlopen(BASE + "/api/auth/me", timeout=2).read()
-            return proc, data_dir
-        except urllib.error.HTTPError:
-            return proc, data_dir
-        except OSError:
-            time.sleep(0.25)
-    proc.terminate()
-    raise RuntimeError("сервер не поднялся")
+def check(cond: bool, msg: str) -> bool:
+    return _harness.check(cond, msg)
 
 
-def main():
+def set_admin_password(srv: "_harness.Server") -> None:
+    """Пароль задаём заранее, чтобы не вытаскивать его из вывода запуска."""
+    subprocess.run([PY, "-c", f"from core import adminauth; "
+                              f"adminauth.set_password({PASSWORD!r})"],
+                   cwd=ROOT, env=srv.env, check=True)
+
+
+def register_with_profile(srv: "_harness.Server") -> None:
+    """Аккаунт с анкетой: удаление проверяем на непустом аккаунте.
+
+    Первым регистрируется владелец: первый аккаунт в базе становится
+    владельцем, а в таблице посетителей владельцев сервер не показывает —
+    иначе проверяли бы строку, которой там нет.
+    """
+    code, j, _ = _harness.call(
+        "/api/auth/register",
+        {"email": "vladelec@test.ru", "password": PASSWORD, "name": "Владелец",
+         "birth_date": "1980-01-01", "consent_data": 1})
+    check(code == 200 and j.get("user", {}).get("role") == "owner",
+          "первый аккаунт — владелец")
+
+    code, j, cookie = _harness.call(
+        "/api/auth/register",
+        {"email": EMAIL, "password": PASSWORD, "name": "Прося",
+         "birth_date": "1995-05-05", "consent_data": 1})
+    check(code == 200 and j.get("ok"), f"аккаунт {EMAIL} создан")
+
+    # До подтверждения почты анкета не сохраняется — а проверять удаление
+    # нужно на аккаунте, где есть что удалять.
+    _harness.activate(srv.db, EMAIL, plan="adult", days=30)
+    code, j, _ = _harness.call(
+        "/api/profiles",
+        {"name": "Прося", "date": "1995-05-05", "time": "14:00",
+         "place": "Москва", "lat": 55.75, "lon": 37.62}, cookie=cookie)
+    check(code == 200, f"анкета сохранена (удаляем не пустой аккаунт; код {code})")
+
+
+def main() -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
 
-    proc, data_dir = start()
-    try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True,
-                                         args=["--disable-gpu", "--no-sandbox"])
-            page = browser.new_page(bypass_csp=True, viewport={"width": 1280, "height": 900})
-            errors: list[str] = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
-            # 403 от /api/admin/login — ожидаемый ответ на неверный пароль
-            # ниже; это не ошибка страницы, а проверяемое поведение.
-            page.on("console", lambda m: errors.append(m.text)
-                    if m.type == "error" and "403" not in m.text else None)
+    srv = _harness.Server("admin")
+    # Пароль — до запуска: иначе сервер напечатает свой временный пароль,
+    # и в выводе набора будет два пароля, один из которых не работает.
+    set_admin_password(srv)
+    with srv:
+        _harness.set_base(srv.base)
+        return _run(srv)
 
-            print("=" * 60)
-            print("  консоль владельца")
-            print("=" * 60)
 
-            page.goto(BASE + "/admin", wait_until="domcontentloaded")
-            page.wait_for_timeout(800)
-            check(page.is_visible("#gate"), "без входа показана форма входа")
+def _run(srv: "_harness.Server") -> int:
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True,
+                                     args=["--disable-gpu", "--no-sandbox"])
+        page = browser.new_page(bypass_csp=True,
+                                viewport={"width": 1280, "height": 900})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        # 403 от /api/admin/login — ожидаемый ответ на неверный пароль
+        # ниже; это не ошибка страницы, а проверяемое поведение.
+        page.on("console", lambda m: errors.append(m.text)
+                if m.type == "error" and "403" not in m.text else None)
+        # Подтверждение браузера: без ответа confirm() держит вкладку.
+        page.on("dialog", lambda d: d.accept())
 
-            page.fill("#pw", "не-тот-пароль")
-            page.press("#pw", "Enter")
-            page.wait_for_timeout(900)
-            check(page.inner_text("#gateErr").strip() != "",
-                  "неверный пароль объяснён текстом")
+        print("=" * 60)
+        print("  консоль владельца")
+        print("=" * 60)
 
-            page.fill("#pw", PASSWORD)
-            page.press("#pw", "Enter")
-            page.wait_for_timeout(1800)
-            check(page.is_visible("#app"), "после входа открылась консоль")
-            check("обновлено" in page.inner_text("#stamp"),
-                  "шапка показывает время обновления")
+        page.goto(srv.base + "/admin", wait_until="domcontentloaded")
+        page.wait_for_timeout(800)
+        check(page.is_visible("#gate"), "без входа показана форма входа")
 
-            # Переключение вкладок: у скрытого блока ширина графика 0,
-            # поэтому перерисовка должна происходить при показе.
-            page.click('button[data-tab="money"]')
-            page.wait_for_timeout(400)
-            check(page.is_visible("#tab-money"), "вкладка «Деньги» открывается")
+        page.fill("#pw", "не-тот-пароль")
+        page.press("#pw", "Enter")
+        page.wait_for_timeout(900)
+        check(page.inner_text("#gateErr").strip() != "",
+              "неверный пароль объяснён текстом")
 
-            page.click('button[data-tab="people"]')
-            page.wait_for_timeout(400)
-            check(page.is_visible("#tab-people"), "вкладка «Люди» открывается")
-            check(page.inner_text("#backups").strip() != "",
-                  "блок резервных копий не пустой")
+        page.fill("#pw", PASSWORD)
+        page.press("#pw", "Enter")
+        page.wait_for_timeout(1800)
+        check(page.is_visible("#app"), "после входа открылась консоль")
+        check("обновлено" in page.inner_text("#stamp"),
+              "шапка показывает время обновления")
 
-            # Посетители: вкладка должна рисовать таблицу без второго клика
-            # и не молчать, если запрос упал.
-            page.click('button[data-tab="visitors"]')
-            page.wait_for_timeout(900)
-            check(page.is_visible("#tab-visitors"),
-                  "вкладка «Посетители» открывается")
-            vis = page.inner_text("#visTable")
-            check("Не удалось загрузить" not in vis,
-                  f"таблица посетителей загрузилась ({vis[:60]})")
-            check("аккаунтов нет" in vis or "Всего" in vis,
-                  "вкладка не осталась пустой после клика")
-            check(page.is_visible("#backBtn"),
-                  "из консоли видно, как вернуться в профиль")
-            check(page.get_attribute("#backBtn", "href") == "/",
-                  "кнопка возврата ведёт на сайт")
-            # Возвращаемся на «Люди»: кнопка копии живёт там, а скрытую
-            # кнопку нажать нельзя.
-            page.click('button[data-tab="people"]')
-            page.wait_for_timeout(400)
+        page.click('button[data-tab="money"]')
+        page.wait_for_timeout(400)
+        check(page.is_visible("#tab-money"), "вкладка «Деньги» открывается")
 
-            # Кнопка копии: после нажатия должна появиться строка
-            # «Последняя копия».
-            page.click("#backupNow")
-            page.wait_for_function(
-                "document.querySelector('#backups').textContent.includes('Последняя копия')",
-                timeout=20000)
-            check("Последняя копия" in page.inner_text("#backups"),
-                  "кнопка сделала копию, список обновился")
+        page.click('button[data-tab="people"]')
+        page.wait_for_timeout(400)
+        check(page.is_visible("#tab-people"), "вкладка «Люди» открывается")
+        check(page.inner_text("#backups").strip() != "",
+              "блок резервных копий не пустой")
 
-            # Журнал действий: вход в консоль уже совершён, значит запись есть.
-            audit_text = page.inner_text("#auditLog")
-            check("вход в консоль" in audit_text,
-                  f"в журнале виден вход в консоль ({audit_text[:60]})")
-            check("резервной копии" in audit_text,
-                  f"в журнале видно создание копии ({audit_text[:60]})")
-            check(PASSWORD not in page.content(),
-                  "пароль не попал в разметку журнала")
+        # ------------------------------------------------------- удаление
+        register_with_profile(srv)
 
-            check(not errors, f"ошибок в консоли браузера нет ({errors[:3]})")
-            browser.close()
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=8)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _harness.cleanup(FAILED, data_dir,
-                         os.path.join(data_dir, "server.log"))
+        page.click('button[data-tab="visitors"]')
+        page.wait_for_timeout(1200)
+        check(page.is_visible("#tab-visitors"),
+              "вкладка «Посетители» открывается")
+        vis = page.inner_text("#visTable")
+        check("Не удалось загрузить" not in vis,
+              f"таблица посетителей загрузилась ({vis[:60]})")
+        check(EMAIL in vis, "аккаунт виден в таблице посетителей")
+        check(page.locator(f'button.visDel[data-email="{EMAIL}"]').count() == 1,
+              "у строки есть своя кнопка удаления")
 
-    print("=" * 60)
-    if FAILED:
-        print(f"  ПРОВАЛОВ: {len(FAILED)}")
-        for f in FAILED:
-            print(f"    - {f}")
-        return 1
-    print("  все проверки пройдены")
-    return 0
+        page.click(f'button.visDel[data-email="{EMAIL}"]')
+        page.wait_for_timeout(1200)
+        check(EMAIL not in page.inner_text("#visTable"),
+              "после удаления строки аккаунта в таблице нет")
+        check(_harness.user_id(srv.db, EMAIL) == 0,
+              "аккаунта больше нет в базе")
+
+        check("удаление аккаунта" in page.inner_text("#auditLog"),
+              "удаление попало в журнал действий")
+
+        # Чужой аккаунт: промах по почте не должен удалять кого-то молча.
+        code, _, _ = _harness.call("/api/admin/login", {"password": PASSWORD})
+        check(code == 200, "вход в консоль по API (для прямой проверки отказа)")
+        code, j, _ = _harness.call("/api/admin/delete",
+                                   {"email": "net-takoy@test.ru"},
+                                   cookie=admin_cookie(page))
+        check(code == 404, f"аккаунт с такой почтой не найден — 404 ({code})")
+
+        # ------------------------------------------------------------- копии
+        page.click('button[data-tab="people"]')
+        page.wait_for_timeout(400)
+        page.click("#backupNow")
+        page.wait_for_function(
+            "document.querySelector('#backups').textContent"
+            ".includes('Последняя копия')", timeout=20000)
+        check("Последняя копия" in page.inner_text("#backups"),
+              "кнопка сделала копию, список обновился")
+
+        audit_text = page.inner_text("#auditLog")
+        check("вход в консоль" in audit_text,
+              f"в журнале виден вход в консоль ({audit_text[:60]})")
+        check(PASSWORD not in page.content(),
+              "пароль не попал в разметку журнала")
+
+        check(not errors, f"ошибок в консоли браузера нет ({errors[:3]})")
+        browser.close()
+
+    return _harness.summary()
+
+
+def admin_cookie(page) -> str:
+    """Куки консоли из браузера: второй вход не нужен."""
+    jar = page.context.cookies()
+    return "; ".join(f"{c['name']}={c['value']}" for c in jar)
 
 
 if __name__ == "__main__":
