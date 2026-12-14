@@ -785,6 +785,10 @@ def check_speed(headless: bool = True) -> int:
              repeat_budget),
             ("typology (cold)", f"/api/profiles/{pid}/typology", first_budget),
             ("typology (warm)", f"/api/profiles/{pid}/typology", repeat_budget),
+            # Космос: эфемериды на дату — самый тяжёлый расчёт вкладки.
+            # Холодный считается с нуля, тёплый берётся из кэша.
+            ("cosmos (cold)", f"/api/cosmos?profile={pid}", first_budget),
+            ("cosmos (warm)", f"/api/cosmos?profile={pid}", repeat_budget),
         ):
             started = time.time()
             api("GET", path)

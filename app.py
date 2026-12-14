@@ -1419,10 +1419,23 @@ class Handler(BaseHTTPRequestHandler):
         # ---------------------------------------------------------- cosmos
         if path == "/api/cosmos":
             pid = query.get("profile", [None])[0]
+            date_iso = query.get("date", [None])[0]
+            time_s = query.get("time", [None])[0]
+            utc_raw = query.get("utc", [None])[0]
+            try:
+                utc_override = (float(utc_raw)
+                                if utc_raw not in (None, "") else None)
+            except ValueError:
+                return self._error("пояс должен быть числом", 400)
             if pid:
                 prof = self._profile(pid)
                 if not prof:
                     return self._error("профиль не найден", 404)
+                # Ключ — анкета и то, что меняет небо: дата, время, пояс.
+                # Космос дороже портрета (эфемериды), а не меняется между
+                # переключениями вкладок — поэтому кэш тот же, что у портрета.
+                key = ("p", pid, storage.profile_version(pid),
+                       memo.CACHE_VERSION, date_iso, time_s, utc_override)
             else:
                 # Без анкеты тоже можно: «Космос» открыт всем и сразу, а
                 # небо строится на сегодня. Как только человек выберет
@@ -1446,17 +1459,24 @@ class Handler(BaseHTTPRequestHandler):
                     "place": _q("place", "Москва"),
                     "lat": lat, "lon": lon, "utc": utc,
                 }}
-            try:
-                utc_raw = query.get("utc", [None])[0]
-                payload = cosmos.cosmos(
-                    prof,
-                    date_iso=query.get("date", [None])[0],
-                    time_str=query.get("time", [None])[0],
-                    utc_override=float(utc_raw) if utc_raw not in (None, "") else None,
-                    include_sky=False)
-            except Exception as exc:
-                return self._fail(exc, 400, "не удалось выполнить запрос")
-            return self._json(payload)
+                b = prof["birth"]
+                key = ("n", b["date"], b["time"], round(lat, 4),
+                       round(lon, 4), round(utc, 4), date_iso, time_s,
+                       utc_override)
+            etag = ('"c' + hashlib.sha1(repr(key).encode()).hexdigest()[:16]
+                    + '"')
+            if self.headers.get("If-None-Match") == etag:
+                return self._not_modified(etag, CACHE_PRIVATE)
+            payload = memo.COSMOS.get(key)
+            if payload is None:
+                try:
+                    payload = cosmos.cosmos(
+                        prof, date_iso=date_iso, time_str=time_s,
+                        utc_override=utc_override, include_sky=False)
+                except Exception as exc:
+                    return self._fail(exc, 400, "не удалось выполнить запрос")
+                memo.COSMOS.put(key, payload)
+            return self._json(payload, cache=CACHE_PRIVATE, etag=etag)
 
 
         # -------------------------------------------------------- professions
