@@ -20,6 +20,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Git и ssh пишут рабочий вывод в stderr (см. «To https://github.com/...»,
+# прогресс загрузки). PowerShell при ErrorAction=Stop считает любой вывод
+# в stderr ошибкой и обрывает скрипт посреди шага, — поэтому режим ставим
+# только на время одного вызова (см. Native ниже).
+$ProgressPreference = "SilentlyContinue"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Find-Ssh {
     $candidates = @(
@@ -43,6 +49,13 @@ $sshArgs = @(
     $Server
 )
 
+# Запуск внешней команды: stderr не превращается в ошибку.
+function Native([string]$exe, [string[]]$args) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & $exe @args } finally { $ErrorActionPreference = $prev }
+}
+
 function Run([string]$what, [scriptblock]$action) {
     Write-Host "== $what ==" -ForegroundColor Cyan
     if ($DryRun) { Write-Host "   (dry-run)"; return }
@@ -51,7 +64,7 @@ function Run([string]$what, [scriptblock]$action) {
 }
 
 function Remote([string]$what, [string]$command) {
-    Run $what { & $ssh @sshArgs $command }
+    Run $what { Native $ssh ($sshArgs + $command) }
 }
 
 if (-not (Test-Path $Key)) { throw "нет ключа $Key" }
@@ -60,12 +73,12 @@ $branch = (& git rev-parse --abbrev-ref HEAD).Trim()
 Run "локальные изменения закоммичены" {
     # git status в чистом репозитории ничего не печатает: без @() .Trim()
     # вызывался бы у NULL и ронял бы деплой до первого шага.
-    $dirty = @(& git status --porcelain) -join ""
+    $dirty = (Native git @("status", "--porcelain")) -join ""
     if ($dirty.Trim()) { throw "есть незакоммиченные правки — сначала commit" }
 }
 
 if (-not $SkipPush) {
-    Run "push $branch -> origin" { git push origin $branch }
+    Run "push $branch -> origin" { Native git @("push", "origin", $branch) }
 }
 
 Remote "git pull на сервере" "cd $App && git pull --ff-only origin $branch"
