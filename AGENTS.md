@@ -99,15 +99,25 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Область | Функции |
 |---|---|
-| Форма и профиль | `fillForm`, `loadCities`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode` |
-| Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `loadForecast`, `renderProfile` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology` |
+| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `birthError`, `ageFromDate`, `yearsWord` |
+| Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `card`, `mcell`, `paintMasterToggle` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
-| Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
-| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade`, `openPlans`, `closePlans`, `loadPlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `checkPaidOrder` |
+| Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderDanger`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
+| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade`, `openPlans`, `closePlans`, `loadPlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `checkPaidOrder`, `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
-| Утилиты | `apiFail`, `askConfirm`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
+| Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
+| Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
+
+`web/admin.js` — консоль владельца (данные с `/api/admin/*`):
+
+| Область | Функции |
+|---|---|
+| Загрузка и вход | `trySession`, `load`, `render` |
+| Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
+| Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rows`, `cards`, `barRows`, `chart` |
+| Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
 
 `web/cosmos.js` (~3080 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 

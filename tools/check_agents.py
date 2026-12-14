@@ -12,7 +12,10 @@
     2. «Индекс JS-файлов» — имена против `web/app.js` / `web/cosmos.js`
        (файл берётся из заголовка над таблицей);
     3. «Куда смотреть (якоря)» — имена в скобках против файла из той же строки;
-    4. все упомянутые в карте пути (`core/*.py`, `web/*.js`, …) существуют.
+    4. все упомянутые в карте пути (`core/*.py`, `web/*.js`, …) существуют;
+    5. каждая функция из `web/*.js` упомянута в карте (карта — полный индекс
+       интерфейса) и каждая функция, добавленная последним коммитом в
+       `core/*.py` или `app.py`, тоже.
 
 Запуск:
     python tools/check_agents.py
@@ -92,6 +95,65 @@ def _declared(path: Path, name: str) -> bool:
         rf"\b{name}\b\s*,",
     ]
     return any(re.search(p, text) for p in patterns)
+
+
+JS_FN = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)", re.M)
+
+
+def check_js_complete(text: str, bad: list[str]) -> int:
+    """Обратная проверка: функция в `web/*.js` обязана быть в карте.
+
+    Прямые проверки выше ловят только обратное — «карта обещала, кода нет».
+    Но карта гниёт иначе: добавили `loadPlans` в `app.js`, не вписали в
+    таблицу, и в следующий раз функция ищется grep'ом с нуля. Здесь карта
+    трактуется как полный индекс скриптов интерфейса: каждая функция
+    верхнего уровня обязана быть упомянута.
+    """
+    seen = 0
+    for path in sorted((ROOT / "web").glob("*.js")):
+        names = sorted(set(JS_FN.findall(path.read_text(encoding="utf-8",
+                                                       errors="replace"))))
+        for name in names:
+            if name.startswith("_"):
+                continue
+            seen += 1
+            if not re.search(rf"`{re.escape(name)}`", text):
+                bad.append(f"функция {name} есть в {path.name}, но её нет в карте")
+    return seen
+
+
+def check_new_python(text: str, bad: list[str]) -> int:
+    """Функции, добавленные последним коммитом, обязаны быть в карте.
+
+    Полный индекс `core/` не держим: там ~190 публичных функций, и список
+    из них сделал бы карту нечитаемой. Держим то, что задевает карту —
+    то, что добавили прямо сейчас: это и есть момент, когда о новой точке
+    входа забывают.
+    """
+    diff = _git_diff("HEAD~1", "HEAD", "--", "core", "app.py")
+    if diff is None:
+        return 0
+    seen = 0
+    for name in sorted(set(re.findall(r"^\+\s*def\s+([A-Za-z_]\w*)", diff, re.M))):
+        if name.startswith("_"):
+            continue
+        seen += 1
+        if not re.search(rf"`{re.escape(name)}`", text):
+            bad.append(f"новая функция {name} добавлена в код, но её нет в карте")
+    return seen
+
+
+def _git_diff(*args: str) -> str | None:
+    """Вывод `git diff`, или None — если git недоступен (архив, сервер без истории)."""
+    import subprocess
+
+    try:
+        proc = subprocess.run(["git", "-C", str(ROOT), "diff", *args],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
 
 
 def check_entry_points(sec: dict[str, list[str]], bad: list[str]) -> int:
@@ -212,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     names = check_entry_points(sec, bad)
     names += check_js_index(sec, bad)
     names += check_anchors(sec, bad)
+    names += check_js_complete(text, bad)
+    names += check_new_python(text, bad)
     paths = check_paths(text, bad)
 
     if bad:
