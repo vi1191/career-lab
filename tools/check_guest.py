@@ -255,24 +255,28 @@ def main() -> int:
             #    почту кодом, и до кода доступ закрыт. Это и есть проверка
             #    «сначала код — потом доступ», а не пустая форма.
             check(page.locator("#authGate").is_hidden(),
-                  "окно регистрации закрылось")
+                  "карточка регистрации закрылась")
             check(page.locator("#blockedScreen").is_visible(),
-                  "до кода показан экран блокировки")
-            check(page.locator("#blockedCodeBox").is_visible(),
-                  "на экране блокировки есть поле кода")
-            check(page.locator("#blockedPlan").is_hidden(),
-                  "кнопки тарифа до кода нет")
+                  "до кода показана карточка «доступ закрыт»")
+            check("почт" in page.inner_text("#blockedTitle").lower(),
+                  "причина названа: подтвердите почту")
+            check(page.locator("#parentNote").is_visible(),
+                  "поле кода показано в левой колонке")
+            cells = page.locator("#childCode .codeDigit")
+            check(cells.count() == 4,
+                  f"код вводится в 4 клетки ({cells.count()})")
 
             code = code_from_log(data_dir, "gost@example.test")
             check(bool(code), "код подтверждения найден в журнале")
-            page.fill("#blockedCode", code)
-            page.click("#blockedCodeSubmit")
+            for i, ch in enumerate(code):
+                cells.nth(i).fill(ch)
+            page.click("#parentCodeSubmit")
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1500)
 
             # 5. Код введён: анкета гостя на месте, дата зафиксирована.
             check(page.locator("#blockedScreen").is_hidden(),
-                  "после кода экран блокировки скрыт")
+                  "после кода карточка «доступ закрыт» скрыта")
             check(page.locator(".guestCard").count() == 0,
                   "карточка гостя больше не показывается")
             saved = page.locator("#saved").inner_text()

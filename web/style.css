@@ -1757,19 +1757,10 @@ label.check input[type="checkbox"] {
 .planPickItem.on .planPickPick { display: block; }
 
 /* ------------------------------------------- закрытый аккаунт */
-/* Показывается вместо приложения, когда тариф закончился: вырос из
-   школьного или прошёл оплаченный год. */
-.blockedScreen {
-  position: fixed; inset: 0; z-index: 120;
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px;
-  background: var(--bg);
-}
-.blockedScreen[hidden] { display: none; }
-.blockedCard {
-  width: min(520px, 100%);
-  padding: 26px 28px;
-}
+/* Не отдельный экран поверх приложения, а карточка на месте профиля:
+   причина и что делать — здесь, тарифы — слева под анкетой. */
+.blockedCard { padding: 26px 28px; }
+.blockedCard[hidden] { display: none; }
 .blockedCard h2 { margin: 0 0 10px; font-size: 20px; }
 .blockedCard p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
 .blockedActions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
@@ -1788,21 +1779,12 @@ label.check input[type="checkbox"] {
 .account { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .account span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Карточка регистрации длинная: поля, согласия, блок родителя. У .modalCard
-   стоит overflow:hidden (крестик не должен уезжать при прокрутке), и из-за
-   этого нижняя часть обрезалась вместе с кнопкой «Создать аккаунт» — особенно
-   после появления красного сообщения об ошибке: оно добавляло высоту, и
-   подвал уезжал за край. Поэтому карточка прокручивается сама, а подвал
-   прибит к низу и виден всегда. */
-.authCard {
-  width: min(420px, 100%);
-  padding: 22px 24px 0;
-  gap: 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.authCard h2 { margin: 0 0 2px; font-size: 19px; }
-.authCard label { display: block; margin-top: 10px; font-size: 12px; color: var(--muted); }
+/* Вход и регистрация — не окно поверх, а та же левая колонка на месте
+   анкеты. Колонка узкая, поэтому форма идёт в столбик, а кнопки — в ряд. */
+.authPane[hidden], .authPane.hidden { display: none; }
+.authCard { width: 100%; gap: 8px; }
+.authCard h2 { margin: 0 0 2px; font-size: 19px; text-transform: none; }
+.authCard label { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
 /* display:block перекрывает встроенный [hidden], поэтому скрытие прописываем явно */
 .authCard label[hidden], .authError[hidden] { display: none; }
 .authCard input {
@@ -1822,11 +1804,47 @@ label.check input[type="checkbox"] {
   border-radius: 7px; padding: 0;
 }
 .pwToggle:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+.authBack { margin: 0 0 4px; display: inline-block; }
 .authCard .modalFoot {
-  margin: 16px -24px 0;
-  position: sticky; bottom: 0; z-index: 2;
+  margin: 12px 0 0; padding: 10px 0 0;
+  border-top: 1px solid rgba(148, 163, 184, .16);
+  background: none; flex-wrap: wrap;
 }
-.authCard .modalClose { top: 12px; right: 12px; }
+
+/* Тарифы: блок под анкетой в левой колонке, не окно поверх. Карточки
+   тарифов — в один столбец: колонка узкая, три в ряд не влезают. */
+.plansPane[hidden], .plansPane.hidden { display: none; }
+.plansPane {
+  margin-top: 14px; padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.plansCard { width: 100%; padding: 0; }
+.plansCard h3 { margin: 0 0 6px; font-size: 17px; }
+.plansCollapse { margin: 0 0 4px; display: inline-block; }
+.plansPane .planPick { grid-template-columns: 1fr; margin-top: 10px; }
+.plansPane .blockedActions { margin-top: 12px; }
+.plansPane .blockedActions .primary { flex: 1 1 auto; }
+
+/* Плашка тарифа в шапке: видно всегда, на любой вкладке. */
+.planBadge {
+  font-size: 11px; color: var(--muted); white-space: nowrap;
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 2px 8px;
+}
+.planBadge[hidden] { display: none; }
+.planBadge.ok { color: var(--ok); border-color: rgba(132, 204, 22, .4); }
+
+/* Плашка «Тариф активен» над профилем — после оплаты человек сразу видит,
+   что доступ открыт, и не ищет подтверждения в почте. */
+.planActive {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 14px;
+  border: 1px solid rgba(132, 204, 22, .4);
+  background: rgba(132, 204, 22, .08);
+  border-radius: 12px; font-size: 13px;
+}
+.planActive b { color: var(--ok); }
+.planActive span { color: var(--muted); }
 
 /* Блок «подтверждение родителя». Показывается сам, когда по дате рождения
    человеку меньше 18: галочка «мне нет 14» ничего не подтверждала. */
@@ -1841,7 +1859,10 @@ label.check input[type="checkbox"] {
 .parentBlock label { margin-top: 8px; }
 .parentNote { margin-top: 8px; }
 .parentNote[hidden] { display: none; }
-/* Два поля кодов: подпись + поле в столбик, поля короткие и крупные. */
+/* Два поля кодов: подпись + четыре клетки в ряд. Раньше код вводился одним
+   полем на 4 символа: при опечатке приходилось стирать всё заново, а с
+   телефона поле проскакивало фокус. Клетки вводятся по цифре и сами
+   переходят дальше, вставка из буфера («1234» целиком) тоже работает. */
 .codeLabel { display: block; margin: 0 0 10px; }
 .codeLabel span {
   display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px;
@@ -1849,24 +1870,31 @@ label.check input[type="checkbox"] {
 .codeLabel input {
   width: 100%; letter-spacing: 6px; font-size: 18px; font-weight: 700;
   text-align: center; padding: 8px 10px;
-  /* Рамка яркая: пока идёт подтверждение, заполнить нужно ровно эти два поля,
-     и на тёмном фоне тонкая серая линия их не находила. Свой код — голубой,
-     код родителя — жёлтый: письма разные, и поля не путаются между собой. */
+}
+.codeBoxes { display: flex; gap: 7px; }
+.codeBoxes .codeDigit {
+  /* flex:1 1 0 — четыре клетки делят ширину колонки; min-width:0 убирает
+     переполнение, иначе длинная цифра уводила поле за край. */
+  flex: 1 1 0; min-width: 0; width: auto;
+  font-size: 22px; font-weight: 700; text-align: center;
+  padding: 9px 0; letter-spacing: 0;
+  /* Рамка яркая: пока идёт подтверждение, заполнить нужно ровно эти клетки,
+     и на тёмном фоне тонкая серая линия их не находила. */
   border: 2px solid var(--accent);
   background: rgba(56, 189, 248, .1);
   box-shadow: 0 0 0 3px rgba(56, 189, 248, .12);
 }
-.codeLabel input::placeholder { letter-spacing: normal; color: var(--muted); }
-.codeLabel input:focus {
+.codeBoxes .codeDigit:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 4px rgba(56, 189, 248, .28);
 }
-#parentCode {
+/* Код родителя — жёлтый: письма разные, и поля не путаются между собой. */
+#parentCode .codeDigit {
   border-color: var(--warn);
   background: rgba(251, 191, 36, .1);
   box-shadow: 0 0 0 3px rgba(251, 191, 36, .12);
 }
-#parentCode:focus {
+#parentCode .codeDigit:focus {
   border-color: var(--warn);
   box-shadow: 0 0 0 4px rgba(251, 191, 36, .28);
 }
@@ -1976,7 +2004,11 @@ label.check input[type="checkbox"] {
   .tabs::-webkit-scrollbar { display: none; }
   .tab { flex: none; padding: 6px 11px; font-size: 12.5px; }
 
-  .who { margin-left: auto; gap: 6px; min-width: 0; }
+  /* Шапка на телефоне переносится по строкам: плашка тарифа и кнопки
+     аккаунта иначе растягивали страницу вбок. */
+  .who { margin-left: auto; gap: 6px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .who .account { flex-wrap: wrap; justify-content: flex-end; }
+  .planBadge { font-size: 10.5px; padding: 1px 6px; }
   .who select { max-width: 130px; font-size: 12px; padding: 5px 7px; }
   .saved { display: none; }        /* «сохранено 12:34» — на телефоне шум */
   .brand { font-size: 11.5px; letter-spacing: .1em; }

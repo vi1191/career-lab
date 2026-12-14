@@ -68,8 +68,11 @@ with sync_playwright() as p:
     if pg.locator("#authGate").is_visible():
         pg.click("#authSwitch")
         pg.wait_for_timeout(500)
-        check(pg.locator("#authClose").is_visible(), "в окне регистрации есть крестик")
-        pg.fill("#birthDate", "2016-04-18")
+        check(pg.locator("#authClose").is_visible(), "в блоке регистрации есть «к анкете»")
+        # Поле даты переехало в карточку регистрации: на живом сайте, который
+        # ещё не обновлён, оно осталось в анкете. Берём то, что есть.
+        birth_sel = "#authBirth" if pg.locator("#authBirth").count() else "#birthDate"
+        pg.fill(birth_sel, "2016-04-18")
         pg.wait_for_timeout(500)
         check(pg.locator("#parentBlock").is_visible(),
               "младше 14 показан блок согласия родителя")
@@ -91,7 +94,7 @@ with sync_playwright() as p:
         check(pg.locator("#authError").is_visible(), "короткий пароль объяснён")
         box = pg.eval_on_selector("#authSubmit", """el => {
           const r = el.getBoundingClientRect();
-          const card = el.closest('.modalCard').getBoundingClientRect();
+          const card = el.closest('.authCard').getBoundingClientRect();
           return {top: r.top, bottom: r.bottom, cardBottom: card.bottom,
                   h: window.innerHeight};
         }""")
@@ -101,7 +104,7 @@ with sync_playwright() as p:
         # Будущая дата не должна приниматься: раньше так создавался аккаунт
         # «Маша 2026 года рождения».
         year = date.today().year + 1
-        pg.fill("#birthDate", f"{year}-01-01")
+        pg.fill(birth_sel, f"{year}-01-01")
         pg.wait_for_timeout(500)
         check(not pg.locator("#parentBlock").is_visible(),
               "будущая дата не считается школьным возрастом")

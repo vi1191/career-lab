@@ -110,12 +110,13 @@ def main():
                   "без даты рождения блок родителя не показывается")
 
             # Дата рождения обязательна: по ней подбираются тесты, и с этого
-            # момента она зафиксирована в аккаунте.
-            page.fill("#birthDate", "1990-04-18")
+            # момента она зафиксирована в аккаунте. Поле — в карточке
+            # регистрации: анкета на это время скрыта (вход не окном поверх).
+            page.fill("#authBirth", "1990-04-18")
             page.wait_for_timeout(200)
             check(not page.is_visible("#parentBlock"),
                   "взрослому блок родителя не показывается")
-            page.fill("#birthDate", "2016-04-18")
+            page.fill("#authBirth", "2016-04-18")
             page.wait_for_timeout(200)
             check(page.is_visible("#parentBlock"),
                   "младше 14 блок родителя показывается сам")
@@ -124,11 +125,11 @@ def main():
                   "в блоке объяснено, почему он появился")
             # 14 и старше: согласие человек даёт сам (ч. 6 ст. 9 152-ФЗ),
             # блок родителя не показывается.
-            page.fill("#birthDate", "2011-04-18")
+            page.fill("#authBirth", "2011-04-18")
             page.wait_for_timeout(200)
             check(not page.is_visible("#parentBlock"),
                   "15-летнему блок родителя не показывается: согласие он даёт сам")
-            page.fill("#birthDate", "1990-04-18")
+            page.fill("#authBirth", "1990-04-18")
             page.wait_for_timeout(200)
 
             page.fill("#authEmail", "ui@test.ru")

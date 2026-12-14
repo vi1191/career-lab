@@ -53,6 +53,7 @@ FAST = [
 UI = [
     "check_code_ui.py",
     "check_auth_ui.py",
+    "check_pay_ui.py",
     "check_kid_tests.py",
     "check_tests_label.py",
     "check_guest.py",

@@ -771,6 +771,10 @@ class Handler(BaseHTTPRequestHandler):
             return 404, {"error": "заказ не найден"}
         status = str(order.get("status") or "created")
         granted = False
+        # Статус самого платежа в ЮKassa. Нужен клиенту, чтобы не ждать:
+        # «canceled» означает, что человек отменил оплату на странице банка,
+        # и подтверждение не придёт никогда — крутить опрос незачем.
+        pay_status = ""
         if status != "paid" and payments.configured():
             pid = str(order.get("payment") or "")
             # Переспрашивать чаще раза в несколько секунд незачем: страница
@@ -786,12 +790,14 @@ class Handler(BaseHTTPRequestHandler):
                                      type(exc).__name__, exc)
                     payment = None
                 if payment:
+                    pay_status = str(payment.get("status") or "")
                     res = self._grant_order(order_id, payment)
                     status = res.get("status") or status
                     granted = bool(res.get("granted"))
         return 200, {"order": order_id, "status": status, "paid": status == "paid",
                      "granted": granted, "plan": order.get("plan") or "",
-                     "amount": int(order.get("price") or 0)}
+                     "amount": int(order.get("price") or 0),
+                     "payment_status": pay_status}
 
     def _refund_webhook(self, obj: dict):
         """Уведомление о возврате: пометить заказ возвращённым, записать в журнал.

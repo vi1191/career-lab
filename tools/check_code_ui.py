@@ -119,6 +119,13 @@ def codes_from_log(data_dir: str, email: str) -> dict:
     return out
 
 
+def fill_code(page, sel: str, code: str):
+    """Код вводится в четыре клетки — по цифре, как это делает человек."""
+    cells = page.locator(f"{sel} .codeDigit")
+    for i, ch in enumerate(code):
+        cells.nth(i).fill(ch)
+
+
 def main() -> int:
     proc, data_dir, log = start()
     try:
@@ -153,30 +160,31 @@ def main() -> int:
             # До ввода кода приложение закрыто экраном блокировки: почта
             # не подтверждена, аккаунт не активирован.
             check(page.is_visible("#blockedScreen"),
-                  "экран блокировки показан до кода")
-            check(page.is_visible("#blockedCodeBox"),
-                  "поле кода на экране блокировки видно")
-            check(page.is_visible("#blockedCode"), "поле кода видно")
-            check(not page.is_visible("#blockedPlan"),
-                  "кнопки тарифа нет — сначала код")
+                  "карточка «доступ закрыт» показана до кода")
+            check(page.is_visible("#parentNote"),
+                  "блок ввода кода виден в левой колонке")
+            check(page.locator("#childCode .codeDigit").count() == 4,
+                  "код вводится в 4 клетки")
+            check(not page.is_visible("#parentCode"),
+                  "поля кода родителя у 14+ нет")
             title = page.text_content("#blockedTitle") or ""
             check("почт" in title.lower(), f"заголовок про почту: {title!r}")
             page.screenshot(path=str(ROOT / "tools" / "shots" / "code_one.png"))
 
             # Неверный код — ошибка, блок остаётся.
-            page.fill("#blockedCode", "0000")
-            page.click("#blockedCodeSubmit")
+            fill_code(page, "#childCode", "0000")
+            page.click("#parentCodeSubmit")
             page.wait_for_timeout(700)
-            check(page.is_visible("#blockedCodeBox"),
+            check(page.is_visible("#parentNote"),
                   "после неверного кода блок не исчез")
-            msg = page.text_content("#blockedCodeMsg") or ""
+            msg = page.text_content("#parentCodeMsg") or ""
             check("не верен" in msg or "истёк" in msg,
                   f"сервер объяснил ошибку: {msg!r}")
 
             teen = codes_from_log(data_dir, "teen@example.test")
             check(bool(teen.get("email_code")), "код прочитан из журнала")
-            page.fill("#blockedCode", teen["email_code"])
-            page.click("#blockedCodeSubmit")
+            fill_code(page, "#childCode", teen["email_code"])
+            page.click("#parentCodeSubmit")
             # После верного кода страница перезагружается и приложение
             # открывается: экран блокировки скрыт.
             page.wait_for_load_state("networkidle")
@@ -206,8 +214,8 @@ def main() -> int:
             parent_codes = codes_from_log(data_dir, "parent@example.test")
             check(bool(kid.get("child_code")), "код ребёнка в журнале")
             check(bool(parent_codes.get("code")), "код родителя в журнале")
-            page.fill("#childCode", kid["child_code"])
-            page.fill("#parentCode", parent_codes["code"])
+            fill_code(page, "#childCode", kid["child_code"])
+            fill_code(page, "#parentCode", parent_codes["code"])
             page.click("#parentCodeSubmit")
             page.wait_for_timeout(900)
             check(not page.is_visible("#parentNote"),

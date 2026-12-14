@@ -34,12 +34,12 @@ TODAY = date.today()
 FAILED: list[str] = []
 
 
-def check(cond: bool, msg: str):
+def check(cond: bool, msg: str, detail: str = ""):
     if cond:
         print(f"  ok    {msg}")
     else:
         FAILED.append(msg)
-        print(f"  FAIL  {msg}")
+        print(f"  FAIL  {msg}" + (f"  [{detail}]" if detail else ""))
 
 
 def start(data_dir: str):
@@ -320,9 +320,14 @@ def main():
                       f"на кнопке настоящая сумма доплаты ({label})")
                 page.click("#upgradeBtn")
                 page.wait_for_timeout(1500)
-                body = page.text_content("#view-profile") or ""
-                check("Семейный" in body, "открылась карточка перехода")
-                check("1000" in body, "в карточке сумма доплаты 1000 ₽")
+                # «Экран заказа» упразднён: доплата оформляется сразу, и
+                # человек либо уходит на оплату, либо видит причину. Здесь
+                # платёжная система не подключена — остаётся сообщение.
+                toast = page.locator("#toast")
+                check(toast.is_visible(),
+                      "доплата оформляется без экрана заказа")
+                check("подключена" in (toast.inner_text() or ""),
+                      "причина названа", toast.inner_text())
                 browser.close()
     finally:
         proc.terminate()

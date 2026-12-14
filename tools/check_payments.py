@@ -243,13 +243,18 @@ def test_server():
                          os.path.join(data_dir, "server.log"))
 
 
-def start_fake_yoo():
+def start_fake_yoo(state: dict | None = None, app_base: str = ""):
     """Крошечная замена API ЮKassa: создаёт платёж и сразу отдаёт оплаченным.
 
     Нужна, чтобы прогнать весь путь оплаты локально: настоящая ЮKassa
     списала бы деньги, а поддельный вебхук проверяет только отказ. Здесь
     проверяется обратное — что доступ открывается, когда уведомление не
     дошло, а платёж при этом действительно прошёл.
+
+    state — необязательный словарь {"status": ..., "paid": ...}: через него
+    проверка может попросить «отменённый» платёж, не поднимая второй сервер.
+    app_base — адрес приложения: тогда страница оплаты сразу ведёт на возврат
+    с оплаты, и браузерный набор проходит путь целиком, до профиля.
     """
     import http.server
     import secrets
@@ -277,8 +282,11 @@ def start_fake_yoo():
                 body = {}
             pid = "pay-" + secrets.token_hex(4)
             order = str((body.get("metadata") or {}).get("order_id") or "")
+            mode = state or {}
             Yoo.payments[pid] = {
-                "id": pid, "status": "succeeded", "paid": True,
+                "id": pid,
+                "status": mode.get("status", "succeeded"),
+                "paid": mode.get("paid", True),
                 "amount": body.get("amount")
                 or {"value": "1.00", "currency": "RUB"},
                 "metadata": {"order_id": order},
@@ -286,7 +294,10 @@ def start_fake_yoo():
             self._send(200, {
                 "id": pid, "status": "pending",
                 "confirmation": {"type": "redirect",
-                                 "confirmation_url": "https://pay.example.test/"},
+                                 "confirmation_url": (
+                                     f"{app_base}/?paid={order}"
+                                     if app_base and order
+                                     else "https://pay.example.test/")},
             })
 
         def do_GET(self):

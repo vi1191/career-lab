@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -77,101 +77,21 @@
       <button id="upgradeBtn" class="ghost" hidden
               title="Перейти на семейный тариф с доплатой разницы"
               style="font-size:11px;padding:3px 8px;">Семейный</button>
+      <!-- Статус тарифа виден всегда: какой тариф и до какой даты. -->
+      <span id="planBadge" class="planBadge" hidden></span>
       <span id="accountEmail"></span>
       <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;" data-i18n="nav.logout">Выйти</button>
     </span>
   </div>
 </header>
 
-<!-- Аккаунт закрыт: школьный тариф закончился в 18 лет или прошёл
-     оплаченный год. Это не удаление — данные на месте, нужен новый тариф.
-     Экран закрывает приложение целиком, чтобы человек не ловил 403 на
-     каждой вкладке, но кнопки «Выйти» и «Выбрать тариф» остаются. -->
-<div id="blockedScreen" class="blockedScreen" hidden>
-  <div class="card blockedCard">
-    <h2 id="blockedTitle">Доступ приостановлен</h2>
-    <p id="blockedText"></p>
-    <!-- Ввод кода подтверждения: показывается, когда доступ закрыт именно
-         неподтверждённой почтой (reason=email). Код приходит на почту,
-         ввод открывает доступ. -->
-    <div id="blockedCodeBox" hidden>
-      <label class="codeLabel" style="margin-top:16px">
-        <span>Код из письма на вашу почту</span>
-        <input id="blockedCode" type="text" inputmode="numeric" maxlength="4"
-               autocomplete="one-time-code" placeholder="4 цифры">
-      </label>
-      <div class="blockedActions">
-        <button type="button" class="primary" id="blockedCodeSubmit">Подтвердить</button>
-        <button type="button" class="linkBtn" id="blockedResend">Отправить код заново</button>
-      </div>
-      <p class="hint" id="blockedCodeMsg" hidden style="margin:8px 0 0"></p>
-    </div>
-    <div class="blockedActions">
-      <!-- Порядок кнопок: сначала то, что открывает доступ прямо здесь.
-           Школьная кнопка видна только до 18 лет, поэтому у взрослого
-           первое место занимает «Выбрать тариф», а у школьника —
-           бесплатное нажатие. -->
-      <button type="button" class="primary" id="blockedSchool" hidden>
-        Школьный тариф — бесплатно
-      </button>
-      <!-- Один путь к оплате: окно выбора тарифа. Отдельная кнопка
-           «Оплатить тариф» рядом с «Выбрать тариф» только запутывала:
-           непонятно, что из них нажимать и чем они отличаются. -->
-      <button type="button" class="primary" id="blockedPlan">Выбрать тариф</button>
-      <button type="button" class="ghost" id="blockedLogout">Выйти</button>
-    </div>
-    <p class="hint" id="blockedMsg" hidden style="margin:10px 0 0"></p>
-    <p class="note" style="margin:14px 0 0">
-      Анкеты, ответы тестов и расчёты никуда не делись: как только тариф
-      будет оплачен, вы продолжите с того же места. Вопросы —
-      <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
-    </p>
-  </div>
-</div>
-
-<!-- Окно выбора тарифа: карточки выбираются нажатием, оплата — одной
-     кнопкой внизу. Отдельная страница /prices осталась для тех, кто
-     читает условия заранее, но платить с неё не нужно: выбор и оплата
-     происходят здесь, без переходов. -->
-<div id="plansModal" class="modal hidden" hidden>
-  <div class="card modalCard plansCard" role="dialog" aria-modal="true"
-       aria-labelledby="plansTitle">
-    <button type="button" class="modalClose" id="plansClose"
-            aria-label="Закрыть">✕</button>
-    <h3 id="plansTitle">Выберите тариф</h3>
-    <p class="note" id="plansNote">
-      Оплата за год, автопродления нет. Доступ включается в аккаунте сразу
-      после подтверждения оплаты.
-    </p>
-    <div class="planPick" id="planPick"></div>
-    <div class="blockedActions">
-      <button type="button" class="primary" id="plansPay">Оплатить</button>
-      <button type="button" class="ghost" id="plansCancel">Отмена</button>
-    </div>
-    <p class="hint" id="plansMsg" hidden style="margin:10px 0 0"></p>
-  </div>
-</div>
-
-<!-- Возврат со страницы оплаты: заказ ещё подтверждается платёжной
-     системой, экран показывает, что идёт проверка. -->
-<div id="paidScreen" class="blockedScreen" hidden>
-  <div class="card blockedCard">
-    <h2>Проверяем оплату</h2>
-    <p id="paidText">
-      Платёж принят. Сервер сверяет его с платёжной системой — это занимает
-      несколько секунд, страница обновится сама.
-    </p>
-    <p class="note" style="margin:14px 0 0">
-      Если оплата не пройдёт, ничего платить повторно не нужно: заказ
-      сохранён, и доступ откроется, как только платёж подтвердится.
-    </p>
-  </div>
-</div>
-
 <main class="layout">
 
   <!-- ======================================================= sidebar -->
   <aside class="sidebar">
+    <!-- Анкета. Вход и регистрация открываются не окном поверх, а в этой же
+         колонке: она прячется, пока человек входит или создаёт аккаунт. -->
+    <div id="formPane">
     <h2 data-i18n="profile.title">Данные рождения</h2>
     <form id="form" autocomplete="off">
       <label><span data-i18n="profile.name">Имя</span>
@@ -230,27 +150,134 @@
       <button type="submit" class="primary" id="profileSubmit" data-i18n="profile.saveProfile">Сохранить профиль</button>
     </form>
 
+    <div class="hint">
+      <b>Зачем время рождения.</b> По времени считают асцендент (восходящий
+      знак — «вас видят другие»), MC (вершина 10 дома — карьера и роль) и
+      точное положение Луны. Ошибка в час меняет асцендент, поэтому приложение
+      показывает, насколько вывод устойчив.
+      <br><b>Не помните время — оставьте поле пустым.</b> Это не мешается:
+      расчёт неба пойдёт на 14:00, а асцендент, MC и Луна будут приблизительными.
+    </div>
+    </div>
+
+    <!-- Вход и регистрация: не окно поверх, а та же левая колонка на месте
+         анкеты. Закрывать нечего — «назад» возвращает к анкете. -->
+    <div id="authGate" class="authPane hidden" hidden>
+      <form class="authCard" id="authForm" autocomplete="on">
+        <button type="button" class="linkBtn authBack" id="authClose">← к анкете</button>
+        <h2 id="authTitle">Вход</h2>
+        <p class="authHint" id="authHint">Анкеты видны только вам.</p>
+        <label id="authEmailRow">Почта
+          <input id="authEmail" type="email" autocomplete="email" required>
+        </label>
+        <label id="authNameRow" hidden>Как вас зовут
+          <input id="authName" type="text" autocomplete="name" maxlength="60">
+        </label>
+        <!-- Дата рождения: задаётся один раз и фиксируется в аккаунте.
+             В обычном пути она уже пришла из анкеты и подставлена сюда;
+             поле нужно, если человек регистрируется прямо из карточки входа. -->
+        <label id="authBirthRow" hidden>Дата рождения
+          <input id="authBirth" type="date" autocomplete="bday">
+        </label>
+        <label>Пароль
+          <!-- minlength убран намеренно: браузерная подсказка выглядит чужеродно
+               и не красным. Длину проверяет скрипт — сообщение встаёт в ту же
+               строку, куда встают все остальные ошибки формы. -->
+          <span class="pwWrap">
+            <input id="authPassword" type="password" autocomplete="current-password" required>
+            <button type="button" class="pwToggle" data-pw="authPassword" title="Показать пароль" aria-label="Показать пароль">👁</button>
+          </span>
+        </label>
+        <!-- Новый пароль нужен только при восстановлении по ссылке из письма. -->
+        <label id="authNewRow" hidden>Новый пароль
+          <span class="pwWrap">
+            <input id="authNew" type="password" autocomplete="new-password">
+            <button type="button" class="pwToggle" data-pw="authNew" title="Показать пароль" aria-label="Показать пароль">👁</button>
+          </span>
+        </label>
+        <!-- Повтор пароля — только при создании аккаунта. Опечатка в первом
+             вводе тогда заметна сразу, а не после первого же неудачного входа:
+             пароль в открытом виде не хранится, и «забыл» здесь означает
+             «набрал не то, что думал». -->
+        <label id="authConfirmRow" hidden>Повторите пароль
+          <span class="pwWrap">
+            <input id="authConfirm" type="password" autocomplete="new-password">
+            <button type="button" class="pwToggle" data-pw="authConfirm" title="Показать пароль" aria-label="Показать пароль">👁</button>
+          </span>
+        </label>
+        <p class="authNote" id="authResetNote" hidden>
+          Придумайте новый пароль — он заменит старый.
+        </p>
+
+        <!-- Согласия — только при создании аккаунта. Разделены намеренно:
+             обработка данных обязательна для работы сервиса, рассылка — нет,
+             и по закону о рекламе не может быть с ней одной галочкой. -->
+        <div id="consentRows" hidden>
+          <label class="check consent">
+            <input id="consentData" type="checkbox">
+            <span>Согласен(на) на обработку персональных данных:
+              имя, дата, время и место рождения, ответы тестов, почта —
+              чтобы сервис считал профиль.
+              <a href="/privacy" target="_blank" rel="noopener">Политика конфиденциальности</a>,
+              <a href="/offer" target="_blank" rel="noopener">оферта</a>.</span>
+          </label>
+          <!-- Подтверждение родителя. Показывается само, когда по дате рождения
+               человеку меньше 14: с 14 лет согласие на обработку данных человек
+               даёт сам (ч. 6 ст. 9 152-ФЗ), а до 14 его даёт законный представитель.
+               Галочки «я родитель» больше нет: согласие подтверждает не отметка
+               ребёнка, а сам родитель — на его почту приходит 4-значный код,
+               и ребёнок вводит его в своём аккаунте. -->
+          <div id="parentBlock" class="parentBlock" hidden>
+            <p class="parentWhy" id="parentWhy"></p>
+            <label>Почта родителя или законного представителя
+              <input id="parentEmail" type="email" autocomplete="email">
+            </label>
+          </div>
+          <label class="check consent">
+            <input id="consentNews" type="checkbox">
+            <span>Хочу получать письма о новых функциях и изменениях сервиса.
+              Необязательно, отписаться можно в любом письме.</span>
+          </label>
+        </div>
+
+        <p class="authError" id="authError" hidden></p>
+        <button type="button" class="authLink" id="authForgot">Забыли пароль?</button>
+        <div class="modalFoot">
+          <button type="button" class="ghost" id="authSwitch">Создать аккаунт</button>
+          <button type="submit" class="primary" id="authSubmit">Войти</button>
+        </div>
+      </form>
+    </div>
+
     <!-- Ввод кодов подтверждения. Младше 14 — два кода: свой (почта) и
          родительский (согласие). С 14 лет — один код: он подтверждает
          почту владельца, родительского поля в этом случае нет.
-         Блок вне формы: иначе Enter в поле кода отправлял бы анкету,
-         а в форме оставалось бы два «главных» действия. -->
+         Каждый код — 4 отдельные клетки: цифры вводятся подряд, без
+         «стереть и набрать четыре в одном поле». -->
     <div class="parentNote" id="parentNote" hidden>
       <p class="hint" style="margin:0 0 8px">
         <span id="parentNoteText">Введите два кода из писем — каждый
         подтверждает свою часть. Коды приходят раздельно: вам и родителю.</span>
         <button type="button" class="linkBtn" id="parentResend">Отправить заново</button>
       </p>
-      <label class="codeLabel">
+      <div class="codeLabel" id="childCodeLabel">
         <span>Код из письма на вашу почту</span>
-        <input id="childCode" type="text" inputmode="numeric" maxlength="4"
-               autocomplete="one-time-code" placeholder="4 цифры">
-      </label>
-      <label class="codeLabel">
+        <div class="codeBoxes" id="childCode" role="group" aria-label="Код из письма на вашу почту">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Цифра 1">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 2">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 3">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 4">
+        </div>
+      </div>
+      <div class="codeLabel" id="parentCodeLabel">
         <span>Код от родителя</span>
-        <input id="parentCode" type="text" inputmode="numeric" maxlength="4"
-               autocomplete="one-time-code" placeholder="4 цифры">
-      </label>
+        <div class="codeBoxes" id="parentCode" role="group" aria-label="Код от родителя">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Цифра 1">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 2">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 3">
+          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 4">
+        </div>
+      </div>
       <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
       <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
       <!-- Смена почты родителя: опечатка в адресе раньше запирала аккаунт
@@ -274,18 +301,52 @@
       </div>
     </div>
 
-    <div class="hint">
-      <b>Зачем время рождения.</b> По времени считают асцендент (восходящий
-      знак — «вас видят другие»), MC (вершина 10 дома — карьера и роль) и
-      точное положение Луны. Ошибка в час меняет асцендент, поэтому приложение
-      показывает, насколько вывод устойчив.
-      <br><b>Не помните время — оставьте поле пустым.</b> Это не мешается:
-      расчёт неба пойдёт на 14:00, а асцендент, MC и Луна будут приблизительными.
+    <!-- Тарифы: не окно поверх, а блок под анкетой в той же колонке.
+         Карточки выбираются нажатием, оплата — одной кнопкой внизу.
+         Отдельная страница /prices осталась для тех, кто читает условия
+         заранее, но платить с неё не нужно. -->
+    <div id="plansModal" class="plansPane hidden" hidden>
+      <div class="plansCard">
+        <button type="button" class="linkBtn plansCollapse" id="plansClose">Свернуть</button>
+        <h3 id="plansTitle">Выберите тариф</h3>
+        <p class="note" id="plansNote">
+          Оплата за год, автопродления нет. Доступ включается в аккаунте сразу
+          после подтверждения оплаты.
+        </p>
+        <div class="planPick" id="planPick"></div>
+        <div class="blockedActions">
+          <button type="button" class="primary" id="plansPay">Оплатить</button>
+          <button type="button" class="ghost" id="plansCancel">Отмена</button>
+        </div>
+        <p class="hint" id="plansMsg" hidden style="margin:10px 0 0"></p>
+      </div>
     </div>
   </aside>
 
   <!-- ======================================================= content -->
   <section class="content">
+
+    <!-- Доступ закрыт: почта не подтверждена, тариф не выбран или истёк.
+         Это не экран поверх приложения, а карточка на месте профиля:
+         причина и что делать — здесь, тарифы — слева под анкетой. -->
+    <div id="blockedScreen" class="card blockedCard" hidden>
+      <h2 id="blockedTitle">Доступ приостановлен</h2>
+      <p id="blockedText"></p>
+      <div class="blockedActions">
+        <!-- Школьный тариф бесплатный и открывается нажатием: держать
+             школьника за экраном «выберите тариф» незачем. -->
+        <button type="button" class="primary" id="blockedSchool" hidden>
+          Школьный тариф — бесплатно
+        </button>
+        <button type="button" class="ghost" id="blockedLogout">Выйти</button>
+      </div>
+      <p class="hint" id="blockedMsg" hidden style="margin:10px 0 0"></p>
+      <p class="note" style="margin:14px 0 0">
+        Анкеты, ответы тестов и расчёты никуда не делись: как только тариф
+        будет оплачен, вы продолжите с того же места. Вопросы —
+        <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
+      </p>
+    </div>
 
     <!-- ---------------------------------------------------- profile -->
     <div id="view-profile" class="view">
@@ -542,89 +603,6 @@
       <button type="button" class="primary" id="cosmosHelpDone">Понятно, закрыть</button>
     </div>
   </div>
-</div>
-
-<div id="authGate" class="modal hidden" role="dialog" aria-modal="true">
-  <form class="modalCard authCard" id="authForm" autocomplete="on">
-    <!-- Закрыть можно и крестиком, и Escape: окно открывается поверх анкеты,
-         и человек должен иметь возможность просто вернуться к ней. -->
-    <button type="button" class="modalClose" id="authClose" aria-label="Закрыть">×</button>
-    <h2 id="authTitle">Вход</h2>
-    <p class="authHint" id="authHint">Анкеты видны только вам.</p>
-    <label id="authEmailRow">Почта
-      <input id="authEmail" type="email" autocomplete="email" required>
-    </label>
-    <label id="authNameRow" hidden>Как вас зовут
-      <input id="authName" type="text" autocomplete="name" maxlength="60">
-    </label>
-    <label>Пароль
-      <!-- minlength убран намеренно: браузерная подсказка выглядит чужеродно
-           и не красным. Длину проверяет скрипт — сообщение встаёт в ту же
-           строку, куда встают все остальные ошибки формы. -->
-      <span class="pwWrap">
-        <input id="authPassword" type="password" autocomplete="current-password" required>
-        <button type="button" class="pwToggle" data-pw="authPassword" title="Показать пароль" aria-label="Показать пароль">👁</button>
-      </span>
-    </label>
-    <!-- Новый пароль нужен только при восстановлении по ссылке из письма. -->
-    <label id="authNewRow" hidden>Новый пароль
-      <span class="pwWrap">
-        <input id="authNew" type="password" autocomplete="new-password">
-        <button type="button" class="pwToggle" data-pw="authNew" title="Показать пароль" aria-label="Показать пароль">👁</button>
-      </span>
-    </label>
-    <!-- Повтор пароля — только при создании аккаунта. Опечатка в первом
-         вводе тогда заметна сразу, а не после первого же неудачного входа:
-         пароль в открытом виде не хранится, и «забыл» здесь означает
-         «набрал не то, что думал». -->
-    <label id="authConfirmRow" hidden>Повторите пароль
-      <span class="pwWrap">
-        <input id="authConfirm" type="password" autocomplete="new-password">
-        <button type="button" class="pwToggle" data-pw="authConfirm" title="Показать пароль" aria-label="Показать пароль">👁</button>
-      </span>
-    </label>
-    <p class="authNote" id="authResetNote" hidden>
-      Придумайте новый пароль — он заменит старый.
-    </p>
-
-    <!-- Согласия — только при создании аккаунта. Разделены намеренно:
-         обработка данных обязательна для работы сервиса, рассылка — нет,
-         и по закону о рекламе не может быть с ней одной галочкой. -->
-    <div id="consentRows" hidden>
-      <label class="check consent">
-        <input id="consentData" type="checkbox">
-        <span>Согласен(на) на обработку персональных данных:
-          имя, дата, время и место рождения, ответы тестов, почта —
-          чтобы сервис считал профиль.
-          <a href="/privacy" target="_blank" rel="noopener">Политика конфиденциальности</a>,
-          <a href="/offer" target="_blank" rel="noopener">оферта</a>.</span>
-      </label>
-      <!-- Подтверждение родителя. Показывается само, когда по дате рождения
-           человеку меньше 14: с 14 лет согласие на обработку данных человек
-           даёт сам (ч. 6 ст. 9 152-ФЗ), а до 14 его даёт законный представитель.
-           Галочки «я родитель» больше нет: согласие подтверждает не отметка
-           ребёнка, а сам родитель — на его почту приходит 4-значный код,
-           и ребёнок вводит его в своём аккаунте. -->
-      <div id="parentBlock" class="parentBlock" hidden>
-        <p class="parentWhy" id="parentWhy"></p>
-        <label>Почта родителя или законного представителя
-          <input id="parentEmail" type="email" autocomplete="email">
-        </label>
-      </div>
-      <label class="check consent">
-        <input id="consentNews" type="checkbox">
-        <span>Хочу получать письма о новых функциях и изменениях сервиса.
-          Необязательно, отписаться можно в любом письме.</span>
-      </label>
-    </div>
-
-    <p class="authError" id="authError" hidden></p>
-    <button type="button" class="authLink" id="authForgot">Забыли пароль?</button>
-    <div class="modalFoot">
-      <button type="button" class="ghost" id="authSwitch">Создать аккаунт</button>
-      <button type="submit" class="primary" id="authSubmit">Войти</button>
-    </div>
-  </form>
 </div>
 
 <!-- ------------------------------------------------ подтверждение действия -->

@@ -1699,6 +1699,11 @@ async function selectProfile(id) {
   localStorage.setItem("careerlab.profile", id);
   fillForm(prof.birth);
   renderProfile(prof);
+  // Плашка «Тариф активен» над профилем: после оплаты человек сразу видит,
+  // что доступ открыт (account.js подключается после app.js).
+  if (window.Account && window.Account.paintPlanBanner) {
+    window.Account.paintPlanBanner();
+  }
   $("#who").value = id;
   $("#saved").textContent = "профиль " + (prof.saved_at || "").replace("T", " ");
   if (window.Matrix) window.Matrix.onProfile();
@@ -1788,14 +1793,35 @@ async function boot() {
   // спокойно, ничего не набирая заново. То же и для 14+: их анкета ждёт
   // кода на экране блокировки, и если сохранение не успело — поля
   // заполняются заново, а не остаются пустыми.
-  const pendingRaw = localStorage.getItem("careerlab.pendingProfile");
+  let pending = null;
+  try {
+    const raw = localStorage.getItem("careerlab.pendingProfile");
+    pending = raw ? JSON.parse(raw) : null;
+  } catch (_) { pending = null; }
   const waitingParent = auth.parent && auth.parent.needed
       && !auth.parent.confirmed;
-  if (pendingRaw && (waitingParent || !state.profiles.length)) {
+  if (pending && !waitingParent && !state.profiles.length) {
+    // Анкета введена до регистрации и ждала, пока откроется доступ: код
+    // почты, затем оплата. Раньше её возвращали в форму и ждали, что
+    // человек сам нажмёт «Сохранить профиль» — он этого не делал и после
+    // оплаты видел пустой список анкет. Сохраняем сами.
     try {
-      fillForm(JSON.parse(pendingRaw));
-      $("#saved").textContent = "данные сохранены — осталось ввести коды";
-    } catch (_) { /* битый JSON — просто не восстанавливаем */ }
+      const prof = await api.post("/api/profiles", pending);
+      localStorage.setItem("careerlab.profile", prof.id);
+      localStorage.removeItem("careerlab.pendingProfile");
+      state.profiles = await api.get("/api/profiles");
+    } catch (e) {
+      // Не приняли (лимит анкет, чужая дата рождения) — данные вернутся
+      // в форму ниже, ничего не потеряется.
+      notify("Анкета не сохранилась: " + e.message, true);
+    }
+  }
+  // То, что не сохранилось, возвращаем в поля: человек не наберёт заново.
+  if (pending && !state.profiles.length) {
+    fillForm(pending);
+    $("#saved").textContent = waitingParent
+      ? "данные сохранятся после ввода кодов"
+      : "данные заполнены — нажмите «Сохранить профиль»";
   }
 
   if (!state.profiles.length) {

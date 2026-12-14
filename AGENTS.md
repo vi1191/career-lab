@@ -30,7 +30,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|---|
 | `web/cosmos.js` | ~3080 | `grep_search` по имени функции |
 | `web/app.js` | ~2290 | `grep_search` по id элемента или имени функции |
-| `web/account.js` | ~1240 | `grep_search` по имени функции |
+| `web/account.js` | ~1340 | `grep_search` по имени функции |
 | `app.py` | ~2180 | `grep_search` по пути `/api/...` |
 | `core/professions.py` | ~1470 | `grep_search` |
 | `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
@@ -66,7 +66,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Экспорт в Word/Excel | `core/exporter.py` |
 | Резервные копии | `core/backup.py` |
 | Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html` |
-| Аккаунт, тарифы, оплата (окно входа, заказ) | `web/account.js` (`window.Account`) |
+| Аккаунт, тарифы, оплата (блок входа и тарифы в левой колонке) | `web/account.js` (`window.Account`) |
 | CLI-расчёт без сервера | `calc.py` |
 | Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
 | Деплой с Windows одной командой | `deploy/deploy.ps1` |
@@ -114,14 +114,15 @@ run.bat                  # то же через pythonw (без окна кон�
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
 | Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
 
-`web/account.js` (~1240 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
+`web/account.js` (~1340 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 
 | Область | Функции |
 |---|---|
-| Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `paintParentBlock` |
-| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `startLive`, `refreshLive` |
+| Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `birthValue`, `paintParentBlock`, `refreshAuth` |
+| Клетки кода (4 цифры) | `bindCodeBoxes`, `codeValue`, `clearCode` |
+| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `clearBlocked`, `paintPlanBanner`, `startLive`, `refreshLive` |
 | Гость | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
-| Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `startCheckout`, `paintOrder`, `checkPaidOrder`, `startUpgrade` |
+| Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `startCheckout`, `checkPaidOrder`, `startUpgrade` |
 
 `web/admin.js` — консоль владельца (данные с `/api/admin/*`):
 
@@ -250,6 +251,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_upgrade.py        # доплата adult → family, напоминание о продлении
 .venv\Scripts\python.exe tools\check_parent_email.py   # смена почты родителя, лимит подбора кодов
 .venv\Scripts\python.exe tools\check_kid_tests.py      # наборы по возрасту, карточки 1–4 класса
+.venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 ```
 
 `smoke.py` сверяет карту с кодом (`tools/check_agents.py`): каждое имя функции
