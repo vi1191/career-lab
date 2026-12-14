@@ -55,7 +55,10 @@ $sshArgs = @(
 function Native([string]$exe, [string[]]$argv) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    try { & $exe @argv } finally { $ErrorActionPreference = $prev }
+    # 2>&1: git и ssh пишут отчёт в stderr; если оставить его отдельным
+    # потоком, PowerShell оформляет каждую строку как ошибку (красный шум
+    # в конце, хотя шаг прошёл).
+    try { & $exe @argv 2>&1 | Out-Host } finally { $ErrorActionPreference = $prev }
 }
 
 function Run([string]$what, [scriptblock]$action) {
