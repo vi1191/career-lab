@@ -50,10 +50,12 @@ $sshArgs = @(
 )
 
 # Запуск внешней команды: stderr не превращается в ошибку.
-function Native([string]$exe, [string[]]$args) {
+# Параметр называется $argv: $args — автоматическая переменная PowerShell,
+# и через неё аргументы до команды не доходили.
+function Native([string]$exe, [string[]]$argv) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    try { & $exe @args } finally { $ErrorActionPreference = $prev }
+    try { & $exe @argv } finally { $ErrorActionPreference = $prev }
 }
 
 function Run([string]$what, [scriptblock]$action) {
