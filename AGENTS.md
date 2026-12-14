@@ -86,7 +86,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/professions.py` | `match`, `tree_for`, `get_directions` |
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
-| `core/db.py` | `init`, `save_profile`, `list_profiles` |
+| `core/db.py` | `init`, `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша) |
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
@@ -105,7 +105,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
 | Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
-| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade`, `openPlans`, `closePlans`, `payChosenPlan`, `checkPaidOrder` |
+| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade`, `openPlans`, `closePlans`, `loadPlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `checkPaidOrder` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Утилиты | `apiFail`, `askConfirm`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
 
@@ -259,6 +259,9 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   показывал ребёнку гостевой банк из кэша браузера.
 - Доплата adult → family меняет только тариф: срок не продлевается
   (`accounts.upgrade_plan`), и вебхук по заказу с `upgrade` не зовёт `grant_plan`.
+- Цены и подписи кнопок оплаты берутся из `GET /api/plans` (одно место —
+  `billing.PLANS`): окно тарифов в приложении и `/prices` не должны
+  разойтись. Выбор тарифа в окне — `openPlans/prefer`, оплата — `payChosenPlan`.
 - Обновление на сервере: запускать `deploy/install.sh` из клона репозитория,
   не из `/opt/careerlab` (иначе старый код копируется сам в себя).
 - После изменений UI прогонять соответствующий `tools\check_*.py`, а не
