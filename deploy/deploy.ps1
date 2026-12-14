@@ -56,9 +56,12 @@ function Remote([string]$what, [string]$command) {
 
 if (-not (Test-Path $Key)) { throw "нет ключа $Key" }
 
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+$branch = (& git rev-parse --abbrev-ref HEAD).Trim()
 Run "локальные изменения закоммичены" {
-    if ((git status --porcelain).Trim()) { throw "есть незакоммиченные правки — сначала commit" }
+    # git status в чистом репозитории ничего не печатает: без @() .Trim()
+    # вызывался бы у NULL и ронял бы деплой до первого шага.
+    $dirty = @(& git status --porcelain) -join ""
+    if ($dirty.Trim()) { throw "есть незакоммиченные правки — сначала commit" }
 }
 
 if (-not $SkipPush) {
