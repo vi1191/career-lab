@@ -30,7 +30,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|---|
 | `web/cosmos.js` | ~3080 | `grep_search` по имени функции |
 | `web/app.js` | ~2960 | `grep_search` по id элемента или имени функции |
-| `app.py` | ~1970 | `grep_search` по пути `/api/...` |
+| `app.py` | ~2180 | `grep_search` по пути `/api/...` |
 | `core/professions.py` | ~1470 | `grep_search` |
 | `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
 | `README.md` | ~1300 | раздел по заголовку `grep_search "^## "` |
@@ -58,6 +58,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Справочник подсказок (116 текстов) | `core/glossary.py` |
 | База SQLite (WAL, соединение на поток) | `core/db.py`, обёртка — `core/storage.py` |
 | Аккаунты, сессии, роли, согласия | `core/accounts.py` |
+| Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
 | Тарифы, заказы, ЮKassa | `core/billing.py`, `core/payments.py` |
 | Кэш расчётов (портрет, типология) | `core/cache.py` |
@@ -88,6 +89,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша) |
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit` |
+| `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
