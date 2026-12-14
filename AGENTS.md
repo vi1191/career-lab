@@ -1,0 +1,200 @@
+# AGENTS.md — карта проекта для ассистента
+
+Career Lab: локальный веб-сервер (Python 3.10+, **только стандартная библиотека**),
+порт 8010. Профили, тесты, матрица судьбы, космос, профессии.
+Полная архитектура и правила UI — в `README.md`; здесь только быстрый ориентир.
+
+## Запуск
+
+```
+python app.py            # сервер + браузер; --no-browser отключает браузер
+run.bat                  # то же через pythonw (без окна консоли)
+```
+
+Переменные окружения: `KL_PORT` (порт), `KL_HOST=0.0.0.0` (для LAN),
+`KL_DEMO=1` (демо-режим: один вымышленный профиль, ничего не менять),
+`KL_MULTIUSER=1` (аккаунты, серверный режим), `KL_DATA_DIR` (отдельная папка
+данных — её задают проверки, демо-режим и хостинг, чтобы не трогать рабочую базу).
+
+## Размеры файлов — читать не целиком
+
+Крупные файлы читают по `offset`/`limit` или ищут `grep_search`, а не
+прочитывают с начала:
+
+| Файл | Строк | Чем искать |
+|---|---|---|
+| `web/cosmos.js` | ~3080 | `grep_search` по имени функции |
+| `web/app.js` | ~2960 | `grep_search` по id элемента или имени функции |
+| `app.py` | ~1970 | `grep_search` по пути `/api/...` |
+| `core/professions.py` | ~1470 | `grep_search` |
+| `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
+| `README.md` | ~1300 | раздел по заголовку `grep_search "^## "` |
+
+Остальное (`core/*.py` кроме перечисленных, `web/matrix.js`, `web/index.html`)
+читается целиком без вреда.
+
+## Куда смотреть (якоря)
+
+| Что меняем | Файлы |
+|---|---|
+| API-роуты, раздача статики | `app.py` (все `/api/*`, словарь `PAGES`) |
+| Профиль: сборка, валидация входа | `core/profile.py` (`build`, `validate`) |
+| Матрица судьбы, астрономия, китайский календарь | `core/birth.py` (`matrix_of_destiny`, `matrix_steps`, `fold_chain`) |
+| Колесо матрицы (canvas) | `web/matrix.js` |
+| Эфемериды, горизонт, космос-расчёт | `core/space.py`, `core/cosmos.py`, `core/cosmos_data.py` |
+| Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
+| Прогноз на дату | `core/forecast.py` |
+| Портрет (секции с ключом `group`) | `core/portrait.py` |
+| Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
+| Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
+| Профессии (645, 20 направлений, дерево) | `core/professions.py`, `core/_professions_gen.py` |
+| Города, координаты, часовой пояс | `core/place.py` (справочник `CITIES` важнее `data/cities.json`) |
+| Имена, нумерология | `core/name.py` |
+| Справочник подсказок (116 текстов) | `core/glossary.py` |
+| База SQLite (WAL, соединение на поток) | `core/db.py`, обёртка — `core/storage.py` |
+| Аккаунты, сессии, роли, согласия | `core/accounts.py` |
+| Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
+| Тарифы, заказы, ЮKassa | `core/billing.py`, `core/payments.py` |
+| Экспорт в Word/Excel | `core/exporter.py` |
+| Резервные копии | `core/backup.py` |
+| Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html` |
+| CLI-расчёт без сервера | `calc.py` |
+| Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
+
+## Ключевые функции (точки входа)
+
+Открывать файл и идти сразу к функции; если имя изменилось — `grep_search "def <имя>"`.
+
+| Модуль | Функции |
+|---|---|
+| `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь) |
+| `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа) |
+| `core/traits.py` | `build_traits` (12 осей), `bigfive_to_axes`, `riasec_to_axes` |
+| `core/portrait.py` | `build` (секции портрета) |
+| `core/forecast.py` | `build` (прогноз на дату) |
+| `core/typology.py` | `signals`, `build` («темп и сила») |
+| `core/space.py` | `scene` (планеты и горизонт) |
+| `core/cosmos.py` | `cosmos` (payload вкладки «Космос») |
+| `core/professions.py` | `match`, `tree_for`, `get_directions` |
+| `core/tests.py` | `bank` (бланки), `score_bank`, `decode` |
+| `core/place.py` | `resolve` (город → координаты), `historical_utc` |
+| `core/db.py` | `init`, `save_profile`, `list_profiles` |
+| `core/accounts.py` | `register`, `authenticate`, `access_state` |
+| `core/backup.py` | `make`, `restore`, `list_backups` |
+| `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы) |
+
+## Индекс JS-файлов (область → функция)
+
+`web/app.js` (~2960 строк, все функции верхнего уровня):
+
+| Область | Функции |
+|---|---|
+| Форма и профиль | `fillForm`, `loadCities`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode` |
+| Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `loadForecast`, `renderProfile` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology` |
+| Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
+| Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
+| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout` |
+| Космос (ленивая загрузка) | `ensureCosmos` |
+| Утилиты | `apiFail`, `askConfirm`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
+
+`web/cosmos.js` (~3080 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
+
+| Область | Функции |
+|---|---|
+| Построение сцены | `initScene`, `buildSystem`, `buildStarField`, `buildConstellations`, `buildGalacticFlow`, `buildBirthMarks`, `buildSpaceLabels`, `buildZodiacBand`, `buildSkyDome`, `buildFire` |
+| Координаты | `eclToScene`, `radecToVec`, `altaz`, `azaltToScene`, `vecToRadec`, `constellationRadec` |
+| Камера и движение | `focusBody`, `resetView`, `flyStep`, `startGlide`, `glideStep`, `capturePositions`, `panBy`, `focusPoint`, `releaseFocus`, `animate`, `spin` |
+| Ввод мыши/клавиш | `bindPointer`, `pick`, `pickStar`, `bindCardActions` |
+| Подписи | `updateLabels`, `updateSpaceLabels`, `labelEl`, `labelSprite`, `textTexture` |
+| Карточки | `openBody`, `openConstellation`, `openStar`, `focusStar`, `openSign`, `openFlowCard`, `openFire`, `showCard`, `hideCard` |
+| Панели и расчёт | `renderConsole`, `renderBodiesPanel`, `renderZodiacPanel`, `renderBirthPanel`, `renderCalcPanel`, `renderLegend` |
+| Режимы и дата | `setMode`, `setModeUI`, `goToDate`, `syncDateInputs`, `onProfile`, `open`, `close`, `teardown`, `boot` |
+| Данные | `ensureData`, `apiGet`, `loadTexture` |
+
+## Новый API-роут — порядок
+
+1. `app.py`: ветка в `Handler.do_GET` / `do_POST` / `do_DELETE`
+   (соседние роуты искать `grep_search "/api/"`).
+2. Ответ: `self._json(obj)`; ошибка: `self._json({"error": "текст"}, 400)`
+   (или 403/404/401 — по смыслу).
+3. Логика — в `core/...`, не в `app.py`: сервер только маршрутизирует.
+4. Статическая страница: добавить в словарь `PAGES`.
+5. Проверка: расширить `tools/check.py` или новый `tools/check_*.py`
+   (каждая проверка поднимает свой сервер в отдельной папке данных).
+
+## Конвенции
+
+- **Никаких pip-зависимостей в приложении** — только stdlib. Зависимости есть
+  лишь для проверок (`requirements-dev.txt`: playwright, pillow, numpy).
+- **Комментарии в коде — на русском**, как в существующих файлах.
+- **Ход работы в чат не выводить.** Только результат и чем проверен;
+  пересказ прочитанных файлов и запущенных команд время не экономит, а тратит.
+- Форматирование задаёт `.editorconfig` (Python — 4 пробела, JS/CSS/HTML — 2);
+  не перенастраивать отступы под себя.
+- Перед коммитом автоматически гоняется `tools/smoke.py` (`.git/hooks/pre-commit`);
+  обход — только осознанный: `git commit --no-verify`.
+- В `web/` не хранить личных данных; демо-профиль — вымышленная «Анна».
+- `data/` в git не попадает (исключения: `sky_stars.json`, `sky_lines.json`,
+  `cities.json`, `cities_world.json`). Секреты — `env_server.bat` (в git нет).
+- Ошибки API — `{"error": "текст"}` с кодом 400/403/404, текст человеческий.
+- Расчёт всегда локальный, без интернета; сеть только для геокодинга
+  неизвестных городов (Nominatim, `core/place.py`).
+- Вёрстка одна на компьютер и телефон; тяжёлое (`three.min.js`, `cosmos.js`)
+  грузится лениво через `ensureCosmos()` в `web/app.js`.
+
+## Проверки
+
+Порядок по скорости: сначала быстрые, браузерные — только если менялся UI.
+Не запускать долгие наборы «на всякий случай».
+
+**Быстрые, секунды (по умолчанию после любой правки):**
+
+```
+python tools\smoke.py     # синтаксис + карта AGENTS.md + расчёт calc.py со сверкой чисел
+```
+
+Отдельно, если нужно:
+
+```
+python -m py_compile app.py calc.py launcher.py (Get-ChildItem core\*.py).FullName
+python calc.py --name Алексей --date 1989-11-18 --place Москва
+```
+
+**Браузерные, ~минута (только после правок в `web/`):**
+
+```
+python tools\smoke.py --ui tabs                    # быстрые + все вкладки
+.venv\Scripts\python.exe tools\check.py matrix     # колесо арканов
+.venv\Scripts\python.exe tools\check.py interact   # панель, простои отрисовки
+.venv\Scripts\python.exe tools\check.py children   # 10 детей: формула и сервер
+```
+
+Каждая проверка поднимает свой сервер в отдельной папке данных и порту —
+рабочую базу и запущенный рядом сервер не трогает. Полный список наборов
+(`check_auth`, `check_legal`, `check_backup`, `check_cosmos*`, …) — в README,
+раздел «Проверки». В VS Code то же самое в меню задач (Ctrl+Shift+B):
+«Быстрая проверка», «Быстрая проверка + вкладки», «Запуск сервера» —
+`.vscode/tasks.json`.
+
+`smoke.py` сверяет карту с кодом (`tools/check_agents.py`): каждое имя функции
+и каждый путь из этого файла обязаны существовать. Переименовали функцию и не
+поправили карту — smoke упадёт и покажет, где расхождение. Поэтому карту
+правят вместе с кодом, а не «потом».
+
+**Перед коммитом** (то же проверяет `.git/hooks/pre-commit`):
+
+1. `python tools\smoke.py` — зелёный;
+2. менялся UI (`web/`) → `python tools\smoke.py --ui tabs`;
+3. `AGENTS.md` и README отражают правку (новый роут, модуль, проверка).
+
+## Правила, о которых легко забыть
+
+- Колесо матрицы статично: за секунду покоя ни одной перерисовки (флаг `dirty`).
+- В свёртке матрицы складываются **уже свёрнутые** числа; вычитания 22 нет.
+- Статус «оплачено» ставит сервер только после перепроверки платежа в ЮKassa.
+- Обновление на сервере: запускать `deploy/install.sh` из клона репозитория,
+  не из `/opt/careerlab` (иначе старый код копируется сам в себя).
+- После изменений UI прогонять соответствующий `tools\check_*.py`, а не
+  полагаться на DOM-дамп: canvas в HTML не виден.

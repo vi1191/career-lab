@@ -1,0 +1,31 @@
+# Единое форматирование для всех редакторов: отступы и переносы не должны
+# зависеть от того, кто и чем открывает файл. Иначе правки рождают шумные
+# диффы (весь файл «изменён» из-за пробелов), а история git — нечитаемой.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.{js,css,html,json}]
+indent_style = space
+indent_size = 2
+
+[*.{md,bat,sh,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# .bat-файлы Windows: CRLF и табуляция не критичны, но перенос строки обязателен
+[*.bat]
+end_of_line = crlf
+
+# Данные-датасеты и журналы не форматируются
+[data/*.json]
+trim_trailing_whitespace = false
+insert_final_newline = false

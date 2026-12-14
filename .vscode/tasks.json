@@ -1,0 +1,55 @@
+{
+  // Проверки и запуск. Вызов: Ctrl+Shift+B → «Быстрая проверка» (по умолчанию).
+  // Все команды из корня проекта; подробный список наборов — в README.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Быстрая проверка",
+      "type": "shell",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["tools/smoke.py"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Быстрая проверка + вкладки",
+      "type": "shell",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["tools/smoke.py", "--ui", "tabs"],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Проверка: матрица",
+      "type": "shell",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["tools/check.py", "matrix"],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Проверка: панель и простои",
+      "type": "shell",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["tools/check.py", "interact"],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Проверка: дети и формула",
+      "type": "shell",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["tools/check.py", "children"],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Запуск сервера",
+      "type": "shell",
+      "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+      "args": ["app.py"],
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}
