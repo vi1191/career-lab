@@ -232,9 +232,12 @@ def _visitor_ip(headers, remote: str) -> str:
 # Наборы тестов по возрасту. Сервер отдаёт только тот, который человеку
 # положен: иначе «детские» тесты взрослому можно было бы включить из консоли
 # браузера, поменяв localStorage. Возраст берётся из даты рождения аккаунта.
-KID_TESTS = ("riasec_k1", "riasec_k2")
+KID_TESTS = ("riasec_k0", "riasec_k1", "riasec_k2")
 ADULT_TESTS = ("bigfive", "riasec", "anchors", "learning", "temperament")
 KID_MAX_AGE = 18
+# 1–4 класс: формулировки старших наборов («профессия», «ЕГЭ») второкласснику
+# не понятны, поэтому младшим отдаётся только младший набор riasec_k0.
+K0_MAX_AGE = 9
 
 
 def _age_from(iso: str) -> int | None:
@@ -249,6 +252,17 @@ def _age_from(iso: str) -> int | None:
 
 def _is_kid(age: int | None) -> bool:
     return age is not None and age <= KID_MAX_AGE
+
+
+def _kid_tests_for(age: int | None) -> tuple[str, ...]:
+    """Какие школьные наборы положены по возрасту.
+
+    6–9 лет (1–4 класс) — только младший набор: остальные написаны про
+    старшую школу. 10–18 — оба школьных, как и раньше.
+    """
+    if age is not None and age <= K0_MAX_AGE:
+        return ("riasec_k0",)
+    return ("riasec_k1", "riasec_k2")
 
 
 def _limits_for(plan: str) -> dict:
@@ -713,6 +727,53 @@ class Handler(BaseHTTPRequestHandler):
                         "письма не ушли — проверьте настройки почты",
             })
 
+        if path == "/api/auth/parent/email":
+            # Исправить почту родителя. Опечатка в адресе делала аккаунт
+            # младше 14 мёртвым: код согласия уходил не туда, а поменять
+            # его было негде. Менять можно, пока согласие не подтверждено.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            if not accounts.needs_parent(user):
+                return self._json({
+                    "ok": False,
+                    "error": "почта родителя нужна только аккаунтам младше "
+                             "14 лет — у вас её нет и не требуется",
+                }, 400)
+            if accounts.parent_status(user)["confirmed"]:
+                return self._json({
+                    "ok": False,
+                    "error": "согласие родителя уже подтверждено — адрес "
+                             "больше не меняется",
+                }, 400)
+            # Отправка письма стоит денег и времени: лимит на аккаунт,
+            # чтобы кнопку не дёргали в цикле.
+            key = "pemail:" + str(user["id"])
+            wait = accounts.hit(key)
+            if wait:
+                return self._json({
+                    "ok": False,
+                    "error": f"слишком часто, подождите {wait // 60 + 1} мин",
+                }, 429)
+            new_email = str(data.get("parent_email") or "").strip()
+            if not accounts.set_parent_email(user["id"], new_email):
+                return self._json({
+                    "ok": False,
+                    "error": "проверьте адрес: он должен быть вида "
+                             "name@example.ru",
+                }, 400)
+            fresh = accounts.by_id(user["id"])
+            # Новый адрес — новый код: старый ушёл на прежний ящик и должен
+            # считаться недействительным.
+            sent = self._send_parent_code(fresh)
+            return self._json({
+                "ok": True, "email": new_email,
+                "sent": sent["child"] or sent["parent"],
+                "note": "новый код отправлен на почту родителя",
+                "parent": accounts.parent_status(fresh),
+            })
+
         if path == "/api/auth/parent/code":
             # Ввод кодов. Младше 14 — два кода: свой (из письма на его почту)
             # и родительский (из письма родителю); поля приходят отдельно:
@@ -722,6 +783,19 @@ class Handler(BaseHTTPRequestHandler):
             if need:
                 return need
             user = self._user()
+            # Защита от подбора: код — 4 цифры, без лимита его можно
+            # перебирать сутками. Лимит на аккаунт, а не на IP: код всё
+            # равно привязан к аккаунту, и блокировка мешает только тому,
+            # кто вводит неверные цифры.
+            key = "code:" + str(user["id"])
+            wait = accounts.locked_out(key, limit=accounts.CODE_MAX_TRIES,
+                                       window=accounts.CODE_LOCK_SECONDS)
+            if wait:
+                return self._json({
+                    "ok": False,
+                    "error": f"слишком много неверных кодов, подождите "
+                             f"{wait // 60 + 1} мин",
+                }, 429)
             code_child = str(data.get("code_child") or "").strip()
             code_parent = str(data.get("code_parent") or "").strip()
             if not accounts.needs_parent(user):
@@ -733,6 +807,7 @@ class Handler(BaseHTTPRequestHandler):
                         "parent": accounts.parent_status(user),
                         "email_confirm": accounts.email_status(user)}, 400)
                 if accounts.verify_child_code(user["id"], code_child):
+                    accounts.note_attempt(key, failed=False)
                     fresh = accounts.by_id(user["id"])
                     # Аккаунт активирован кодом: вот теперь и уходит
                     # письмо-благодарность. При регистрации его не было —
@@ -746,6 +821,7 @@ class Handler(BaseHTTPRequestHandler):
                         "parent": accounts.parent_status(fresh),
                         "email_confirm": accounts.email_status(fresh),
                         "access": accounts.access_state(fresh)})
+                accounts.note_attempt(key, failed=True)
                 return self._json({
                     "ok": False,
                     "error": "код из письма на вашу почту не верен или истёк",
@@ -755,17 +831,21 @@ class Handler(BaseHTTPRequestHandler):
             errors = []
             # Код ребёнка: подтверждает почту. Если почта уже подтверждена —
             # просто пропускаем.
+            any_ok = False
             if code_child:
                 if accounts.verify_child_code(user["id"], code_child):
+                    any_ok = True
                     notes.append("почта подтверждена")
                 else:
                     errors.append("код из письма на вашу почту не верен или истёк")
             # Код родителя: подтверждает согласие.
             if code_parent:
                 if accounts.verify_parent_code(user["id"], code_parent):
+                    any_ok = True
                     notes.append("согласие родителя подтверждено")
                 else:
                     errors.append("код родителя не верен или истёк")
+            accounts.note_attempt(key, failed=not any_ok)
             fresh = accounts.by_id(user["id"])
             parent = accounts.parent_status(fresh)
             if errors:
@@ -945,9 +1025,24 @@ class Handler(BaseHTTPRequestHandler):
 
             days = int(billing.PLANS[plan].get("period_days") or billing.PERIOD_DAYS)
             billing.mark_paid(order_id, provider="yookassa", receipt=pid)
-            accounts.grant_plan(user["id"], plan, days)
-            audit.log("pay_ok", who=str(user.get("email") or ""), ip=self._ip(),
-                      order=order_id, plan=plan, days=days)
+            if order.get("upgrade"):
+                # Доплата: год уже оплачен старым тарифом — меняем только
+                # тариф, срок не продлеваем (иначе доплата 1000 ₽ давала бы
+                # второй год). Письмо объясняет, что именно изменилось.
+                fresh = accounts.upgrade_plan(user["id"], plan)
+                audit.log("pay_upgrade", who=str(user.get("email") or ""),
+                          ip=self._ip(), order=order_id, plan=plan)
+                try:
+                    mailer.send_plan_upgraded(
+                        fresh.get("email") or "", fresh.get("name") or "",
+                        billing.PLANS[plan]["name"],
+                        (fresh.get("plan_until") or "")[:10])
+                except Exception:
+                    pass
+            else:
+                accounts.grant_plan(user["id"], plan, days)
+                audit.log("pay_ok", who=str(user.get("email") or ""), ip=self._ip(),
+                          order=order_id, plan=plan, days=days)
         return self._json({"ok": True})
 
     def _refund_webhook(self, obj: dict):
@@ -1101,10 +1196,33 @@ class Handler(BaseHTTPRequestHandler):
             # Кто вошёл. Фронт по этому ответу решает, показать ли экран
             # входа. В локальном режиме multiuser=false — экрана нет.
             user = self._user()
+            # Напоминание о продлении: одно письмо на оплаченный срок, за
+            # неделю до конца. Отметка в базе не даёт отправлять его при
+            # каждом открытии страницы, а ошибка почты не должна ломать
+            # ответ — доступ от этого не зависит.
+            if user and accounts.renewal_due(user):
+                accounts.mark_renewal_reminded(user["id"], user.get("plan_until"))
+                try:
+                    until = (user.get("plan_until") or "")[:10]
+                    left = (date.fromisoformat(until) - date.today()).days
+                    mailer.send_renewal(
+                        user.get("email") or "", user.get("name") or "",
+                        billing.PLANS.get(user.get("plan") or "", {}).get("name") or "",
+                        until, left)
+                except Exception:
+                    pass
             # План показываем как есть (без подстановки «school» по умолчанию):
             # иначе у аккаунта без тарифа в интерфейсе светился бы
             # «Школьный», хотя на самом деле тариф не выбран.
             user_plan = (user or {}).get("plan") or ""
+            # Доплата adult → family: кнопка нужна, пока взрослый тариф
+            # оплачен и действует. Сумму считает billing — витрина и касса
+            # не расходятся (в тестовом режиме это 1 ₽, а не 1000).
+            upgrade = None
+            if user and user_plan == "adult":
+                until = (user.get("plan_until") or "").strip()
+                if until and until >= date.today().isoformat():
+                    upgrade = {"amount": billing.upgrade_price("family", "adult")}
             return self._json({
                 "multiuser": MULTIUSER,
                 "user": user,
@@ -1123,6 +1241,8 @@ class Handler(BaseHTTPRequestHandler):
                 # оплаченный год. По этому полю фронт показывает плашку
                 # вместо приложения, а не ловит 403 на каждом запросе.
                 "access": accounts.access_state(user),
+                # Доплата до семейного тарифа (сумма) — None, если недоступна.
+                "upgrade": upgrade,
             })
 
         if path == "/api/tests":
@@ -1136,7 +1256,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self._blocked(user):
                     return True
                 age = _age_from(user.get("birth_date") or "")
-                allow = KID_TESTS if _is_kid(age) else ADULT_TESTS
+                allow = _kid_tests_for(age) if _is_kid(age) else ADULT_TESTS
                 bank = {k: v for k, v in bank.items() if k in allow}
             return self._json(bank)
 
@@ -1836,12 +1956,32 @@ class Handler(BaseHTTPRequestHandler):
                              + (user.get("email") or "ваш адрес")
                              + ". Введите код, и оплата откроется.",
                 }, 403)
+            # Доплата за переход на семейный тариф. Год уже оплачен взрослым
+            # тарифом, поэтому берём только разницу цен и не продлеваем срок
+            # (см. accounts.upgrade_plan). Если взрослый тариф не оплачен или
+            # истёк — это не доплата, а обычная покупка семейного целиком.
+            upgrade = bool(data.get("upgrade"))
+            amount = None
+            if upgrade:
+                if plan != "family":
+                    return self._error("доплата возможна только на семейный тариф", 400)
+                cur_plan = (user or {}).get("plan") or ""
+                cur_until = ((user or {}).get("plan_until") or "").strip()
+                if (cur_plan != "adult" or not cur_until
+                        or cur_until < date.today().isoformat()):
+                    return self._json({
+                        "error": "доплата доступна, пока тариф «Взрослый» "
+                                 "оплачен и действует. Если срок закончился, "
+                                 "оформите семейный тариф целиком.",
+                    }, 400)
+                amount = billing.upgrade_price(plan, cur_plan)
             # Почта берётся только из аккаунта: почта из тела запроса не
             # проверена, и через неё к заказу и чеку можно привязать
             # чужой адрес.
             email = (user or {}).get("email", "")
             row = billing.create(plan, cid=cid if analytics.valid_cid(cid) else "",
-                                 email=email, user_id=(user or {}).get("id"))
+                                 email=email, user_id=(user or {}).get("id"),
+                                 amount=amount, upgrade=upgrade)
 
             url = None
             # Пока ключей ЮKassa нет, честно говорим, что оплатить нечем, и
@@ -1853,10 +1993,11 @@ class Handler(BaseHTTPRequestHandler):
                 note = "тариф бесплатный — доступ уже есть"
             elif payments.configured():
                 try:
+                    desc = ("Career Lab · доплата до семейного тарифа"
+                            if upgrade else
+                            f"Career Lab · {billing.PLANS[plan]['name']} на год")
                     pay = payments.create_payment(
-                        row["order"], row["price"],
-                        f"Career Lab · {billing.PLANS[plan]['name']} на год",
-                        email=email)
+                        row["order"], row["price"], desc, email=email)
                     url = (pay.get("confirmation") or {}).get("confirmation_url")
                     note = "перейдите на страницу оплаты"
                 except Exception as exc:
@@ -1869,6 +2010,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({
                 "order": row["order"], "plan": row["plan"],
                 "amount": row["price"], "status": row["status"],
+                "upgrade": upgrade,
                 "payment_url": url, "note": note,
                 "period_days": billing.PLANS[plan].get("period_days"),
             })
@@ -1962,7 +2104,7 @@ class Handler(BaseHTTPRequestHandler):
 
             try:
                 # Один проход для всех банков: взрослые bigfive / riasec /
-                # anchors / learning и школьные riasec_k1 / riasec_k2 отличаются
+                # anchors / learning и школьные riasec_k0 / k1 / k2 отличаются
                 # только ключом, поэтому ветвления по имени больше нет.
                 known = testbank.bank()
                 for key, payload in data.items():

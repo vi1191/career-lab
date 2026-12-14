@@ -2322,7 +2322,7 @@
     const guest = !S.profileId;
     $("#cosmosPerson").textContent = guest
       ? "Небо сейчас · заполните анкету — и планеты встанут на ваш день рождения"
-      : `${p.name || "—"} · ${fmtDate(p.date)}, ${p.time} · ${p.place || ""}`;
+      : `${p.name || "—"} · ${fmtDate(p.date)}${p.time_known === false ? " · время не указано" : ", " + p.time} · ${p.place || ""}`;
     $("#cosmosWhen").textContent =
       (d.view && d.view.is_birth && !guest ? "Небо в момент рождения · " : "") +
       `${fmtDate(d.view.date)}, ${d.view.time}`;
@@ -2456,6 +2456,10 @@
     $("#czPanel-birth").innerHTML = `
       <div class="czSection">
         <div class="czSectionHead">Ваша точка рождения <span class="czTag">${esc(b.local_str || "")}</span></div>
+        ${b.time_known === false
+          ? `<p class="czFoot"><b>Время рождения не указано</b> — небо посчитано
+             на 14:00, поэтому асцендент, MC и Луна приблизительны.</p>`
+          : ""}
         <p class="czFoot">Эта вкладка показывает, что было над вашим горизонтом в
         минуту и место рождения. Всё считается так: берём координаты города, дату и
         время — и по формулам астрономии получаем, где на небе находились Солнце,

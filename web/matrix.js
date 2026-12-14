@@ -415,7 +415,7 @@
     S.mgeo = null;   // размер строк HUD мог измениться — пересчитать колесо
     const sc = S.scene;
     const p = sc.profile;
-    const dateStr = `${fmtDate(p.date)}, ${p.time}`;
+    const dateStr = p.time ? `${fmtDate(p.date)}, ${p.time}` : fmtDate(p.date);
     const place = `${p.place} · ${Math.abs(p.lat).toFixed(2)}°${p.lat >= 0 ? "N" : "S"} `
       + `${Math.abs(p.lon).toFixed(2)}°${p.lon >= 0 ? "E" : "W"}`;
 

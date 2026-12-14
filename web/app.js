@@ -311,9 +311,12 @@ function renderHero(p) {
   const b = p.birth;
 
   const left = document.createElement("div");
+  // Время может быть пустым (человек не помнит) — тогда не показываем его,
+  // вместо цифры честнее слова «время не указано».
+  const timePart = b.time ? " · " + esc(b.time) : " · время не указано";
   left.innerHTML =
     `<div class="hero-name">${esc(b.name)}</div>
-     <div class="hero-sub">${esc(b.date)} · ${esc(b.time)} · ${esc(b.place)} · UTC+${b.utc}</div>`;
+     <div class="hero-sub">${esc(b.date)}${timePart} · ${esc(b.place)} · UTC+${b.utc}</div>`;
 
   const gauge = document.createElement("div");
   gauge.className = "gauge";
@@ -543,6 +546,19 @@ function renderSky(p) {
     </div>`;
   }).join("");
   el.appendChild(grid);
+
+  // Время рождения не указано: небо посчитано на 14:00, и об этом надо
+  // сказать прямо, иначе расчётный асцендент примут за настоящий.
+  if (!p.birth.time) {
+    const noTime = document.createElement("div");
+    noTime.className = "note";
+    noTime.style.marginTop = "10px";
+    noTime.innerHTML =
+      "<b>Время рождения не указано.</b> Небо посчитано на 14:00, поэтому " +
+      "асцендент, MC и положение Луны приблизительные — смотрите таблицу " +
+      "устойчивости ниже.";
+    el.appendChild(noTime);
+  }
 
   const sens = document.createElement("div");
   sens.className = "sens";
@@ -1679,6 +1695,22 @@ function renderBlocked(state) {
       } finally { schoolBtn.disabled = false; }
     };
   }
+  // Прямая оплата или продление: человек уже выбрал платный тариф
+  // (nopay — выбрал, но не оплатил; expired — год закончился), и вести
+  // его на витрину — лишний шаг. Кнопка зовёт тот же заказ, что и
+  // «Выбрать тариф», но для своего плана.
+  const payBtn = $("#blockedPay");
+  if (payBtn) {
+    const plan = (auth.user && auth.user.plan) || "";
+    const can = (reason === "nopay" || reason === "expired")
+      && (plan === "adult" || plan === "family");
+    payBtn.hidden = !can;
+    if (can) {
+      payBtn.textContent = reason === "expired" ? "Продлить тариф"
+                                                : "Оплатить тариф";
+      payBtn.onclick = () => startCheckout(plan);
+    }
+  }
   const msg = $("#blockedMsg");
   if (msg) { msg.hidden = true; msg.textContent = ""; }
   // «Вернуться в профиль»: переспрашиваем сервер, не открылся ли доступ
@@ -1819,6 +1851,9 @@ async function boot() {
   auth.parent = me.parent || null;
   auth.access = me.access || null;
   auth.email_confirm = me.email_confirm || null;
+  // Доплата adult → family: {amount} или null. Условие («взрослый тариф
+  // оплачен и действует») решает сервер — фронт только рисует кнопку.
+  auth.upgrade = me.upgrade || null;
   // Ссылка из письма «?reset=токен» — открываем форму нового пароля,
   // не пуская человека к анкетам до смены пароля.
   const resetToken = new URLSearchParams(location.search).get("reset");
@@ -1934,19 +1969,49 @@ async function startCheckout(plan) {
     showAuth("Чтобы оформить доступ, войдите или создайте аккаунт.");
     return;
   }
+  const years = order.period_days >= 365 ? "на год" : `на ${order.period_days} дней`;
+  paintOrder(order, `Доступ «${name}» ${years}`);
+  if (order.payment_url) location.href = order.payment_url;
+  // Когда оплата не настроена или тариф бесплатный: карточка — единственное
+  // объяснение, но на экране блокировки она спрятана за ним — причину
+  // дублируем тостом.
+  else if (order.note) notify(order.note, true);
+}
+
+// Экран заказа: общий для покупки тарифа и доплаты. Говорит честно:
+// «доступ включится» случается после подтверждения оплаты сервером, а не
+// в момент создания заказа.
+function paintOrder(order, heading, note) {
   const box = $("#view-profile");
   if (!box) return;
-  const years = order.period_days >= 365 ? "на год" : `на ${order.period_days} дней`;
   box.innerHTML = `<div class="card">
-    <h3>Доступ «${esc(name)}» ${years}</h3>
+    <h3>${esc(heading)}</h3>
     <p class="note">Заказ ${esc(order.order)} на ${order.amount} ₽ создан.</p>
-    <p class="note">${esc(order.note || "")}</p>
+    <p class="note">${esc(note || order.note || "")}</p>
     ${order.payment_url
       ? `<p class="note">После оплаты доступ включится сам: вернитесь сюда
            и обновите страницу через минуту.</p>`
       : ""}
     <a class="priceBtn" href="/prices" style="max-width:220px">Вернуться к тарифам</a>
   </div>`;
+}
+
+// Доплата adult → family: год уже оплачен взрослым тарифом, поэтому
+// платится только разница, а тариф меняется до конца оплаченного срока.
+// Условия («взрослый тариф активен») перепроверяет сервер.
+async function startUpgrade() {
+  let order;
+  try {
+    order = await api.post("/api/orders", { plan: "family", upgrade: true });
+  } catch (e) {
+    // Сервер отказал (тариф истёк, почта не подтверждена и т.п.) —
+    // показываем причину, никуда не переходим.
+    notify((e && e.message) || "не получилось оформить доплату", true);
+    return;
+  }
+  paintOrder(order, "Переход на «Семейный»",
+    "Год уже оплачен тарифом «Взрослый» — вы платите только разницу. "
+    + "Тариф сменится до конца оплаченного срока, анкеты и тесты на месте.");
   if (order.payment_url) location.href = order.payment_url;
 }
 
@@ -2172,7 +2237,8 @@ function paintParentBlock() {
     `Вам ${age} ${yearsWord(age)} — до 14 лет согласие на обработку данных ` +
     "даёт родитель или законный представитель. На вашу почту и на почту " +
     "родителя придут по 4 цифры: введите оба кода в профиле — свой " +
-    "подтверждает почту, код родителя подтверждает согласие.";
+    "подтверждает почту, код родителя подтверждает согласие; а школьный " +
+    "тариф бесплатный и уже открыт — ждать кода, чтобы начать, не нужно.";
 }
 
 function renderAccount() {
@@ -2220,17 +2286,23 @@ function renderAccount() {
     // Два случая, когда нужен ввод кода:
     //   * младше 14 — два кода (своя почта и согласие родителя);
     //   * 14 и старше — один код на свою почту, согласие родителя не нужно.
-    const parentFlow = show && p.needed && !p.confirmed
-      && (p.child_pending || p.parent_pending);
+    const parentFlow = show && p.needed && !p.confirmed;
+    // Коды могли истечь (24 часа): блок про родителя остаётся видимым, ведь
+    // адрес всё ещё можно исправить и получить код заново, а поля ввода и
+    // кнопка «Подтвердить» без живых кодов не нужны.
+    const codeFlow = parentFlow && (p.child_pending || p.parent_pending);
     const emailCode = show && e.needed && !e.confirmed;
     parentNote.hidden = !(parentFlow || emailCode);
     const txt = $("#parentNoteText");
     if (txt) {
-      txt.textContent = parentFlow
+      txt.textContent = codeFlow
         ? "Введите два кода из писем — каждый подтверждает свою часть. "
           + "Коды приходят раздельно: вам и родителю."
-        : "Введите код из письма на вашу почту — он подтверждает, что "
-          + "почта ваша. Пока код не введён, оплата недоступна.";
+        : parentFlow
+          ? "Согласие родителя ещё не подтверждено. Если в адресе родителя "
+            + "опечатка — исправьте его ниже, и код придёт заново."
+          : "Введите код из письма на вашу почту — он подтверждает, что "
+            + "почта ваша. Пока код не введён, оплата недоступна.";
     }
     // Поля показываем только для тех кодов, что ещё ждут ввода: уже
     // подтверждённую половину вводить не нужно.
@@ -2240,6 +2312,13 @@ function renderAccount() {
     // родительского кода нет вовсе.
     if (childLabel) childLabel.hidden = !(p.child_pending || emailCode);
     if (parentLabel) parentLabel.hidden = !p.parent_pending;
+    // Подтверждать нечего, если ни одного кода не ждёт ввода.
+    const codeSubmit = $("#parentCodeSubmit");
+    if (codeSubmit) codeSubmit.hidden = !(codeFlow || emailCode);
+    // Смена почты родителя: только до подтверждения согласия. После него
+    // адрес уже не важен, и менять его незачем.
+    const emailBox = $("#parentEmailBox");
+    if (emailBox) emailBox.hidden = !parentFlow;
   }
 
 
@@ -2261,6 +2340,19 @@ function renderAccount() {
   const pulse = $("#liveBtn");
   if (pulse) pulse.hidden = !owner;
   if (owner) startLive();
+
+  // Доплата adult → family: кнопка видна, только пока взрослый тариф
+  // оплачен и действует (auth.upgrade приходит с сервера). Условия заказ
+  // перепроверяет сервер — кнопка лишь зовёт.
+  const upBtn = $("#upgradeBtn");
+  if (upBtn) {
+    const up = auth.upgrade;
+    upBtn.hidden = !(show && up && up.amount > 0);
+    if (up && up.amount > 0) {
+      upBtn.textContent = `Семейный · ${up.amount} ₽`;
+      upBtn.onclick = () => startUpgrade();
+    }
+  }
 }
 
 // ------------------------------------------------------- панель владельца
@@ -2569,6 +2661,40 @@ if ($("#authForm")) {
         notify(e.message, true);
       } finally {
         resend.disabled = false;
+      }
+    };
+  }
+
+  // Смена почты родителя: опечатку в адресе можно исправить, пока согласие
+  // не подтверждено. Условия (младше 14, не подтверждено) проверяет сервер —
+  // кнопка лишь зовёт; после успеха блок скрывается через renderAccount.
+  const emailSave = $("#parentEmailSave");
+  if (emailSave) {
+    emailSave.onclick = async () => {
+      const input = $("#parentEmailInput");
+      const msg = $("#parentEmailMsg");
+      const email = ((input && input.value) || "").trim();
+      const say = (text, ok) => {
+        if (!msg) return;
+        msg.textContent = text;
+        msg.hidden = false;
+        msg.classList.toggle("ok", !!ok);
+      };
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        say("Введите почту родителя вида name@example.ru", false);
+        return;
+      }
+      emailSave.disabled = true;
+      try {
+        const r = await api.post("/api/auth/parent/email", { parent_email: email });
+        say(r.note || "готово", true);
+        auth.parent = r.parent || auth.parent;
+        if (input) input.value = "";
+        renderAccount();
+      } catch (e) {
+        say(e.message, false);
+      } finally {
+        emailSave.disabled = false;
       }
     };
   }

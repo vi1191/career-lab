@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import smtplib
 import ssl
+from datetime import date
 from email.message import EmailMessage
 from email.utils import formataddr
 
@@ -203,6 +204,70 @@ def send_welcome(to_email: str, name: str = "",
         _log(to_email, "welcome")
         return False
     return _send(msg, "welcome")
+
+
+def send_renewal(to_email: str, name: str = "", plan_name: str = "",
+                 until: str = "", days_left: int = 0) -> bool:
+    """Напоминание: оплаченный срок скоро закончится. True — отправлено.
+
+    Одно письмо на оплаченный срок (отметку хранит accounts.renewal_due).
+    Тон спокойный: автопродления нет по замыслу, письмо не «спасает
+    подписку», а просто сообщает срок и дорогу к продлению.
+    """
+    try:
+        left = days_left or (
+            (date.fromisoformat(until) - date.today()).days if until else 0)
+    except ValueError:
+        left = 0
+    who = f", {name}" if name else ""
+    plan = plan_name or "тариф"
+    msg = EmailMessage()
+    msg["Subject"] = "Скоро закончится доступ — Career Lab"
+    msg["From"] = formataddr(("Career Lab", _from()))
+    msg["To"] = to_email
+    msg.set_content(
+        f"Здравствуйте{who}!\n\n"
+        f"Оплаченный срок тарифа «{plan}» закончится "
+        f"{until or 'скоро'} — осталось примерно {left} дн.\n\n"
+        "Анкеты, ответы тестов и расчёты остаются на месте: продлите тариф, "
+        "и всё откроется как раньше, заполнять заново не придётся.\n\n"
+        "Продлить можно на странице тарифов: https://kariernayalab.ru/prices "
+        "— это несколько минут.\n\n"
+        "Если не продлите, доступ просто закроется — ничего не списывается.\n\n"
+        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+
+    if not configured():
+        _log(to_email, f"renewal={until}")
+        return False
+    return _send(msg, f"renewal={until}")
+
+
+def send_plan_upgraded(to_email: str, name: str = "", plan_name: str = "",
+                       until: str = "") -> bool:
+    """Подтверждение доплаты: тариф обновлён. True — отправлено.
+
+    Чек из ЮKassa приходит отдельно; это письмо объясняет, что именно
+    изменилось в аккаунте: тариф стал семейным, срок — прежний, оплаченный
+    старым тарифом.
+    """
+    who = f", {name}" if name else ""
+    msg = EmailMessage()
+    msg["Subject"] = "Тариф обновлён — Career Lab"
+    msg["From"] = formataddr(("Career Lab", _from()))
+    msg["To"] = to_email
+    msg.set_content(
+        f"Здравствуйте{who}!\n\n"
+        f"Доплата получена: ваш тариф обновлён до «{plan_name or 'Семейный'}».\n"
+        f"Доступ действует до {until or 'конца оплаченного срока'} — срок не "
+        "менялся, вы доплатили только разницу.\n\n"
+        "Что открылось: больше анкет в одном аккаунте (до 10) и два взрослых. "
+        "Вкладка «Семья» появилась в приложении.\n\n"
+        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+
+    if not configured():
+        _log(to_email, f"upgraded={plan_name}")
+        return False
+    return _send(msg, f"upgraded={plan_name}")
 
 
 def _send(msg, fallback_link: str = "") -> bool:

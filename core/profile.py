@@ -131,7 +131,12 @@ def build(data: dict) -> dict:
     """
     name = data.get("name") or "Анна"
     d = date.fromisoformat(data.get("date") or "1995-03-15")
-    hh, mm = _parse_time(data.get("time") or "12:30")
+    # Время рождения необязательно: пустое значение — это «не помню».
+    # Расчёт неба тогда идёт на DEFAULT_TIME (14:00), а в анкете время
+    # остаётся пустым, чтобы интерфейс честно показывал «время не указано»
+    # и не выдавал расчётное за настоящее.
+    raw_time = (data.get("time") or "").strip()
+    hh, mm = _parse_time(raw_time)
     place = data.get("place") or "Москва"
 
     # Resolve coordinates + today's offset for the city.
@@ -193,7 +198,9 @@ def build(data: dict) -> dict:
         "birth": {
             "name": name,
             "date": d.isoformat(),
-            "time": f"{hh:02d}:{mm:02d}",
+            # Пустая строка — время рождения не указано (человек не помнит).
+            # Небо при этом посчитано на DEFAULT_TIME; см. build().
+            "time": f"{hh:02d}:{mm:02d}" if raw_time else "",
             "place": place,
             "lat": lat, "lon": lon, "utc": utc,
             "utc_note": utc_note,

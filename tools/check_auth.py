@@ -16,12 +16,14 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -161,7 +163,25 @@ def test_register_validation():
           f"регистрация без согласия — 400 (код {code})")
 
 
-def test_two_users():
+def activate_account(db_path: str, email: str):
+    """Сделать аккаунт рабочим напрямую в базе: почта подтверждена, тариф
+    оплачен.
+
+    Взрослый регистрируется с тарифом «Взрослый» и пустым сроком: до
+    подтверждения почты и до оплаты анкеты не сохраняются. Проверке изоляции
+    нужен рабочий аккаунт, а не касса — подтверждение и оплату проверяют
+    отдельные наборы (check_email_confirm, check_payments).
+    """
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE users SET plan='adult', plan_until=?, "
+                 "email_confirmed_at=? WHERE email=?",
+                 ((date.today() + timedelta(days=30)).isoformat(),
+                  datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), email))
+    conn.commit()
+    conn.close()
+
+
+def test_two_users(data_dir: str):
     # Даты рождения совпадают с датами анкет в test_isolation: дата
     # аккаунта задаётся один раз и не меняется, поэтому анкета обязана
     # приходить с той же датой.
@@ -185,6 +205,12 @@ def test_two_users():
                      "birth_date": "1996-06-06", "consent_data": 1})
     check(bool(c2), "регистрация второй")
 
+    # Взрослый после регистрации получает тариф «Взрослый» без срока, а до
+    # подтверждения почты доступ вообще закрыт: анкеты не сохраняются (это
+    # правило, а не изоляция). Здесь проверяется изоляция анкет — почту и
+    # оплату проверяют check_email_confirm и check_payments.
+    activate_account(os.path.join(data_dir, "careerlab.db"), "vtoraya@test.ru")
+
     code, j, _ = call("/api/auth/me", cookie=c1)
     check(code == 200 and j["user"]["email"] == "pervaya@test.ru",
           "вход по куке определяется")
@@ -206,8 +232,13 @@ def test_isolation(c1: str, c2: str):
     pid = prof["id"]
     ok(f"первая создала анкету {pid}")
 
-    call("/api/profiles", dict(birth, name="ВтораяPerson", date="1996-06-06"),
-         cookie=c2)
+    code, saved, _ = call("/api/profiles",
+                          dict(birth, name="ВтораяPerson", date="1996-06-06"),
+                          cookie=c2)
+    if code != 200:
+        # Молча пропущенный отказ раньше превращался в непонятное «вторая
+        # видит только свою анкету» — показываем настоящую причину.
+        FAILED.append(f"вторая не смогла создать анкету: {code} {saved}")
 
     _, mine, _ = call("/api/profiles", cookie=c1)
     _, theirs, _ = call("/api/profiles", cookie=c2)
@@ -451,7 +482,7 @@ def main():
         print("=" * 60)
         test_guest()
         test_register_validation()
-        c1, c2 = test_two_users()
+        c1, c2 = test_two_users(data_dir)
         if c1 and c2:
             test_isolation(c1, c2)
             test_logout(c1)

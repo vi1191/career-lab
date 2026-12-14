@@ -1,17 +1,18 @@
 """Test bank and scoring.
 
-Six instruments, all public domain or written for this project:
+Instruments, all public domain or written for this project:
 
   bigfive    IPIP-50 (Goldberg) — 50 items, 5 factors, 10 items per factor
   riasec     Holland-style interest inventory — 60 activities, 6 scales
   learning   pattern sequences with timing — measures, not self-report
   anchors    Schein-style career anchors — 24 items, 8 anchors (adults)
+  riasec_k0  adapted Holland inventory, grades 1-4 — 24 items, 6 scales
   riasec_k1  adapted Holland inventory, grades 5-8 — 30 items, 6 scales
   riasec_k2  adapted Holland inventory, grades 9-11 — 36 items, 6 scales
 
 Nothing here is proprietary. No norms are imported: scores are relative to
 the respondent's own profile, which is stated in the UI. decode() turns any
-of the six score dicts into a human-readable report.
+of the score dicts into a human-readable report.
 """
 from __future__ import annotations
 
@@ -555,6 +556,63 @@ TEMPERAMENT_FIELDS = {
 
 # ---------------------------------------------------------- riasec for kids
 
+# Adapted Holland inventory for grades 1-4 (ages 6-9): short phrases about
+# everyday play and lessons, no words about professions and exams.
+# 4 items per scale, scale 1..5 = likes / dislikes.
+# (text, scale)
+RIASEC_K0_ITEMS = [
+    # Realistic
+    ("Собирать лего и конструкторы, мастерить своими руками", "R"),
+    ("Чинить и мастерить вещи вместе со взрослыми", "R"),
+    ("Ухаживать за растениями или животными", "R"),
+    ("Больше двигаться: бегать, прыгать, заниматься спортом", "R"),
+    # Investigative
+    ("Задавать вопросы «почему?» и искать ответы", "I"),
+    ("Рассматривать энциклопедии: космос, динозавры, море", "I"),
+    ("Разгадывать загадки и головоломки", "I"),
+    ("Делать опыты и смотреть, что получится", "I"),
+    # Artistic
+    ("Рисовать, раскрашивать, лепить", "A"),
+    ("Петь, танцевать, играть музыку", "A"),
+    ("Придумывать истории и сказки", "A"),
+    ("Выступать на сцене: спектакль, праздничный концерт", "A"),
+    # Social
+    ("Играть с малышами, заботиться о них", "S"),
+    ("Помогать дома и старшим по дому", "S"),
+    ("Утешать друга, когда ему грустно", "S"),
+    ("Играть вместе с друзьями, делиться игрушками", "S"),
+    # Enterprising
+    ("Придумывать игры и собирать друзей играть", "E"),
+    ("Продавать или менять свои поделки на ярмарке", "E"),
+    ("Уговаривать друзей сделать так, как я хочу", "E"),
+    ("Первым записываться в команду или на соревнование", "E"),
+    # Conventional
+    ("Раскладывать игрушки и книги по местам", "C"),
+    ("Собирать коллекции: машинки, наклейки, монетки", "C"),
+    ("Делать всё по порядку: сначала уроки, потом игра", "C"),
+    ("Собирать по схеме и не ошибаться", "C"),
+]
+
+# Kid-facing directions for grades 1-4: не профессии, а чем занять себя.
+KID0_FIELDS = {
+    "R": ["конструирование и лего-инженерия", "спортивные секции", "поделки и мастерские"],
+    "I": ["опыты и загадки", "энциклопедии: космос и животные", "шахматы и логические игры"],
+    "A": ["рисование и лепка", "музыка и танцы", "сказки, стихи, спектакли"],
+    "S": ["игры с малышами", "помощь взрослым и друзьям", "командные игры"],
+    "E": ["придумывать игры и вести за собой", "ярмарки и свой «магазин»", "соревнования и конкурсы"],
+    "C": ["порядок в игрушках и вещах", "коллекции по порядку", "занятия по расписанию"],
+}
+
+# First probes for grades 1-4: кружки и занятия, куда сходить с родителем.
+KID0_CIRCLES = {
+    "R": "кружок лего-конструирования, спортивная секция, мастерская поделок",
+    "I": "кружок опытов, шахматный клуб, клуб «почемучек»",
+    "A": "художественная школа, музыкальная школа, театральный кружок",
+    "S": "занятия с малышами, школьный волонтёрский отряд, спортивная команда",
+    "E": "проектные занятия, школьные конкурсы, игра «юный предприниматель»",
+    "C": "шахматный клуб, математическая школа, кружок «всё по порядку»",
+}
+
 # Adapted Holland inventory for grades 5-8 (ages 10-14): everyday wording,
 # "what do you like". 5 items per scale, scale 1..5 = likes / dislikes.
 # (text, scale)
@@ -785,6 +843,24 @@ def bank() -> dict:
             "desc": TEMPERAMENT_DESC,
             "fields": TEMPERAMENT_FIELDS,
         },
+        "riasec_k0": {
+            "title": "Что мне нравится (1–4 класс)",
+            "intro": "Выбери, насколько тебе нравится каждое занятие.",
+            "audience": "kid",
+            "grades": "1–4",
+            "est_minutes": 4,
+            "scale": [
+                {"value": 1, "label": "Совсем не нравится"},
+                {"value": 2, "label": "Не очень нравится"},
+                {"value": 3, "label": "Нейтрально"},
+                {"value": 4, "label": "Нравится"},
+                {"value": 5, "label": "Очень нравится"},
+            ],
+            "items": [{"text": t, "scale": s} for t, s in RIASEC_K0_ITEMS],
+            "scales": RIASEC_NAMES,
+            "desc": RIASEC_DESC,
+            "fields": KID0_FIELDS,
+        },
         "riasec_k1": {
             "title": "Профиль интересов (5–8 класс)",
             "intro": "Что тебе нравится делать.",
@@ -960,6 +1036,7 @@ def psychotype(scores: dict) -> dict:
 
 
 KID_ITEMS = {
+    "riasec_k0": RIASEC_K0_ITEMS,
     "riasec_k1": RIASEC_K1_ITEMS,
     "riasec_k2": RIASEC_K2_ITEMS,
 }
@@ -979,7 +1056,7 @@ def score_riasec_kids(answers: list, key: str) -> dict:
 def score_bank(key: str, payload) -> dict:
     """Route one submitted test to its scorer and return a 0..100 scores dict.
 
-    key     : bigfive / riasec / anchors / learning / riasec_k1 / riasec_k2
+    key     : bigfive / riasec / anchors / learning / riasec_k0 / riasec_k1 / riasec_k2
     payload : list of 1..5 answers in bank order, except `learning`, which
               takes {"answers": [option_index...], "seconds": float}.
 
@@ -1105,9 +1182,11 @@ def _decode_riasec(scores: dict, kid: bool = False, key: str = "") -> dict:
     c_low, s_low = ranked[-1]
     n1, n2, n_low = RIASEC_NAMES[c1], RIASEC_NAMES[c2], RIASEC_NAMES[c_low]
 
-    title = {"riasec_k1": "Профиль интересов (5–8 класс)",
+    title = {"riasec_k0": "Что мне нравится (1–4 класс)",
+             "riasec_k1": "Профиль интересов (5–8 класс)",
              "riasec_k2": "Профиль интересов (9–11 класс)"}.get(key, "Интересы (RIASEC)")
-    pools = {"riasec_k1": KID1_FIELDS, "riasec_k2": KID2_FIELDS}.get(key, RIASEC_FIELDS)
+    pools = {"riasec_k0": KID0_FIELDS, "riasec_k1": KID1_FIELDS,
+             "riasec_k2": KID2_FIELDS}.get(key, RIASEC_FIELDS)
 
     # Holland shorthand: leading letters, Latin, only the ones above "mid".
     code = "".join(c for c, s in ranked if s >= BAND_MID)[:3] or "".join(c for c, _ in ranked[:2])
@@ -1129,10 +1208,14 @@ def _decode_riasec(scores: dict, kid: bool = False, key: str = "") -> dict:
 
     recs = []
     if kid:
-        recs.append({"text": f"Первая проба: {KID1_CIRCLES[c1] if key == 'riasec_k1' else KID2_EXAMS[c1]}. "
+        # Куда пойти пробовать: для 1–4 класса это кружки и занятия,
+        # для 5–8 — кружки и олимпиады, для 9–11 — профильные экзамены.
+        circles = {"riasec_k0": KID0_CIRCLES, "riasec_k1": KID1_CIRCLES,
+                   "riasec_k2": KID2_EXAMS}.get(key, KID1_CIRCLES)
+        recs.append({"text": f"Первая проба: {circles[c1]}. "
                              f"Там видно, остаётся ли интерес к «{n1}» после первых трудностей.",
                      "tone": "good"})
-        recs.append({"text": f"Вторая линия: {KID1_CIRCLES[c2] if key == 'riasec_k1' else KID2_EXAMS[c2]}. "
+        recs.append({"text": f"Вторая линия: {circles[c2]}. "
                              f"Связка {n1} + {n2} даёт редкий профиль, а не массовый.",
                      "tone": "info"})
         if key == "riasec_k2":
@@ -1338,7 +1421,7 @@ def _decode_temperament(scores: dict) -> dict:
 def decode(key: str, scores: dict) -> dict:
     """Interpretation of any of the six test results.
 
-    key: one of bigfive / riasec / learning / anchors / riasec_k1 / riasec_k2.
+    key: one of bigfive / riasec / learning / anchors / riasec_k0 / riasec_k1 / riasec_k2.
     scores: the dict returned by the matching score_* function.
 
     Shape is the same for every test, so the UI can render it blind:

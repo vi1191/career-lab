@@ -164,6 +164,10 @@ def _row_user(row) -> dict:
         # Подтверждена ли его собственная почта. Пустая строка — нет.
         "email_confirmed_at": (row["email_confirmed_at"]
                                if "email_confirmed_at" in keys else "") or "",
+        # Для какого plan_until уже уходило напоминание о продлении.
+        # Пустая строка — не отправлялось.
+        "renewal_reminded": (row["renewal_reminded"]
+                             if "renewal_reminded" in keys else "") or "",
     }
 
 
@@ -437,6 +441,25 @@ def grant_free_plan(user_id: int, plan: str) -> dict | None:
         return None
     conn.execute("UPDATE users SET plan=?, plan_until='' WHERE id=?",
                  (plan, user_id))
+    return _row_user(conn.execute("SELECT * FROM users WHERE id=?",
+                                  (user_id,)).fetchone())
+
+
+def upgrade_plan(user_id: int, plan: str) -> dict | None:
+    """Сменить тариф без продления срока — доплата за разницу цен.
+
+    Покупатель уже оплатил год на старом тарифе; доплата (например,
+    взрослый → семейный, 1000 ₽) даёт новый тариф до конца оплаченного
+    срока. Срок намеренно не продлевается: иначе доплата 1000 ₽ выдавала бы
+    ещё один полный год. Вызывающий код создаёт заказ с пометкой upgrade
+    только когда старый тариф активен, так что сюда доплата с пустым или
+    истёкшим plan_until не должна приходить.
+    """
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        return None
+    conn.execute("UPDATE users SET plan=? WHERE id=?", (plan, user_id))
     return _row_user(conn.execute("SELECT * FROM users WHERE id=?",
                                   (user_id,)).fetchone())
 
@@ -761,6 +784,47 @@ def access_state(user: dict | None) -> dict:
     return {"ok": True}
 
 
+# ---------------------------------------------------- напоминание о продлении
+#
+# Автопродления нет — это правило продукта, а не недоделка: подписки не
+# оформляются, «забыл отписаться» не бывает. Но и молча терять доступ через
+# год нечестно: за неделю до конца оплаченного срока уходит одно письмо,
+# а на экране закрытого аккаунта есть кнопка «продлить».
+
+RENEWAL_REMINDER_DAYS = 7
+
+
+def renewal_due(user: dict | None) -> bool:
+    """Пора ли напомнить о продлении тарифа.
+
+    Одно письмо на оплаченный срок: отметка хранит дату plan_until, для
+    которой напоминание уже уходило. Оплатили новый год — plan_until
+    изменился, и напоминание снова актуально.
+    """
+    if not user:
+        return False
+    if (user.get("role") or "user") == "owner":
+        return False
+    plan = user.get("plan") or ""
+    until = (user.get("plan_until") or "").strip()[:10]
+    if plan not in ("adult", "family") or not until:
+        return False
+    if (user.get("renewal_reminded") or "").strip()[:10] == until:
+        return False
+    try:
+        left = (datetime.strptime(until, "%Y-%m-%d").date() - date.today()).days
+    except ValueError:
+        return False
+    return 0 <= left <= RENEWAL_REMINDER_DAYS
+
+
+def mark_renewal_reminded(user_id: int, until: str) -> None:
+    """Запомнить, для какого срока напоминание уже отправлено."""
+    conn = db._connect()
+    conn.execute("UPDATE users SET renewal_reminded=? WHERE id=?",
+                 ((until or "").strip()[:10], user_id))
+
+
 # -------------------------------------------- коды подтверждения (ребёнок <14)
 #
 # Схема для младше 14: два независимых 4-значных кода.
@@ -815,6 +879,35 @@ def create_parent_codes(user_id: int) -> dict | None:
          _hash_parent_code(user_id, parent_code, "parent"),
          parent_email, now, expires))
     return {"child": child_code, "parent": parent_code}
+
+
+def set_parent_email(user_id: int, email: str) -> bool:
+    """Исправить почту родителя до подтверждения согласия. True — записано.
+
+    Опечатка в адресе делала аккаунт младше 14 мёртвым: код согласия уходил
+    не туда, а поменять его было негде — и ребёнок оставался без доступа.
+    Менять адрес можно, пока согласие не подтверждено; после подтверждения
+    он уже не нужен и не меняется. Новый код отправляется вызывающим кодом
+    (он же пересоздаёт коды в parent_codes).
+    """
+    value = (email or "").strip().lower()[:120]
+    if not value or "@" not in value:
+        return False
+    local, _, domain = value.partition("@")
+    if not local or "." not in domain:
+        return False
+    conn = db._connect()
+    row = conn.execute("SELECT parent_confirmed_at FROM users WHERE id=?",
+                       (user_id,)).fetchone()
+    if not row or row["parent_confirmed_at"]:
+        # Нет аккаунта — нет и смены; согласие уже подтверждено — поздно.
+        return False
+    conn.execute("UPDATE users SET parent_email=? WHERE id=?", (value, user_id))
+    # Копия адреса живёт в строке кодов: обновляем и её, иначе пересылка
+    # ушла бы на старый адрес.
+    conn.execute("UPDATE parent_codes SET parent_email=? WHERE user_id=?",
+                 (value, user_id))
+    return True
 
 
 def _check_code(user_id: int, code: str, kind: str) -> dict | None:
@@ -974,15 +1067,23 @@ _LOCK = threading.Lock()
 LOCK_SECONDS = 5 * 60
 MAX_TRIES = 20
 
+# Ввод кодов подтверждения (4 цифры). Код живёт сутки, и без лимита его
+# можно перебрать: 10 000 вариантов — это часы, а не века. Порог строже,
+# чем у пароля, но честному человеку его хватает: 10 попыток за 15 минут —
+# это уже не опечатка, а подбор.
+CODE_MAX_TRIES = 10
+CODE_LOCK_SECONDS = 15 * 60
 
-def locked_out(key: str) -> int:
+
+def locked_out(key: str, limit: int = MAX_TRIES,
+               window: int = LOCK_SECONDS) -> int:
     now = time.time()
     with _LOCK:
-        tries = [t for t in _ATTEMPTS.get(key, []) if now - t < LOCK_SECONDS]
+        tries = [t for t in _ATTEMPTS.get(key, []) if now - t < window]
         _ATTEMPTS[key] = tries
-        if len(tries) < MAX_TRIES:
+        if len(tries) < limit:
             return 0
-        return int(LOCK_SECONDS - (now - tries[0])) + 1
+        return int(window - (now - tries[0])) + 1
 
 
 def note_attempt(key: str, failed: bool):

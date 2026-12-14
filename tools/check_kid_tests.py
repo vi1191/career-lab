@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORT = 8027
 BASE = f"http://127.0.0.1:{PORT}/"
 EMAIL = "kid-test@example.com"
+EMAIL_JUNIOR = "kid7-test@example.com"
 PASSWORD = "kidpass123"
 
 
@@ -98,6 +99,24 @@ def main() -> int:
               sorted(bank_kid.keys()) == ["riasec_k1", "riasec_k2"],
               str(sorted(bank_kid.keys())))
 
+        # Второй ребёнок: 7 лет (1–4 класс). По возрасту положен только
+        # младший набор — формулировки про профессии и ЕГЭ ему не по адресу.
+        api("/api/auth/register", {"email": EMAIL_JUNIOR, "password": PASSWORD,
+                                   "name": "Нина", "birth_date": "2019-06-01",
+                                   "consent_data": True, "consent_news": False,
+                                   "parent_email": "parent2@example.com"})
+        row2 = conn.execute("SELECT id FROM users WHERE email=?",
+                            (EMAIL_JUNIOR,)).fetchone()
+        uid2 = row2["id"]
+        conn.execute("UPDATE users SET email_confirmed_at=datetime('now'), "
+                     "parent_confirmed_at=datetime('now') WHERE id=?", (uid2,))
+        token2 = accounts.new_session(uid2)
+        bank_junior = api("/api/tests", token=token2)
+        print("  банк младшего:", sorted(bank_junior.keys()))
+        check("сервер отдаёт 7-летнему только младший набор",
+              sorted(bank_junior.keys()) == ["riasec_k0"],
+              str(sorted(bank_junior.keys())))
+
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(bypass_csp=True, viewport={"width": 1400, "height": 900})
@@ -134,6 +153,29 @@ def main() -> int:
                   "")
             check("нет недоступных карточек со взрослыми наборами",
                   "Недоступен" not in body, "")
+
+            # Второй ребёнок: 7 лет. Заголовок и карточка — для 1–4 класса.
+            page.click("#logoutBtn")
+            page.wait_for_timeout(1500)
+            page.click("#guestLogin")
+            page.wait_for_timeout(400)
+            page.fill("#authEmail", EMAIL_JUNIOR)
+            page.fill("#authPassword", PASSWORD)
+            page.click("#authSubmit")
+            page.wait_for_timeout(1500)
+            page.evaluate("() => { const b = document.querySelector('[data-view=tests]');"
+                          " if (b) b.click(); }")
+            page.wait_for_timeout(1500)
+            hdr2 = page.evaluate(
+                "() => { const h = document.querySelector('#testCards .testGroupHdr');"
+                " return h ? h.textContent : null; }")
+            cards2 = page.evaluate(
+                "() => [...document.querySelectorAll('#testCards .testCard .t')]"
+                ".map((e) => e.textContent)")
+            check("заголовок «Школьник (1–4 класс)»",
+                  hdr2 == "Школьник (1–4 класс)", str(hdr2))
+            check("карточка младшего набора",
+                  cards2 == ["Что мне нравится · 1–4 класс"], str(cards2))
             page.screenshot(path=str(ROOT / "tools" / "shots" / "kid_tests.png"),
                             full_page=False)
             browser.close()

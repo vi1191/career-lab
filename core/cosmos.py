@@ -590,6 +590,9 @@ def _birth_block(prof: dict, jd: float, lst: float,
         "lon": lon,
         "utc": utc,
         "local_str": local_str,
+        # Пустое время рождения в анкете — расчётное (14:00). Флаг нужен
+        # интерфейсу, чтобы не показывать его как настоящее время.
+        "time_known": bool((b.get("time") or "").strip()),
         "fire": {"lat": lat, "lon": lon},
         "ascendant": {"lon": round(ang["asc"], 3), "sign": asc["sign"],
                       "degree": asc["degree"], "symbol": asc["symbol"],
@@ -705,6 +708,7 @@ def cosmos(prof: dict, date_iso: str | None = None, time_str: str | None = None,
         "profile": {
             "id": prof.get("id"), "name": b.get("name"),
             "date": d.isoformat(), "time": f"{hh:02d}:{mm:02d}",
+            "time_known": bool((b.get("time") or "").strip()),
             "place": b.get("place"), "lat": lat, "lon": lon, "utc": utc,
             "gender": b.get("gender"),
         },

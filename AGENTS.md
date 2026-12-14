@@ -81,10 +81,11 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/space.py` | `scene` (планеты и горизонт) |
 | `core/cosmos.py` | `cosmos` (payload вкладки «Космос») |
 | `core/professions.py` | `match`, `tree_for`, `get_directions` |
-| `core/tests.py` | `bank` (бланки), `score_bank`, `decode` |
+| `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `save_profile`, `list_profiles` |
-| `core/accounts.py` | `register`, `authenticate`, `access_state` |
+| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit` |
+| `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `mark_paid` |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы) |
 
@@ -100,7 +101,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
 | Аккаунты и блокировка | `showAuth`, `hideAuth`, `setAuthMode`, `renderAccount`, `renderBlocked`, `paintParentBlock`, `startLive`, `refreshLive` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
-| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout` |
+| Гость и оплата | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers`, `startCheckout`, `paintOrder`, `startUpgrade` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Утилиты | `apiFail`, `askConfirm`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
 
@@ -203,6 +204,14 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 «Быстрая проверка», «Быстрая проверка + вкладки», «Запуск сервера» —
 `.vscode/tasks.json`.
 
+**Тарифы, согласие родителя, детские тесты:**
+
+```
+.venv\Scripts\python.exe tools\check_upgrade.py        # доплата adult → family, напоминание о продлении
+.venv\Scripts\python.exe tools\check_parent_email.py   # смена почты родителя, лимит подбора кодов
+.venv\Scripts\python.exe tools\check_kid_tests.py      # наборы по возрасту, карточки 1–4 класса
+```
+
 `smoke.py` сверяет карту с кодом (`tools/check_agents.py`): каждое имя функции
 и каждый путь из этого файла обязаны существовать. Переименовали функцию и не
 поправили карту — smoke упадёт и покажет, где расхождение. Поэтому карту
@@ -219,6 +228,8 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Колесо матрицы статично: за секунду покоя ни одной перерисовки (флаг `dirty`).
 - В свёртке матрицы складываются **уже свёрнутые** числа; вычитания 22 нет.
 - Статус «оплачено» ставит сервер только после перепроверки платежа в ЮKassa.
+- Доплата adult → family меняет только тариф: срок не продлевается
+  (`accounts.upgrade_plan`), и вебхук по заказу с `upgrade` не зовёт `grant_plan`.
 - Обновление на сервере: запускать `deploy/install.sh` из клона репозитория,
   не из `/opt/careerlab` (иначе старый код копируется сам в себя).
 - После изменений UI прогонять соответствующий `tools\check_*.py`, а не

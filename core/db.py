@@ -78,7 +78,11 @@ CREATE TABLE IF NOT EXISTS users (
     -- не подтверждена. Для 14+ это и есть активация: пока пусто, доступ
     -- закрыт, а оплата тем более. Младше 14 школьный тариф работает и без
     -- отметки — их активирует код родителя.
-    email_confirmed_at TEXT
+    email_confirmed_at TEXT,
+    -- Напоминание о продлении тарифа: для какого plan_until уже уходило
+    -- письмо. Пусто — не отправлялось. Оплатили новый год — plan_until
+    -- изменился, и напоминание снова актуально (см. accounts.renewal_due).
+    renewal_reminded TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
@@ -238,6 +242,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
     if "email_confirmed_at" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN email_confirmed_at TEXT")
+
+    # Напоминание о продлении тарифа. У старых аккаунтов колонки нет — и это
+    # правильно: напоминание ещё не отправлялось, оно уйдёт при приближении
+    # срока (см. accounts.renewal_due).
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "renewal_reminded" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN renewal_reminded TEXT")
 
     # Коды подтверждения: схема сменилась с одного 4-значного кода на два
     # независимых (ребёнку и родителю). Старая таблица с колонкой code_hash

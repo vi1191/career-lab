@@ -195,6 +195,12 @@ def main() -> int:
                   "поле родительского кода видно")
             txt = page.text_content("#parentNoteText") or ""
             check("два кода" in txt, "текст про два кода")
+            # Опечатку в адресе родителя можно исправить до подтверждения:
+            # блок есть в профиле, пока согласие не засчитано.
+            check(page.is_visible("#parentEmailBox"),
+                  "видна смена почты родителя")
+            check(page.is_visible("#parentEmailInput"),
+                  "поле новой почты родителя видно")
             kid = codes_from_log(data_dir, "kid@example.test")
             parent_codes = codes_from_log(data_dir, "parent@example.test")
             check(bool(kid.get("child_code")), "код ребёнка в журнале")

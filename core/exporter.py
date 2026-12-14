@@ -45,7 +45,7 @@ def _profile_lines(prof: dict) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = [
         ("Имя", b.get("name") or ""),
         ("Дата рождения", b.get("date") or ""),
-        ("Время рождения", b.get("time") or ""),
+        ("Время рождения", b.get("time") or "не указано"),
         ("Место рождения", b.get("place") or ""),
         ("Часовой пояс", f"UTC+{b.get('utc')}" if b.get("utc") is not None else ""),
         ("Согласованность", prof.get("verdict") or ""),
@@ -141,7 +141,7 @@ def to_docx(prof: dict) -> bytes:
     name = b.get("name") or "Анкета"
     body: list[str] = [
         _docx_par(f"Портрет: {name}", bold=True, size=36, after=160),
-        _docx_par(f"{b.get('date') or ''} · {b.get('time') or ''} · "
+        _docx_par(f"{b.get('date') or ''} · {b.get('time') or 'время не указано'} · "
                   f"{b.get('place') or ''}", after=240),
         _docx_par(str(prof.get("verdict") or ""), after=240),
     ]

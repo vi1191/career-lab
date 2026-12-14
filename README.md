@@ -1246,6 +1246,9 @@ DOM-дамп о canvas не говорит ничего: пустой холст
 .venv\Scripts\python.exe tools\check_legal.py       # оферта, политика, реквизиты, согласия, заказ
 .venv\Scripts\python.exe tools\check_guest.py       # регистрация после анкеты: предпросмотр, сохранение
 .venv\Scripts\python.exe tools\check_limits.py      # лимит тарифа: сколько анкет и взрослых
+.venv\Scripts\python.exe tools\check_upgrade.py     # доплата adult → family, напоминание о продлении
+.venv\Scripts\python.exe tools\check_parent_email.py # почта родителя, лимит подбора кодов
+.venv\Scripts\python.exe tools\check_kid_tests.py   # наборы по возрасту, карточки 1–4 класса
 .venv\Scripts\python.exe tools\check_payments.py    # оплата: разбор уведомления, поддельный вебхук
 .venv\Scripts\python.exe tools\check_reset.py       # сброс пароля по ссылке, удаление аккаунта
 .venv\Scripts\python.exe tools\check_hosting.py     # тариф и оплата: смена, дата, тревога

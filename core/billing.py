@@ -84,6 +84,20 @@ def per_month(plan: str) -> int:
     return round(price(plan) / 12)
 
 
+def upgrade_price(plan: str, from_plan: str) -> int:
+    """Доплата при переходе с одного платного тарифа на другой.
+
+    Считается как разница годовых цен: взрослый → семейный = 2490 − 1490 =
+    1000 ₽. В тестовом режиме (KL_TEST_PRICE=1) цены обоих тарифов равны
+    1 ₽ и разница была бы нулевой, а нулевой платёж ЮKassa не принимает —
+    поэтому в тестовом режиме доплата тоже 1 ₽: путь оплаты можно прогнать.
+    """
+    diff = price(plan) - price(from_plan)
+    if _test_price() is not None:
+        return max(1, diff)
+    return max(0, diff)
+
+
 def new_order_id() -> str:
     return "o_" + secrets.token_hex(6)
 
@@ -108,13 +122,23 @@ def _append(row: dict, when: datetime | None = None):
 
 
 def create(plan: str, cid: str = "", email: str = "",
-           user_id: int | None = None) -> dict:
-    """Завести заказ. Статус created — доступ ещё не выдан."""
+           user_id: int | None = None, amount: int | None = None,
+           upgrade: bool = False) -> dict:
+    """Завести заказ. Статус created — доступ ещё не выдан.
+
+    amount — цена заказа (по умолчанию price(plan)). upgrade=True помечает
+    заказ доплатой за переход на новый тариф: срок уже оплачен старым
+    тарифом, поэтому вебхук по такому заказу меняет тариф, но не продлевает
+    год (см. accounts.upgrade_plan).
+    """
     if plan not in PLANS:
         raise ValueError(f"нет такого тарифа: {plan}")
     row = {"t": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-           "order": new_order_id(), "plan": plan, "price": price(plan),
+           "order": new_order_id(), "plan": plan,
+           "price": int(amount) if amount is not None else price(plan),
            "status": "created"}
+    if upgrade:
+        row["upgrade"] = True
     if cid:
         row["cid"] = cid
     if email:

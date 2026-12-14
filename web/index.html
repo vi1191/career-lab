@@ -70,6 +70,11 @@
       <a id="adminLink" class="ghost" href="/admin" target="_blank" rel="noopener"
          title="Консоль управления: нагрузка, статистика, оплата" hidden
          style="font-size:11px;padding:3px 8px;text-decoration:none;" data-i18n="nav.admin">Консоль</a>
+      <!-- Доплата adult → family: видна, пока взрослый тариф оплачен и
+           действует. Сумму подставляет сервер (auth.upgrade.amount). -->
+      <button id="upgradeBtn" class="ghost" hidden
+              title="Перейти на семейный тариф с доплатой разницы"
+              style="font-size:11px;padding:3px 8px;">Семейный</button>
       <span id="accountEmail"></span>
       <button id="logoutBtn" class="ghost" style="font-size:11px;padding:3px 8px;" data-i18n="nav.logout">Выйти</button>
     </span>
@@ -106,6 +111,12 @@
            бесплатное нажатие. -->
       <button type="button" class="primary" id="blockedSchool" hidden>
         Школьный тариф — бесплатно
+      </button>
+      <!-- Прямая оплата/продление своего тарифа: для «nopay» и «expired»
+           человек уже выбрал тариф, и вести его на витрину — лишний шаг.
+           Показывает renderBlocked, подпись ставит по причине. -->
+      <button type="button" class="primary" id="blockedPay" hidden>
+        Оплатить тариф
       </button>
       <button type="button" class="ghost" id="blockedBack">Вернуться в профиль</button>
       <button type="button" class="ghost" id="blockedLogout">Выйти</button>
@@ -145,7 +156,8 @@
         <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
       </p>
       <label><span data-i18n="profile.birthTime">Время рождения</span>
-        <input name="time" type="time" required>
+        <input name="time" type="time"
+               title="Необязательно: если не помните время — оставьте пустым">
       </label>
       <label><span data-i18n="profile.country">Страна</span>
         <!-- Поиск по буквам: человек пишет название, datalist подсказывает.
@@ -204,11 +216,34 @@
       </label>
       <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
       <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
+      <!-- Смена почты родителя: опечатка в адресе раньше запирала аккаунт
+           младше 14 навсегда — код согласия уходил не туда. Пока согласие
+           не подтверждено, адрес можно исправить; блок показывает сервер
+           (только для аккаунтов младше 14 без подтверждения). -->
+      <div id="parentEmailBox" hidden style="margin-top:12px">
+        <p class="hint" style="margin:0 0 6px">
+          Письмо родителю не пришло или адрес указан с ошибкой? Исправьте —
+          код согласия отправится заново на новый адрес.
+        </p>
+        <label class="codeLabel">
+          <span>Почта родителя</span>
+          <input id="parentEmailInput" type="email" placeholder="name@example.ru"
+                 autocomplete="email">
+        </label>
+        <button type="button" class="ghost" id="parentEmailSave">
+          Сохранить и отправить код заново
+        </button>
+        <p class="hint" id="parentEmailMsg" hidden style="margin:8px 0 0"></p>
+      </div>
     </div>
 
     <div class="hint">
-      <b>Время важно.</b> Сдвиг на час может сменить асцендент —
-      приложение показывает, насколько вывод устойчив.
+      <b>Зачем время рождения.</b> По времени считают асцендент (восходящий
+      знак — «вас видят другие»), MC (вершина 10 дома — карьера и роль) и
+      точное положение Луны. Ошибка в час меняет асцендент, поэтому приложение
+      показывает, насколько вывод устойчив.
+      <br><b>Не помните время — оставьте поле пустым.</b> Это не мешается:
+      расчёт неба пойдёт на 14:00, а асцендент, MC и Луна будут приблизительными.
     </div>
   </aside>
 
