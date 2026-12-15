@@ -811,7 +811,7 @@ table.sens td:first-child { color: inherit; width: auto; }
 .peopleActions { display: flex; gap: 9px; margin-bottom: 14px; flex-wrap: wrap; }
 
 /* Связь аккаунтов внутри семьи: родитель видит анкеты и результаты тестов
-   ребёнка, ребёнок подтверждает приглашение кодом из письма. */
+   ребёнка, ребёнок принимает приглашение в своём аккаунте. */
 .familyBlock {
   margin: 0 0 16px; padding: 13px 14px; border-radius: 13px;
   border: 1px solid var(--line);
@@ -829,12 +829,13 @@ table.sens td:first-child { color: inherit; width: auto; }
 .familyBtns button { font-size: 12px; padding: 5px 10px; }
 .familyBlock .codeLabel { display: block; margin: 10px 0 8px; }
 .familyBlock button.primary, .familyBlock button.ghost { margin-top: 6px; }
-/* Код приглашения — четыре компактные клетки: на всю ширину блока они
-   выглядели как поля для длинного текста, а цифра в каждой одна. */
-#familyCode { width: auto; max-width: 220px; }
-#familyCode .codeDigit {
-  flex: 0 0 48px; width: 48px; font-size: 18px; padding: 7px 0;
+/* Поле почты ребёнка — обычное короткое поле, а не во всю ширину блока:
+   раньше оно наследовало стиль клеток кода (капсом по центру). */
+#familyEmail {
+  width: 240px; max-width: 100%; letter-spacing: 0;
+  font-size: 14px; font-weight: 400; text-align: left; padding: 8px 10px;
 }
+.familyJoinBtns { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Плашка «открыта анкета из семьи» — сверху профиля. */
 .familyViewBar {
   display: flex; align-items: center; justify-content: space-between;

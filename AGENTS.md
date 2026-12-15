@@ -91,7 +91,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша) |
-| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite`, `family_join`, `family_state`, `family_children`, `family_can_view`, `family_unlink` |
+| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite`, `family_accept`, `family_decline`, `family_links_count` (предел `FAMILY_MAX_LINKS`), `family_state`, `family_children`, `family_can_view`, `family_unlink` |
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink` |

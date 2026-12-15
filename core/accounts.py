@@ -1000,21 +1000,36 @@ def parent_codes_state(user_id: int) -> dict:
 
 # ------------------------------------------------------------------ семья
 
-# Срок жизни приглашения: код живёт сутки, как и коды подтверждения.
-FAMILY_INVITE_HOURS = 24
+# Приглашение ждёт в аккаунте ребёнка, пока он его не примет или не
+# отклонит: срока у него нет, поэтому «просроченных» приглашений не бывает.
+
+# Сколько чужих аккаунтов можно подключить к одной семье. Тариф обещает
+# «до восьми детей», и без счётчика приглашать можно было бесконечно:
+# подключить, отключить, подключить следующего — и так любое число людей
+# получало данные за одну оплату.
+FAMILY_MAX_LINKS = 8
 
 
-def _hash_family_code(child_id: int, code: str) -> str:
-    """Отпечаток кода приглашения. Привязан к аккаунту ребёнка."""
-    return hashlib.sha256(f"{child_id}:family:{code}".encode("utf-8")).hexdigest()
+def family_links_count(parent: dict | None) -> int:
+    """Сколько аккаунтов уже привязано к семье (приглашённые и принятые)."""
+    if not parent:
+        return 0
+    conn = db._connect()
+    row = conn.execute("SELECT COUNT(*) AS n FROM family_links WHERE parent_id=?",
+                       (parent["id"],)).fetchone()
+    return int(row["n"]) if row else 0
 
 
 def family_invite(parent: dict, child_email: str) -> dict | None:
     """Пригласить аккаунт ребёнка в семью родителя.
 
-    Возвращает {"code": "1234", "child_email": ..., "again": bool} — код
-    уходит ребёнку письмом, он вводит его у себя в аккаунте. None — приглашение
-    невозможно: нет такого аккаунта, это свой аккаунт или уже подключён.
+    Приглашение появляется в аккаунте ребёнка (вкладка «Семья»): он сам
+    решает — принять или отклонить. Код из письма больше не нужен: согласие
+    даёт сам вошедший в аккаунт человек, а не тот, кто знает его почту.
+
+Возвращает {"child_email": ..., "again": bool} или {"error": "..."} —
+    нет такого аккаунта, это свой аккаунт, уже подключён или мест в семье
+    больше нет.
     """
     email = (child_email or "").strip().lower()
     bad = check_email(email)
@@ -1029,59 +1044,60 @@ def family_invite(parent: dict, child_email: str) -> dict | None:
     row = conn.execute("SELECT * FROM family_links WHERE child_id=?",
                        (child["id"],)).fetchone()
     now = _now()
-    code = _new_4digit()
-    expires = (datetime.now() + timedelta(hours=FAMILY_INVITE_HOURS)
-               ).strftime("%Y-%m-%dT%H:%M:%S")
     if row:
         if row["status"] == "confirmed":
             return None
-        # Повторная отправка: новый код вместо прежнего, срок считается
-        # от новой отправки.
+        # Повторная отправка: приглашение обновляется, ждёт ребёнка заново.
         conn.execute(
-            """UPDATE family_links SET parent_id=?, code_hash=?, status='pending',
-               created_at=?, confirmed_at=NULL WHERE child_id=?""",
-            (parent["id"], _hash_family_code(child["id"], code), now,
-             child["id"]))
+            """UPDATE family_links SET parent_id=?, status='pending',
+               created_at=?, confirmed_at=NULL, code_hash=NULL WHERE child_id=?""",
+            (parent["id"], now, child["id"]))
         again = True
     else:
+        # Место в семье кончается: иначе «подключить, отключить, подключить
+        # следующего» отдавало бы данные любому числу людей за одну оплату.
+        if family_links_count(parent) >= FAMILY_MAX_LINKS:
+            return {"error": f"в семье уже {FAMILY_MAX_LINKS} подключённых "
+                             "аккаунтов — это предел тарифа. Отключите "
+                             "лишние, чтобы пригласить другого."}
         conn.execute(
             """INSERT INTO family_links
                (parent_id, child_id, code_hash, status, created_at, confirmed_at)
-               VALUES (?,?,?,?,?,NULL)""",
-            (parent["id"], child["id"],
-             _hash_family_code(child["id"], code), "pending", now))
+               VALUES (?,?,NULL,?,?,NULL)""",
+            (parent["id"], child["id"], "pending", now))
         again = False
-    # Отдельной колонки под срок нет: он вычисляется из created_at.
-    return {"code": code, "child_email": email, "again": again,
-            "expires_at": expires}
+    return {"child_email": email, "again": again}
 
 
-def family_join(child: dict, code: str) -> dict | None:
-    """Ребёнок подтверждает приглашение родителя своим кодом.
+def family_accept(child: dict) -> dict | None:
+    """Ребёнок принимает приглашение, которое ждёт в его аккаунте.
 
-    None — кода нет, он истёк или приглашения не было.
+    None — приглашения нет: оно уже подтверждено, отклонено или не было.
     """
     if not child:
         return None
-    code = (code or "").strip()
-    if not code.isdigit() or len(code) != 4:
-        return None
     conn = db._connect()
-    row = conn.execute("SELECT * FROM family_links WHERE child_id=?",
-                       (child["id"],)).fetchone()
-    if not row or not row["code_hash"]:
-        return None
-    if datetime.now() > datetime.strptime(row["created_at"],
-                                          "%Y-%m-%dT%H:%M:%S") + timedelta(
-                                              hours=FAMILY_INVITE_HOURS):
-        return None
-    if row["code_hash"] != _hash_family_code(child["id"], code):
+    row = conn.execute(
+        "SELECT * FROM family_links WHERE child_id=? AND status='pending'",
+        (child["id"],)).fetchone()
+    if not row:
         return None
     now = _now()
     conn.execute(
         """UPDATE family_links SET status='confirmed', confirmed_at=?,
            code_hash=NULL WHERE child_id=?""", (now, child["id"]))
     return {"parent_id": row["parent_id"], "confirmed_at": now}
+
+
+def family_decline(child: dict) -> bool:
+    """Ребёнок отклоняет приглашение. True — приглашение было и убрано."""
+    if not child:
+        return False
+    conn = db._connect()
+    cur = conn.execute(
+        "DELETE FROM family_links WHERE child_id=? AND status='pending'",
+        (child["id"],))
+    return cur.rowcount > 0
 
 
 def family_state(user: dict | None) -> dict:

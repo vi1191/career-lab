@@ -1288,7 +1288,7 @@ async function renderFamily() {
       const tests = (prof && prof.tests) || [];
       let what;
       if (!confirmed) {
-        what = " · ждём подтверждения кодом";
+        what = " · ждём, пока ребёнок примет приглашение";
       } else if (!prof) {
         what = " · анкета ещё не заполнена";
       } else if (tests.length) {
@@ -1311,8 +1311,8 @@ async function renderFamily() {
     if (!rows.length) {
       rows.push('<p class="note">Пока никто не подключён. '
         + (isFamily
-            ? "Впишите почту ребёнка — он получит письмо с кодом и введёт его "
-              + "в своём аккаунте."
+            ? "Впишите почту ребёнка — приглашение появится в его аккаунте, "
+              + "на вкладке «Семья», и он сам его примет."
             : "Подключить аккаунт ребёнка можно на семейном тарифе.")
         + "</p>");
     }
@@ -1339,7 +1339,7 @@ async function renderFamily() {
       note.textContent = "Родитель " + (invited.parent_name
         ? invited.parent_name + " (" + invited.parent_email + ")"
         : invited.parent_email)
-        + " пригласил ваш аккаунт в семью. Введите код из письма — после "
+        + " пригласил ваш аккаунт в семью. Примите приглашение — после "
         + "этого родитель увидит вашу анкету и результаты тестов.";
     }
   }
@@ -1368,43 +1368,48 @@ async function renderFamily() {
       } finally { inviteBtn.disabled = false; }
     };
   }
-  const joinBtn = $("#familyJoinBtn");
-  if (joinBtn && !joinBtn.dataset.bound) {
-    joinBtn.dataset.bound = "1";
-    const box = $("#familyCode");
-    const cells = box ? Array.from(box.querySelectorAll(".codeDigit")) : [];
-    const code = () => cells.map((c) => c.value).join("");
-    cells.forEach((cell, i) => {
-      cell.addEventListener("input", () => {
-        cell.value = cell.value.replace(/\D/g, "").slice(0, 1);
-        if (cell.value && i < cells.length - 1) cells[i + 1].focus();
-      });
-      cell.addEventListener("keydown", (ev) => {
-        if (ev.key === "Backspace" && !cell.value && i > 0) {
-          cells[i - 1].value = "";
-          cells[i - 1].focus();
-        } else if (ev.key === "Enter") {
-          joinBtn.click();
-        }
-      });
-    });
-    joinBtn.onclick = async () => {
+  // Приглашение ждёт в аккаунте ребёнка: он принимает его или отклоняет
+  // одной кнопкой, код из письма больше не нужен.
+  const acceptBtn = $("#familyAcceptBtn");
+  if (acceptBtn && !acceptBtn.dataset.bound) {
+    acceptBtn.dataset.bound = "1";
+    acceptBtn.onclick = async () => {
       const msg = $("#familyMsg");
-      joinBtn.disabled = true;
+      acceptBtn.disabled = true;
       try {
-        const r = await api.post("/api/family/join", { code: code() });
+        const r = await api.post("/api/family/accept", {});
         if (r && r.ok) {
-          // Состояние связей обновляем сразу: блок ввода кода исчезает,
-          // список семьи показывает подтверждённого ребёнка.
+          // Состояние связей обновляем сразу: блок приглашения исчезает,
+          // список семьи показывает подключённого родителя.
           auth.family = r.family || null;
           renderAccount();
           notify("Аккаунт подключён к семье");
           await renderFamily();
         }
       } catch (e) {
-        notify(e.message || "код не подошёл", true);
+        notify(e.message || "не получилось принять приглашение", true);
         if (msg) { msg.textContent = e.message; msg.hidden = false; }
-      } finally { joinBtn.disabled = false; }
+      } finally { acceptBtn.disabled = false; }
+    };
+  }
+  const declineBtn = $("#familyDeclineBtn");
+  if (declineBtn && !declineBtn.dataset.bound) {
+    declineBtn.dataset.bound = "1";
+    declineBtn.onclick = async () => {
+      const msg = $("#familyMsg");
+      declineBtn.disabled = true;
+      try {
+        const r = await api.post("/api/family/decline", {});
+        if (r && r.ok) {
+          auth.family = r.family || null;
+          renderAccount();
+          notify("Приглашение отклонено");
+          await renderFamily();
+        }
+      } catch (e) {
+        notify(e.message || "не получилось отклонить приглашение", true);
+        if (msg) { msg.textContent = e.message; msg.hidden = false; }
+      } finally { declineBtn.disabled = false; }
     };
   }
 }

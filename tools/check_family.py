@@ -12,15 +12,12 @@ r"""Проверка связи аккаунтов внутри семьи и в
 from __future__ import annotations
 
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _harness  # noqa: E402  общий каркас: сервер, клиент, счётчик провалов
-
-RE_FAMILY_CODE = re.compile(r"family_code=(\d{4})")
 
 
 def main() -> int:
@@ -84,13 +81,13 @@ def main() -> int:
                         cookie=jar_mat)
         _harness.check(st == 200 and r.get("ok"),
                        f"приглашение отправлено (код {st}, {r})")
-        code = ""
-        for line in srv.mail_text().splitlines():
-            if "rebenok@example.test" in line:
-                m = RE_FAMILY_CODE.search(line)
-                if m:
-                    code = m.group(1)
-        _harness.check(bool(code), f"код приглашения ушёл ребёнку ({code!r})")
+        # Письмо — только уведомление: кода в нём больше нет, а само
+        # приглашение ждёт в аккаунте ребёнка.
+        mail = srv.mail_text()
+        _harness.check("rebenok@example.test" in mail,
+                       "письмо о приглашении ушло ребёнку")
+        _harness.check("family_code=" not in mail,
+                       "кода в письме нет — принимать в аккаунте")
 
         # Свой аккаунт пригласить нельзя, чужого — тоже.
         st, r, _ = call("/api/family/invite", {"email": "mat@example.test"},
@@ -107,16 +104,37 @@ def main() -> int:
                         cookie=jar_kid2)
         _harness.check(st == 403, f"ребёнок не приглашает сам (код {st})")
 
-        # ------------------------------------------------------ подтверждение
-        print("\n-- подтверждение кодом --")
+        # -------------------------------------------------- принятие в аккаунте
+        print("\n-- приглашение в аккаунте ребёнка --")
         st, r, _ = call("/api/family", cookie=jar_kid)
         _harness.check(bool((r or {}).get("invited")),
                        "ребёнок видит приглашение")
-        st, r, _ = call("/api/family/join", {"code": "0000"}, cookie=jar_kid)
-        _harness.check(st == 400, f"неверный код отклонён (код {st})")
-        st, r, _ = call("/api/family/join", {"code": code}, cookie=jar_kid)
+
+        # Отклонение: связь не создаётся, приглашение исчезает.
+        st, r, _ = call("/api/family/decline", {}, cookie=jar_kid)
         _harness.check(st == 200 and r.get("ok"),
-                       f"код принят (код {st}, {r})")
+                       f"ребёнок отклонил приглашение (код {st})")
+        st, r, _ = call("/api/family", cookie=jar_kid)
+        _harness.check(not (r or {}).get("invited"),
+                       "после отказа приглашения нет")
+        st, r, _ = call(f"/api/profiles/{pid}", cookie=jar_mat)
+        _harness.check(st == 404,
+                       f"после отказа родитель анкету не видит (код {st})")
+        st, r, _ = call("/api/family/accept", {}, cookie=jar_kid)
+        _harness.check(st == 400, f"без приглашения принять нельзя (код {st})")
+
+        # Родитель приглашает снова, ребёнок принимает. Отклонённое
+        # приглашение удалено, поэтому это свежая строка связи.
+        st, r, _ = call("/api/family/invite", {"email": "rebenok@example.test"},
+                        cookie=jar_mat)
+        _harness.check(st == 200 and r.get("ok") and not r.get("again"),
+                       f"приглашение после отказа отправлено заново (код {st}, {r})")
+        st, r, _ = call("/api/family", cookie=jar_kid)
+        _harness.check(bool((r or {}).get("invited")),
+                       "ребёнок снова видит приглашение")
+        st, r, _ = call("/api/family/accept", {}, cookie=jar_kid)
+        _harness.check(st == 200 and r.get("ok"),
+                       f"ребёнок принял приглашение (код {st}, {r})")
 
         st, r, _ = call(f"/api/profiles/{pid}", cookie=jar_mat)
         _harness.check(st == 200,
@@ -196,6 +214,10 @@ def main() -> int:
                                "в семье видно, какие тесты прошёл ребёнок")
                 _harness.check(page.is_visible("#familyInvite"),
                                "родителю видно поле приглашения")
+                # Поле почты — короткое, а не во всю ширину блока.
+                box = page.locator("#familyEmail").bounding_box() or {}
+                _harness.check(box.get("width", 0) < 400,
+                               f"поле почты компактное ({box.get('width', 0):.0f} px)")
                 # Ошибка приглашения видна: раньше она уходила в скрытый
                 # #familyMsg, и человек думал, что ничего не вышло.
                 page.fill("#familyEmail", "net@example.test")
@@ -232,6 +254,79 @@ def main() -> int:
         st, r, _ = call(f"/api/profiles/{pid}", cookie=jar_mat)
         _harness.check(st == 404,
                        f"после отключения анкета снова скрыта (код {st})")
+        _harness.check("family_unlink=" in srv.mail_text(),
+                       "ребёнку ушло письмо об отключении")
+
+        # ------------------------------------------- приглашение и принятие в UI
+        print("\n-- принятие приглашения в аккаунте ребёнка (интерфейс) --")
+        st, r, _ = call("/api/family/invite", {"email": "rebenok@example.test"},
+                        cookie=jar_mat)
+        _harness.check(st == 200 and r.get("ok"),
+                       f"приглашение после отключения отправлено (код {st})")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            print("  (playwright не установлен — проверка интерфейса пропущена)")
+        else:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                page = browser.new_page(viewport={"width": 1400, "height": 1000})
+                errs: list[str] = []
+                page.on("pageerror", lambda e: errs.append(str(e)))
+                page.goto(srv.base + "/", wait_until="networkidle", timeout=60000)
+                page.wait_for_timeout(500)
+                page.click("#guestLogin")
+                page.wait_for_timeout(300)
+                page.fill("#authEmail", "rebenok@example.test")
+                page.fill("#authPassword", "kl-Test-2026")
+                page.click("#authSubmit")
+                page.wait_for_load_state("networkidle")
+                page.wait_for_timeout(1200)
+                page.locator('.tab[data-view="people"]').click()
+                page.wait_for_timeout(900)
+                _harness.check(page.is_visible("#familyAcceptBtn"),
+                               "ребёнок видит кнопку «Принять»")
+                _harness.check(page.is_visible("#familyDeclineBtn"),
+                               "ребёнок видит кнопку «Отклонить»")
+                _harness.check(page.locator("#familyCode").count() == 0,
+                               "клеток для кода больше нет")
+                page.click("#familyAcceptBtn")
+                page.wait_for_timeout(1500)
+                _harness.check(page.locator("#familyAcceptBtn").is_hidden(),
+                               "после принятия приглашение скрыто")
+                _harness.check("Подключён аккаунт родителя" in
+                               page.inner_text("#familyList"),
+                               "ребёнок видит подключённого родителя")
+                _harness.check(not errs, f"ошибок в консоли нет ({errs[:3]})")
+                browser.close()
+        st, r, _ = call(f"/api/profiles/{pid}", cookie=jar_mat)
+        _harness.check(st == 200,
+                       f"после принятия через интерфейс анкета видна (код {st})")
+
+        # ---------------------------------------------------------------- предел
+        print("\n-- предел подключённых аккаунтов --")
+        # Без счётчика «подключить, отключить, подключить следующего» давало
+        # бы данные любому числу людей за одну оплату.
+        made = 0
+        for i in range(1, 9):
+            email = f"sem{i}@example.test"
+            st, _, _ = call("/api/auth/register", {
+                "email": email, "password": "kl-Test-2026", "name": f"Человек {i}",
+                "birth_date": _harness.born_aged(16),
+                "consent_data": True, "consent_news": False})
+            if st != 200:
+                break
+            made += 1
+            st, r, _ = call("/api/family/invite", {"email": email}, cookie=jar_mat)
+            if st != 200:
+                break
+        # Один ребёнок уже подключён, значит свободных мест осталось 7.
+        st, r, _ = call("/api/family/invite", {"email": "storona@example.test"},
+                        cookie=jar_mat)
+        _harness.check(st == 403,
+                       f"восьмое место закрыто (код {st}, отправлено {made})")
+        _harness.check("предел" in ((r or {}).get("error") or ""),
+                       f"предел назван ({(r or {}).get('error')!r})")
 
     return _harness.summary()
 

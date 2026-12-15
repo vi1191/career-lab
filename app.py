@@ -546,7 +546,8 @@ class Handler(BaseHTTPRequestHandler):
             return prof
         # Родитель с семейным тарифом видит данные ребёнка из связанного
         # аккаунта: анкета, ответы тестов и расчёты. Связь подтверждает
-        # сам ребёнок кодом из письма (см. accounts.family_join).
+        # сам ребёнок — кнопкой «Принять» в своём аккаунте
+        # (см. accounts.family_accept).
         if accounts.family_can_view(user, owner):
             return prof
         return None
@@ -1042,14 +1043,14 @@ class Handler(BaseHTTPRequestHandler):
                 "upgrade": upgrade,
                 # Связи аккаунтов: приглашён ли человек, есть ли родитель и
                 # сколько детей. По этому полю вкладка «Семья» видна и
-                # ребёнку, которого пригласили, — ему нужно ввести код.
+                # ребёнку, которого пригласили, — ему нужно принять приглашение.
                 "family": _family_brief(user),
             })
 
         if path == "/api/family":
             # Связи аккаунтов внутри семьи. Родитель с семейным тарифом
             # видит анкету и результаты тестов ребёнка — но только после
-            # того, как ребёнок подтвердил приглашение кодом.
+            # того, как ребёнок принял приглашение в своём аккаунте.
             user = self._user()
             if not user:
                 return self._json({"error": "нужен вход", "auth": True}, 401)
@@ -1824,8 +1825,9 @@ class Handler(BaseHTTPRequestHandler):
                                "access": accounts.access_state(fresh)})
 
         if path == "/api/family/invite":
-            # Родитель с семейным тарифом приглашает аккаунт ребёнка: на
-            # почту ребёнка уходит код, ребёнок вводит его у себя.
+            # Родитель с семейным тарифом приглашает аккаунт ребёнка:
+            # приглашение появляется в аккаунте ребёнка (вкладка «Семья»),
+            # он сам принимает или отклоняет его. Код из письма не нужен.
             need = self._auth_required()
             if need:
                 return need
@@ -1837,6 +1839,8 @@ class Handler(BaseHTTPRequestHandler):
                     "error": "приглашать аккаунты может семейный тариф",
                 }, 403)
             res = accounts.family_invite(user, str(data.get("email") or ""))
+            if isinstance(res, dict) and res.get("error"):
+                return self._json({"error": res["error"]}, 403)
             if not res:
                 return self._json({
                     "error": "нет аккаунта с такой почтой. Ребёнок должен "
@@ -1844,44 +1848,49 @@ class Handler(BaseHTTPRequestHandler):
                 }, 404)
             sent = False
             try:
+                # Письмо — только уведомление, без кода: ребёнку подсказать,
+                # что его ждёт приглашение в аккаунте.
                 sent = mailer.send_family_invite(
-                    res["child_email"], res["code"], user.get("name") or "")
+                    res["child_email"], user.get("name") or "")
             except Exception:
                 sent = False
             audit.log("family_invite", who=self._who(), ip=self._ip(),
                       email=str(user.get("email") or ""))
-            # Код в ответе показываем только там, где почта не настроена
-            # (локальный запуск): на боевом письмо уходит на почту ребёнка,
-            # и код в тексте для родителя — лишняя утечка.
-            if sent:
-                note = ("новый код отправлен на " + res["child_email"]
-                        + " — прежний код больше не действует") if res["again"] \
-                    else ("код отправлен на " + res["child_email"])
-            elif mailer.configured():
-                note = "письмо не ушло — попробуйте отправить приглашение ещё раз чуть позже"
-            else:
-                note = ("письмо не ушло — код ребёнок может попросить "
-                        "у вас устно: " + res["code"])
+            note = ("приглашение отправлено на " + res["child_email"]
+                    + " — оно уже ждёт в аккаунте ребёнка, вкладка «Семья»")
+            if not sent:
+                note = ("приглашение отправлено — оно уже ждёт в аккаунте "
+                        "ребёнка, вкладка «Семья»")
             return self._json({
                 "ok": True, "sent": sent,
                 "again": res["again"],
                 "note": note,
             })
 
-        if path == "/api/family/join":
-            # Ребёнок подтверждает приглашение родителя кодом из письма.
+        if path == "/api/family/accept":
+            # Ребёнок принимает приглашение, которое ждёт в его аккаунте.
             need = self._auth_required()
             if need:
                 return need
             user = self._user()
-            res = accounts.family_join(user, str(data.get("code") or ""))
+            res = accounts.family_accept(user)
             if not res:
                 return self._json({
-                    "error": "код не найден, истёк или приглашения не было. "
-                             "Запросите новый у родителя.",
+                    "error": "приглашения нет или оно уже принято",
                 }, 400)
-            audit.log("family_join", who=self._who(), ip=self._ip(),
+            audit.log("family_accept", who=self._who(), ip=self._ip(),
                       email=str(user.get("email") or ""))
+            return self._json({"ok": True, "family": accounts.family_state(
+                accounts.by_id(user["id"]))})
+
+        if path == "/api/family/decline":
+            # Ребёнок отклоняет приглашение: связь не создаётся.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            if not accounts.family_decline(user):
+                return self._json({"error": "приглашения нет"}, 400)
             return self._json({"ok": True, "family": accounts.family_state(
                 accounts.by_id(user["id"]))})
 

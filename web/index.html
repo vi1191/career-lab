@@ -478,8 +478,9 @@
         </div>
         <!-- Связь аккаунтов: ребёнок может иметь свой аккаунт (например, на
              телефоне), а родитель с семейным тарифом хочет видеть его анкету
-             и результаты тестов со своего компьютера. Ребёнок подтверждает
-             приглашение кодом из письма — без него данные не открываются. -->
+             и результаты тестов со своего компьютера. Родитель вписывает
+             почту ребёнка — приглашение появляется в аккаунте ребёнка, и он
+             сам принимает или отклоняет его. Без согласия данные не видны. -->
         <div id="familyBlock" class="familyBlock" hidden>
           <h4>Аккаунты семьи</h4>
           <div id="familyList"></div>
@@ -490,24 +491,23 @@
                      autocomplete="email">
             </label>
             <button type="button" class="ghost" id="familyInviteBtn">
-              Пригласить — пришлём код
+              Пригласить
             </button>
           </div>
           <div id="familyJoin" hidden>
             <p class="note" id="familyJoinNote"></p>
-            <div class="codeBoxes" id="familyCode">
-              <input class="codeDigit" inputmode="numeric" maxlength="1">
-              <input class="codeDigit" inputmode="numeric" maxlength="1">
-              <input class="codeDigit" inputmode="numeric" maxlength="1">
-              <input class="codeDigit" inputmode="numeric" maxlength="1">
+            <div class="familyJoinBtns">
+              <button type="button" class="primary" id="familyAcceptBtn">
+                Принять
+              </button>
+              <button type="button" class="ghost" id="familyDeclineBtn">
+                Отклонить
+              </button>
             </div>
-            <button type="button" class="primary" id="familyJoinBtn">
-              Подключить аккаунт
-            </button>
           </div>
-          <!-- Сообщение общее для приглашения и подтверждения: раньше оно
+          <!-- Сообщение общее для приглашения и ответа на него: раньше оно
                было внутри #familyJoin и родитель не видел ошибку «нет такого
-               аккаунта» — блок ввода кода ему не показывается. -->
+               аккаунта» — блок ответа ему не показывается. -->
           <p class="hint" id="familyMsg" hidden style="margin:8px 0 0"></p>
         </div>
         <div id="peopleList"></div>
