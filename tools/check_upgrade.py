@@ -282,11 +282,12 @@ def main():
               f"напоминание ушло ровно один раз за три запроса ({sent})")
         check(until_soon in log_text, "в письме указан настоящий срок")
 
-        print("\n-- кнопка доплаты в интерфейсе --")
-        # Свежий взрослый с оплаченным тарифом: кнопка «Семейный · N ₽»
-        # должна быть видна и называть настоящую сумму, а клик — открывать
-        # карточку заказа на 1000 ₽. Платёжная система в проверке выключена,
-        # поэтому карточка остаётся на экране, а не уводит на оплату.
+        print("\n-- доплата adult → family в интерфейсе --")
+        # Свежий взрослый с оплаченным тарифом: на вкладке «Тарифы» у
+        # семейного тарифа видна сумма доплаты и кнопка «Доплатить N ₽».
+        # Кнопку в шапке убрали — она терялась. Платёжная система в
+        # проверке выключена, поэтому доплата остаётся на экране, а не
+        # уводит на оплату.
         email_btn = "knopka@example.test"
         call("/api/auth/register", {
             "email": email_btn, "password": "kl-Test-2026", "name": "Кнопка",
@@ -313,12 +314,23 @@ def main():
                 page.click("#authSubmit")
                 page.wait_for_load_state("networkidle")
                 page.wait_for_timeout(1200)
-                check(page.is_visible("#upgradeBtn"),
-                      "взрослому тарифу видна кнопка перехода на семейный")
-                label = (page.text_content("#upgradeBtn") or "").strip()
-                check("1000" in label,
-                      f"на кнопке настоящая сумма доплаты ({label})")
-                page.click("#upgradeBtn")
+                page.click('.tab[data-view="plans"]')
+                page.wait_for_timeout(800)
+                check(page.is_visible("#plansViewPay"),
+                      "на вкладке «Тарифы» есть кнопка оплаты")
+                fam_card = page.locator(
+                    '#plansViewPick .planPickItem[data-plan="family"]')
+                check(fam_card.is_visible(),
+                      "семейный тариф виден на вкладке")
+                card_text = fam_card.inner_text()
+                check("1000" in card_text,
+                      f"на карточке названа сумма доплаты ({card_text!r})")
+                fam_card.click()
+                page.wait_for_timeout(300)
+                pay_text = page.locator("#plansViewPay").inner_text()
+                check("Доплатить" in pay_text and "1000" in pay_text,
+                      f"кнопка подписана доплатой ({pay_text!r})")
+                page.click("#plansViewPay")
                 page.wait_for_timeout(1500)
                 # «Экран заказа» упразднён: доплата оформляется сразу, и
                 # человек либо уходит на оплату, либо видит причину. Здесь

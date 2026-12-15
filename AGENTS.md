@@ -28,10 +28,10 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Файл | Строк | Чем искать |
 |---|---|---|
-| `web/cosmos.js` | ~3080 | `grep_search` по имени функции |
-| `web/app.js` | ~2450 | `grep_search` по id элемента или имени функции |
+| `web/cosmos.js` | ~3340 | `grep_search` по имени функции |
+| `web/app.js` | ~2540 | `grep_search` по id элемента или имени функции |
 | `web/account.js` | ~1430 | `grep_search` по имени функции |
-| `app.py` | ~2300 | `grep_search` по пути `/api/...` |
+| `app.py` | ~2330 | `grep_search` по пути `/api/...` |
 | `core/professions.py` | ~1470 | `grep_search` |
 | `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
 | `README.md` | ~1300 | раздел по заголовку `grep_search "^## "` |
@@ -94,21 +94,21 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite`, `family_join`, `family_state`, `family_children`, `family_can_view`, `family_unlink` |
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
-| `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite` |
+| `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink` |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 
 ## Индекс JS-файлов (область → функция)
 
-`web/app.js` (~2450 строк, все функции верхнего уровня):
+`web/app.js` (~2540 строк, все функции верхнего уровня):
 
 | Область | Функции |
 |---|---|
-| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode` |
+| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `card`, `mcell`, `paintMasterToggle` |
 | Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
-| Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `loadPeople` |
+| Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
@@ -136,7 +136,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rows`, `cards`, `barRows`, `chart` |
 | Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
 
-`web/cosmos.js` (~3080 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
+`web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 
 | Область | Функции |
 |---|---|

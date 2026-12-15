@@ -323,9 +323,20 @@ def _family_profile(child_id: int) -> dict | None:
     if not items:
         return None
     p = items[0]
+    # Названия пройденных тестов: родителю видно, какие именно тесты прошёл
+    # ребёнок, а не только «тесты есть».
+    tests = []
+    try:
+        full = storage.load_profile(p.get("id")) or {}
+        bank = testbank.bank()
+        for key in (full.get("tests") or {}):
+            info = bank.get(key) or {}
+            tests.append(info.get("title") or key)
+    except Exception:
+        tests = []
     return {"id": p.get("id"), "name": p.get("name") or "",
             "date": p.get("date") or "", "place": p.get("place") or "",
-            "has_tests": bool(p.get("has_tests")),
+            "has_tests": bool(p.get("has_tests")), "tests": tests,
             "confidence": p.get("confidence"),
             "updated_at": p.get("updated_at") or ""}
 
@@ -1839,12 +1850,22 @@ class Handler(BaseHTTPRequestHandler):
                 sent = False
             audit.log("family_invite", who=self._who(), ip=self._ip(),
                       email=str(user.get("email") or ""))
+            # Код в ответе показываем только там, где почта не настроена
+            # (локальный запуск): на боевом письмо уходит на почту ребёнка,
+            # и код в тексте для родителя — лишняя утечка.
+            if sent:
+                note = ("новый код отправлен на " + res["child_email"]
+                        + " — прежний код больше не действует") if res["again"] \
+                    else ("код отправлен на " + res["child_email"])
+            elif mailer.configured():
+                note = "письмо не ушло — попробуйте отправить приглашение ещё раз чуть позже"
+            else:
+                note = ("письмо не ушло — код ребёнок может попросить "
+                        "у вас устно: " + res["code"])
             return self._json({
                 "ok": True, "sent": sent,
                 "again": res["again"],
-                "note": ("код отправлен на " + res["child_email"]) if sent else
-                        ("письмо не ушло — код ребёнок может попросить "
-                         "у вас устно: " + res["code"]),
+                "note": note,
             })
 
         if path == "/api/family/join":
@@ -2108,7 +2129,19 @@ class Handler(BaseHTTPRequestHandler):
             if need:
                 return need
             user = self._user()
-            ok = accounts.family_unlink(user, int(m.group(1)))
+            kid_id = int(m.group(1))
+            # Email ребёнка берём до удаления связи: после удаления узнать,
+            # кому было отправлено приглашение, уже нельзя.
+            kid = accounts.by_id(kid_id)
+            ok = accounts.family_unlink(user, kid_id)
+            if ok and kid:
+                # Ребёнок узнаёт об отключении письмом: правило «отказаться
+                # можно в любой момент» работает и в обе стороны.
+                try:
+                    mailer.send_family_unlink(
+                        kid.get("email") or "", user.get("name") or "")
+                except Exception:
+                    pass
             return self._json({"ok": ok} if ok else
                               {"error": "связь не найдена"}, 200 if ok else 404)
         m = RE_PROFILE.match(path)

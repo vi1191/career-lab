@@ -127,39 +127,35 @@ def main() -> int:
             check("Показать результат" in submit_text,
                   f"кнопка формы говорит «{submit_text}»")
 
-            # Окно тарифов: выбор карточкой и одна кнопка оплаты. Раньше
-            # человек уходил на /prices, возвращался и снова искал, где
-            # платить, — и на экране блокировки видел две кнопки оплаты.
-            page.click("#plansOpen")
-            page.wait_for_selector("#plansModal:not(.hidden)", timeout=8000)
-            check(page.locator("#plansModal").is_visible(),
-                  "окно тарифов открывается из шапки")
-            cards = page.locator("#planPick .planPickItem")
+            # Вкладка «Тарифы»: выбор карточкой и одна кнопка оплаты.
+            # Кнопку «Тарифы» в шапке убрали — тарифы живут на вкладке,
+            # а блок в левой колонке открывается только на экране блокировки.
+            page.click('.tab[data-view="plans"]')
+            page.wait_for_timeout(800)
+            cards = page.locator("#plansViewPick .planPickItem")
             check(cards.count() >= 2,
-                  f"в окне есть карточки тарифов ({cards.count()})")
-            check(page.locator("#planPick .planPickItem.on").count() == 1,
+                  f"на вкладке «Тарифы» есть карточки ({cards.count()})")
+            check(page.locator("#plansViewPick .planPickItem.on").count() == 1,
                   "по умолчанию выбран ровно один тариф")
-            first_pay = page.locator("#plansPay").inner_text()
+            first_pay = page.locator("#plansViewPay").inner_text()
             check("₽" in first_pay or "бесплатно" in first_pay.lower(),
                   f"кнопка оплаты подписана ценой ({first_pay!r})")
-            page.locator("#planPick .planPickItem",
+            page.locator("#plansViewPick .planPickItem",
                          has_text="Семейный").click()
             page.wait_for_timeout(250)
             # Сравниваем по data-plan: подпись карточки выводится капсом
             # через CSS, и text-transform меняет видимый текст.
             picked = page.eval_on_selector(
-                "#planPick .planPickItem.on", "el => el.dataset.plan")
+                "#plansViewPick .planPickItem.on", "el => el.dataset.plan")
             check(picked == "family",
                   f"нажатие на карточку выбирает тариф ({picked})")
-            pay_text = page.locator("#plansPay").inner_text()
+            pay_text = page.locator("#plansViewPay").inner_text()
             check("₽" in pay_text,
                   f"подпись кнопки следует за выбором ({pay_text!r})")
             (ROOT / "tools" / "shots").mkdir(exist_ok=True)
             page.screenshot(path=str(ROOT / "tools" / "shots" / "plans.png"))
-            page.click("#plansClose")
-            page.wait_for_timeout(250)
-            check(page.locator("#plansModal").is_hidden(),
-                  "крестик закрывает окно тарифов")
+            page.evaluate("() => window.switchView('profile')")
+            page.wait_for_timeout(300)
 
             # Гость видит, что получит после регистрации: иначе вкладки
             # «Портрет» и «Профессии» выглядят пустыми и сломанными.

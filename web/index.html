@@ -48,8 +48,8 @@
     <button class="tab" data-view="portrait" data-i18n="nav.portrait">Портрет</button>
     <button class="tab" data-view="professions" data-i18n="nav.professions">Профессии</button>
     <!-- Вкладка «Тарифы»: описание тарифов и переход к оплате. Блок выбора
-         в левой колонке (#plansModal) остаётся — он открывается из шапки и
-         из экрана блокировки, где платить нужно сразу. -->
+         в левой колонке (#plansModal) остаётся для экрана блокировки, где
+         платить нужно сразу. -->
     <button class="tab" data-view="plans" data-i18n="nav.plans">Тарифы</button>
     <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
          Скрыта по умолчанию: решает renderAccount() в app.js. -->
@@ -60,10 +60,9 @@
   </nav>
 
   <div class="who">
-    <!-- Тарифы открываются окном: выбор и оплата здесь, без перехода на
-         отдельную страницу. Ссылка /prices осталась для чтения условий. -->
-    <button class="ghost" id="plansOpen" title="Тарифы и оплата" data-i18n="nav.prices"
-            style="font-size:11px;padding:3px 8px;">Тарифы</button>
+    <!-- Кнопки «Тарифы» в шапке нет: тарифы живут на вкладке «Тарифы»,
+         а блок выбора в левой колонке открывается с экрана блокировки.
+         Ссылка /prices осталась для чтения условий. -->
     <!-- Переключатель языка -->
     <button id="langSwitch" class="ghost" title="Switch language"
             style="font-size:11px;padding:3px 8px;min-width:40px;">🌐 RU</button>
@@ -76,11 +75,9 @@
       <a id="adminLink" class="ghost" href="/admin" target="_blank" rel="noopener"
          title="Консоль управления: нагрузка, статистика, оплата" hidden
          style="font-size:11px;padding:3px 8px;text-decoration:none;" data-i18n="nav.admin">Консоль</a>
-      <!-- Доплата adult → family: видна, пока взрослый тариф оплачен и
-           действует. Сумму подставляет сервер (auth.upgrade.amount). -->
-      <button id="upgradeBtn" class="ghost" hidden
-              title="Перейти на семейный тариф с доплатой разницы"
-              style="font-size:11px;padding:3px 8px;">Семейный</button>
+      <!-- Доплата adult → family живёт на вкладке «Тарифы»: там у
+           семейного тарифа видна сумма доплаты и кнопка. Маленькая кнопка
+           в шапке потерялась, и её убрали. -->
       <!-- Статус тарифа виден всегда: какой тариф и до какой даты. -->
       <span id="planBadge" class="planBadge" hidden></span>
       <span id="accountEmail"></span>
@@ -507,8 +504,11 @@
             <button type="button" class="primary" id="familyJoinBtn">
               Подключить аккаунт
             </button>
-            <p class="hint" id="familyMsg" hidden style="margin:8px 0 0"></p>
           </div>
+          <!-- Сообщение общее для приглашения и подтверждения: раньше оно
+               было внутри #familyJoin и родитель не видел ошибку «нет такого
+               аккаунта» — блок ввода кода ему не показывается. -->
+          <p class="hint" id="familyMsg" hidden style="margin:8px 0 0"></p>
         </div>
         <div id="peopleList"></div>
       </div>

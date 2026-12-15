@@ -192,8 +192,32 @@ def main() -> int:
                 fam = page.inner_text("#familyList")
                 _harness.check("rebenok@example.test" in fam,
                                "в семье видно приглашённого ребёнка")
+                _harness.check("Big Five" in fam,
+                               "в семье видно, какие тесты прошёл ребёнок")
                 _harness.check(page.is_visible("#familyInvite"),
                                "родителю видно поле приглашения")
+                # Ошибка приглашения видна: раньше она уходила в скрытый
+                # #familyMsg, и человек думал, что ничего не вышло.
+                page.fill("#familyEmail", "net@example.test")
+                page.click("#familyInviteBtn")
+                page.wait_for_timeout(900)
+                _harness.check(page.is_visible("#familyMsg"),
+                               "ошибка приглашения видна в блоке семьи")
+                msg_text = page.inner_text("#familyMsg")
+                _harness.check("нет аккаунта" in msg_text,
+                               f"причина названа ({msg_text!r})")
+
+                # Открыть анкету ребёнка: плашка и возврат к своей анкете.
+                page.locator("#familyList [data-open]").first.click()
+                page.wait_for_timeout(1500)
+                _harness.check(page.is_visible("#familyViewBar"),
+                               "открыта анкета ребёнка — видна плашка")
+                _harness.check(page.locator("#profileSubmit").is_hidden(),
+                               "у чужой анкеты кнопка сохранения скрыта")
+                page.click("#familyBackBtn")
+                page.wait_for_timeout(1200)
+                _harness.check(page.locator("#familyViewBar").count() == 0,
+                               "возврат к своей анкете убирает плашку")
                 _harness.check(not errs, f"ошибок в консоли нет ({errs[:3]})")
                 browser.close()
 

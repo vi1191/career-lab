@@ -207,6 +207,15 @@ def main():
                 "#who option", "els => els.map(e => e.textContent.trim())")
             check(any("Тестовый" in n for n in names),
                   f"новая анкета появилась в списке ({names})")
+            # После сохранения кнопка «Сохранить профиль» прячется: анкета
+            # уже есть, и повторное нажатие сохраняло бы копию формы.
+            check(page.locator("#profileSubmit").is_hidden(),
+                  "после сохранения кнопка «Сохранить профиль» скрыта")
+            # Изменили поле — кнопка вернулась: сохранять есть что.
+            page.fill('#form input[name="name"]', "Тестовый Человек 2")
+            page.wait_for_timeout(200)
+            check(page.locator("#profileSubmit").is_visible(),
+                  "изменение формы возвращает кнопку сохранения")
 
             # Выход возвращает к приглашению заполнить анкету.
             page.click("#logoutBtn")

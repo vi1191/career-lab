@@ -829,6 +829,20 @@ table.sens td:first-child { color: inherit; width: auto; }
 .familyBtns button { font-size: 12px; padding: 5px 10px; }
 .familyBlock .codeLabel { display: block; margin: 10px 0 8px; }
 .familyBlock button.primary, .familyBlock button.ghost { margin-top: 6px; }
+/* Код приглашения — четыре компактные клетки: на всю ширину блока они
+   выглядели как поля для длинного текста, а цифра в каждой одна. */
+#familyCode { width: auto; max-width: 220px; }
+#familyCode .codeDigit {
+  flex: 0 0 48px; width: 48px; font-size: 18px; padding: 7px 0;
+}
+/* Плашка «открыта анкета из семьи» — сверху профиля. */
+.familyViewBar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 13px;
+  border-radius: 12px; border: 1px solid var(--accent);
+  background: rgba(56, 189, 248, .1); font-size: 13px;
+}
+.familyViewBar button { font-size: 12px; padding: 5px 10px; }
 
 .fileBtn {
   display: inline-flex; align-items: center; font-size: 13px; font-weight: 700;
@@ -1771,6 +1785,8 @@ label.check input[type="checkbox"] {
 .planPickItem .planPickNote {
   display: block; font-size: 12px; color: var(--muted); line-height: 1.45;
 }
+/* Заметка о доплате на карточке семейного тарифа: чуть ярче обычной. */
+.planPickItem .planPickUp { color: var(--accent); font-weight: 600; }
 .planPickItem .planPickPick {
   display: none; margin-top: 6px; font-size: 12px; color: var(--accent);
 }

@@ -728,18 +728,8 @@ function renderAccount() {
   if (pulse) pulse.hidden = !owner;
   if (owner) startLive();
 
-  // Доплата adult → family: кнопка видна, только пока взрослый тариф
-  // оплачен и действует (auth.upgrade приходит с сервера). Условия заказ
-  // перепроверяет сервер — кнопка лишь зовёт.
-  const upBtn = $("#upgradeBtn");
-  if (upBtn) {
-    const up = auth.upgrade;
-    upBtn.hidden = !(show && up && up.amount > 0);
-    if (up && up.amount > 0) {
-      upBtn.textContent = `Семейный · ${up.amount} ₽`;
-      upBtn.onclick = () => startUpgrade();
-    }
-  }
+  // Доплата adult → family показывается на вкладке «Тарифы» (paintPlansView):
+  // у семейного тарифа видно сумму доплаты и кнопку «Доплатить N ₽».
 }
 
 // ------------------------------------------------------- панель владельца
@@ -1102,12 +1092,10 @@ if ($("#authForm")) {
         if (oldBtn) oldBtn.remove();
         // Кнопка «Сохранить профиль» не нужна: анкета сохранится сама,
         // как только ребёнок введёт коды (сервер берёт её из localStorage).
-        // Исключение — семейный тариф: там анкету сохраняют вручную, когда
-        // добавляют ещё одного ребёнка в аккаунт.
+        // Кнопку прячем насовсем — она нужна только до регистрации или
+        // когда человек меняет форму (см. updateProfileSubmit в app.js).
         const submitBtn = $("#profileSubmit");
-        // План берём из auth.user: в access_state его нет.
-        const family = !!(auth.user && auth.user.plan === "family");
-        if (submitBtn) submitBtn.hidden = !family;
+        if (submitBtn) submitBtn.hidden = true;
         renderAccount();
         paintTeasers();
         $("#saved").textContent = "данные сохранятся после ввода кодов";
@@ -1133,12 +1121,10 @@ if ($("#authForm")) {
     location.reload();
   };
 
-  // Тарифы: блок под анкетой в левой колонке. Открывается из шапки и сам,
-  // когда доступ закрыт; сворачивается кнопкой «Свернуть», «Отмена» и
+  // Тарифы: блок под анкетой в левой колонке. Открывается сам, когда
+  // доступ закрыт; сворачивается кнопкой «Свернуть», «Отмена» и
   // Escape. Escape обрабатывается локально, чтобы не закрывать соседние
-  // окна по ошибке.
-  const plansOpen = $("#plansOpen");
-  if (plansOpen) plansOpen.onclick = () => openPlans();
+  // окна по ошибке. Кнопку «Тарифы» в шапке убрали — тарифы на вкладке.
   const plansClose = $("#plansClose");
   if (plansClose) plansClose.onclick = closePlans;
   const plansCancel = $("#plansCancel");
@@ -1349,6 +1335,11 @@ async function paintPlansView() {
   const kid = age !== null && age < 18;
   const list = plans.filter((p) => p.id !== "school" || kid);
   const mine = (auth.user && auth.user.plan) || "";
+  // Доплата adult → family: сумма приходит с сервера (auth.upgrade.amount)
+  // и видна на карточке семейного тарифа — человеку понятно, что год уже
+  // оплачен взрослым и платится только разница.
+  const up = auth.upgrade || null;
+  const canUpgrade = !!(up && up.amount > 0 && mine === "adult");
   if (!plansViewChosen
       || !list.some((p) => p.id === plansViewChosen)) {
     plansViewChosen = list.some((p) => p.id === mine) ? mine
@@ -1366,6 +1357,10 @@ async function paintPlansView() {
       <span class="planPickSum">${p.price} ₽ <small>за год ·
         ${p.per_month || 0} ₽ в месяц</small></span>
       <span class="planPickNote">${esc(p.note || "")}</span>
+      ${p.id === "family" && canUpgrade
+        ? `<span class="planPickNote planPickUp">год уже оплачен взрослым —
+             доплата ${up.amount} ₽</span>`
+        : ""}
       <span class="planPickPick">${p.id === mine ? "ваш тариф ✓" : "выбрано ✓"}</span>
     </button>`).join("");
   if (!pick.dataset.bound) {
@@ -1383,7 +1378,10 @@ async function paintPlansView() {
     pay.hidden = !p;
     if (p) {
       pay.textContent = p.price <= 0 ? "Открыть бесплатно"
-        : (p.id === mine ? `Продлить год · ${p.price} ₽` : `Оплатить ${p.price} ₽`);
+        : (p.id === "family" && canUpgrade)
+          ? `Доплатить ${up.amount} ₽`
+          : (p.id === mine ? `Продлить год · ${p.price} ₽`
+                           : `Оплатить ${p.price} ₽`);
     }
   }
   if (msg) { msg.hidden = true; msg.textContent = ""; }
@@ -1408,10 +1406,17 @@ async function payPlansView() {
     } finally { pay.disabled = false; }
     return;
   }
-  // Платный тариф: сразу заказ и страница оплаты — тот же путь, что и из
-  // блока в левой колонке, без лишнего промежуточного окна.
+  // Платный тариф: school — заказ не нужен, тариф открывается нажатием.
+  // family для взрослого с оплаченным взрослым тарифом — доплата разницы
+  // (startUpgrade), остальные — обычный заказ (startCheckout).
   pay.disabled = true;
-  try { await startCheckout(plan); } finally { pay.disabled = false; }
+  try {
+    if (plan === "family" && auth.upgrade && auth.upgrade.amount > 0) {
+      await startUpgrade();
+    } else {
+      await startCheckout(plan);
+    }
+  } finally { pay.disabled = false; }
 }
 
 // Запуск всего приложения — после того как объявлены и профиль, и аккаунт:

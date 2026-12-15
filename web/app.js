@@ -163,6 +163,14 @@ const state = {
   profileId: localStorage.getItem("careerlab.profile") || null,
   profile: null,
   profiles: [],
+  // Форма изменена относительно сохранённой анкеты: кнопка «Сохранить
+  // профиль» появляется, когда есть что сохранять. Сбрасывается при
+  // загрузке анкеты в форму и после успешного сохранения.
+  formDirty: false,
+  // Открыта анкета из семьи (просмотр): своя анкета не показывается,
+  // кнопка сохранения скрыта, сверху плашка с возвратом.
+  familyView: false,
+  ownProfileId: null,
   portraitMode: localStorage.getItem("careerlab.portraitTests") === "1",
   cities: {},
   citiesIndex: {},
@@ -1275,10 +1283,21 @@ async function renderFamily() {
     children.forEach((c) => {
       const confirmed = c.status === "confirmed";
       const prof = c.profile;
+      // Список пройденных тестов приходит с сервера (core/tests.py: названия
+      // наборов). Родителю видно не «есть тесты», а какие именно.
+      const tests = (prof && prof.tests) || [];
+      let what;
+      if (!confirmed) {
+        what = " · ждём подтверждения кодом";
+      } else if (!prof) {
+        what = " · анкета ещё не заполнена";
+      } else if (tests.length) {
+        what = " · тесты: " + tests.join(", ");
+      } else {
+        what = " · анкета видна, тестов нет";
+      }
       rows.push(`<div class="familyRow">
-        <span>${esc(c.name || c.email)} <small>${esc(c.email)}</small>
-          ${confirmed ? (prof ? " · анкета и тесты видны" : " · анкета ещё не заполнена")
-                      : " · ждём подтверждения кодом"}</span>
+        <span>${esc(c.name || c.email)} <small>${esc(c.email)}</small>${what}</span>
         <span class="familyBtns">
           ${confirmed && prof
             ? `<button type="button" class="ghost" data-open="${esc(prof.id)}">Открыть</button>`
@@ -1335,11 +1354,16 @@ async function renderFamily() {
         return;
       }
       inviteBtn.disabled = true;
+      if (msg) { msg.hidden = true; msg.textContent = ""; }
       try {
         const r = await api.post("/api/family/invite", { email: email.trim() });
+        // Ошибка приглашения видна и тостом, и в блоке: раньше сообщение
+        // уходило в скрытый #familyMsg, и человек думал, что ничего не вышло.
         notify(r.note || "Приглашение отправлено");
-        if (msg) { msg.textContent = r.note || ""; msg.hidden = false; }
+        if (msg && r.note) { msg.textContent = r.note; msg.hidden = false; }
+        if (msg && !r.note) msg.hidden = true;
       } catch (e) {
+        notify(e.message || "не получилось пригласить", true);
         if (msg) { msg.textContent = e.message; msg.hidden = false; }
       } finally { inviteBtn.disabled = false; }
     };
@@ -1370,10 +1394,15 @@ async function renderFamily() {
       try {
         const r = await api.post("/api/family/join", { code: code() });
         if (r && r.ok) {
+          // Состояние связей обновляем сразу: блок ввода кода исчезает,
+          // список семьи показывает подтверждённого ребёнка.
+          auth.family = r.family || null;
+          renderAccount();
           notify("Аккаунт подключён к семье");
           await renderFamily();
         }
       } catch (e) {
+        notify(e.message || "код не подошёл", true);
         if (msg) { msg.textContent = e.message; msg.hidden = false; }
       } finally { joinBtn.disabled = false; }
     };
@@ -1386,6 +1415,7 @@ async function loadPeople() {
   list.innerHTML = "";
   $("#peopleCount").textContent = state.profiles.length + " чел.";
   renderFamily();
+  updateProfileSubmit();
 
   // Пусто — не белый экран: объясняем, что делать.
   if (!state.profiles.length) {
@@ -1500,6 +1530,24 @@ function fillForm(b) {
     f.country.value = countryNameByCode(b.country) || b.country || "";
     if (b.country) loadCitiesForCountry(b.country);
   }
+  // Анкета загружена в форму — она больше не «изменена».
+  state.formDirty = false;
+  updateProfileSubmit();
+}
+
+// Кнопка «Сохранить профиль» нужна не всегда. Гость и локальный режим —
+// да: они заполняют и сохраняют анкету. Залогиненному кнопка нужна, когда
+// есть что сохранять: анкета ещё не создана или форма изменена (например,
+// второй человек в семейном тарифе). После сохранения и при просмотре
+// чужой анкеты кнопка прячется — иначе человек случайно сохранит копию
+// формы поверх своей анкеты.
+function updateProfileSubmit() {
+  const btn = $("#profileSubmit");
+  if (!btn) return;
+  if (auth.guest || !auth.multiuser || !auth.user) { btn.hidden = false; return; }
+  if (state.familyView) { btn.hidden = true; return; }
+  const dirty = !!state.formDirty || !state.profiles || !state.profiles.length;
+  btn.hidden = !dirty;
 }
 
 async function loadCities() {
@@ -1707,6 +1755,10 @@ async function submitForm(ev) {
     const prof = await api.post("/api/profiles", body);
     state.profileId = prof.id;
     state.profile = prof;
+    state.familyView = false;
+    const bar = $("#familyViewBar");
+    if (bar) bar.remove();
+    state.formDirty = false;
     localStorage.setItem("careerlab.profile", prof.id);
     await loadPeople();
     renderProfile(prof);
@@ -1715,6 +1767,7 @@ async function submitForm(ev) {
     if (window.Matrix) window.Matrix.onProfile();
     if (window.Cosmos) window.Cosmos.onProfile();
     switchView("profile");
+    updateProfileSubmit();
   } catch (e) {
     notify("Не вышло: " + e.message, true);
   } finally {
@@ -1799,6 +1852,10 @@ async function selectProfile(id) {
   const prof = await api.get(`/api/profiles/${id}`);
   state.profileId = id;
   state.profile = prof;
+  // Это своя анкета: режим просмотра семьи снят, плашка убрана.
+  state.familyView = false;
+  const bar = $("#familyViewBar");
+  if (bar) bar.remove();
   localStorage.setItem("careerlab.profile", id);
   fillForm(prof.birth);
   renderProfile(prof);
@@ -1813,6 +1870,32 @@ async function selectProfile(id) {
   // Космос тоже привязан к человеку: без этого при смене профиля на сцене
   // оставалось небо предыдущего — со всеми его планетами и точкой рождения.
   if (window.Cosmos) window.Cosmos.onProfile();
+  updateProfileSubmit();
+}
+
+// Плашка «открыта анкета из семьи» — сверху профиля. Человек видит, чья
+// это анкета, и одним нажатием возвращается к своей.
+function paintFamilyViewBar(prof) {
+  const box = $("#view-profile");
+  if (!box) return;
+  const old = $("#familyViewBar");
+  if (old) old.remove();
+  const el = document.createElement("div");
+  el.id = "familyViewBar";
+  el.className = "familyViewBar";
+  const who = (prof.birth && prof.birth.name) || "";
+  el.innerHTML = `<span>Сейчас открыта анкета из семьи: <b>${esc(who)}</b></span>`
+    + `<button type="button" class="ghost" id="familyBackBtn">Вернуться к своей анкете</button>`;
+  box.prepend(el);
+  const back = el.querySelector("#familyBackBtn");
+  if (back) {
+    back.onclick = () => {
+      const own = state.ownProfileId
+        || (state.profiles[0] && state.profiles[0].id);
+      if (own) selectProfile(own);
+      else location.reload();
+    };
+  }
 }
 
 // Открыть анкету ребёнка из связанного аккаунта: только просмотр, форма
@@ -1826,16 +1909,21 @@ async function openFamilyProfile(id) {
     notify(e.message || "не удалось открыть анкету", true);
     return;
   }
+  // Своя анкета запоминается один раз: возврат к ней — по кнопке плашки.
+  state.ownProfileId = state.ownProfileId || state.profileId;
   state.profileId = id;
   state.profile = prof;
+  state.familyView = true;
   switchView("profile");
   renderProfile(prof);
   if (window.Account && window.Account.paintPlanBanner) {
     window.Account.paintPlanBanner();
   }
+  paintFamilyViewBar(prof);
   if (window.Matrix) window.Matrix.onProfile();
   if (window.Cosmos) window.Cosmos.onProfile();
   $("#saved").textContent = "анкета из семьи: " + (prof.birth && prof.birth.name || id);
+  updateProfileSubmit();
 }
 
 async function boot() {
@@ -1890,6 +1978,18 @@ async function boot() {
     return;
   }
   renderAccount();
+
+  // Кнопка «Сохранить профиль» появляется, когда форма изменена: у
+  // заложенного человека анкета уже сохранена, и набирать её заново не
+  // нужно. Слушатели вешаем один раз на всю страницу.
+  const formEl = $("#form");
+  if (formEl && formEl.dataset.bound !== "1") {
+    formEl.dataset.bound = "1";
+    const mark = () => { state.formDirty = true; updateProfileSubmit(); };
+    formEl.addEventListener("input", mark);
+    formEl.addEventListener("change", mark);
+  }
+  updateProfileSubmit();
 
   // Возврат со страницы оплаты: сначала проверяем заказ, потом решаем,
   // пускать ли в приложение. Экран блокировки в этот момент ещё висит,

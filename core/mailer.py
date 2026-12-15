@@ -300,6 +300,31 @@ def send_family_invite(to_email: str, code: str, parent_name: str = "") -> bool:
     return _send(msg, f"family_code={code}")
 
 
+def send_family_unlink(to_email: str, parent_name: str = "") -> bool:
+    """Уведомление ребёнку: родитель отключил связь аккаунтов.
+
+    Отключение возможно в любой момент — и это должно быть видно обеим
+    сторонам: ребёнок не должен гадать, куда пропала связь.
+    """
+    who = f" {parent_name}" if parent_name else ""
+    msg = EmailMessage()
+    msg["Subject"] = "Связь аккаунтов отключена — Career Lab"
+    msg["From"] = formataddr(("Career Lab", _from()))
+    msg["To"] = to_email
+    msg.set_content(
+        f"Здравствуйте!\n\n"
+        f"Родитель{who} отключил связь вашего аккаунта Career Lab с семьёй.\n\n"
+        "Ваша анкета и результаты тестов остались в вашем аккаунте — они\n"
+        "не удалялись и никому больше не видны. Подключить аккаунт снова\n"
+        "можно, если родитель отправит новое приглашение.\n\n"
+        "")
+
+    if not configured():
+        _log(to_email, "family_unlink=1")
+        return False
+    return _send(msg, "family_unlink=1")
+
+
 def _send(msg, fallback_link: str = "") -> bool:
     """Отправить готовое письмо. При неудаче — записать ссылку в файл."""
     if not configured():
