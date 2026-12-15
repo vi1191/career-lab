@@ -852,6 +852,11 @@ function renderProfile(p, container, guest) {
     renderChinese(p.chinese),
     renderName(p.name),
   ];
+  // Приглашение в семью — самой первой карточкой: ребёнку не нужна
+  // отдельная вкладка «Семья», он сразу видит приглашение в профиле
+  // и принимает его одной кнопкой.
+  const invBar = renderFamilyInviteBar();
+  if (invBar) parts.unshift(invBar);
   // У гостя анкета ещё не сохранена: удалять нечего, а кнопки «удалить»
   // на предпросмотре только пугали бы.
   if (!guest) parts.push(renderDanger());
@@ -1272,7 +1277,6 @@ async function renderFamily() {
 
   const list = $("#familyList");
   const invite = $("#familyInvite");
-  const join = $("#familyJoin");
   if (list) {
     const rows = [];
     if (parent) {
@@ -1311,8 +1315,8 @@ async function renderFamily() {
     if (!rows.length) {
       rows.push('<p class="note">Пока никто не подключён. '
         + (isFamily
-            ? "Впишите почту ребёнка — приглашение появится в его аккаунте, "
-              + "на вкладке «Семья», и он сам его примет."
+            ? "Впишите почту ребёнка — приглашение появится у него в профиле "
+              + "плашкой, и он сам его примет."
             : "Подключить аккаунт ребёнка можно на семейном тарифе.")
         + "</p>");
     }
@@ -1331,18 +1335,6 @@ async function renderFamily() {
     });
   }
   if (invite) invite.hidden = !isFamily;
-  // Ввод кода — тому, кого пригласили.
-  if (join) join.hidden = !invited;
-  if (invited) {
-    const note = $("#familyJoinNote");
-    if (note) {
-      note.textContent = "Родитель " + (invited.parent_name
-        ? invited.parent_name + " (" + invited.parent_email + ")"
-        : invited.parent_email)
-        + " пригласил ваш аккаунт в семью. Примите приглашение — после "
-        + "этого родитель увидит вашу анкету и результаты тестов.";
-    }
-  }
   const inviteBtn = $("#familyInviteBtn");
   if (inviteBtn && !inviteBtn.dataset.bound) {
     inviteBtn.dataset.bound = "1";
@@ -1368,50 +1360,53 @@ async function renderFamily() {
       } finally { inviteBtn.disabled = false; }
     };
   }
-  // Приглашение ждёт в аккаунте ребёнка: он принимает его или отклоняет
-  // одной кнопкой, код из письма больше не нужен.
-  const acceptBtn = $("#familyAcceptBtn");
-  if (acceptBtn && !acceptBtn.dataset.bound) {
-    acceptBtn.dataset.bound = "1";
-    acceptBtn.onclick = async () => {
-      const msg = $("#familyMsg");
-      acceptBtn.disabled = true;
-      try {
-        const r = await api.post("/api/family/accept", {});
-        if (r && r.ok) {
-          // Состояние связей обновляем сразу: блок приглашения исчезает,
-          // список семьи показывает подключённого родителя.
-          auth.family = r.family || null;
-          renderAccount();
-          notify("Аккаунт подключён к семье");
-          await renderFamily();
-        }
-      } catch (e) {
-        notify(e.message || "не получилось принять приглашение", true);
-        if (msg) { msg.textContent = e.message; msg.hidden = false; }
-      } finally { acceptBtn.disabled = false; }
-    };
-  }
-  const declineBtn = $("#familyDeclineBtn");
-  if (declineBtn && !declineBtn.dataset.bound) {
-    declineBtn.dataset.bound = "1";
-    declineBtn.onclick = async () => {
-      const msg = $("#familyMsg");
-      declineBtn.disabled = true;
-      try {
-        const r = await api.post("/api/family/decline", {});
-        if (r && r.ok) {
-          auth.family = r.family || null;
-          renderAccount();
-          notify("Приглашение отклонено");
-          await renderFamily();
-        }
-      } catch (e) {
-        notify(e.message || "не получилось отклонить приглашение", true);
-        if (msg) { msg.textContent = e.message; msg.hidden = false; }
-      } finally { declineBtn.disabled = false; }
-    };
-  }
+}
+
+// Плашка приглашения в семью — сверху вкладки «Профиль». Ребёнку отдельная
+// вкладка «Семья» не нужна: он сразу видит приглашение у себя в профиле,
+// нажимает «Принять» — и всё, родитель начинает видеть его анкету.
+// Возвращает готовый элемент или null, если приглашения нет.
+function renderFamilyInviteBar() {
+  if (!auth.multiuser || !auth.user) return null;
+  if (!(auth.family && auth.family.invited)) return null;
+  const by = auth.family.invited_by || {};
+  const who = by.name ? `${by.name} (${by.email || ""})` : (by.email || "родитель");
+  const sec = document.createElement("section");
+  sec.className = "card familyInviteBar";
+  sec.id = "familyInviteBar";
+  sec.innerHTML = `
+    <h3>Вас пригласили в семью</h3>
+    <p class="note">Родитель <b>${esc(who)}</b> приглашает ваш аккаунт в семью.
+      После принятия он увидит вашу анкету и результаты тестов. Отказаться
+      можно сейчас или позже.</p>
+    <div class="familyJoinBtns">
+      <button type="button" class="primary" id="familyAcceptBtn">Принять</button>
+      <button type="button" class="ghost" id="familyDeclineBtn">Отклонить</button>
+    </div>`;
+  const acc = sec.querySelector("#familyAcceptBtn");
+  const dec = sec.querySelector("#familyDeclineBtn");
+  const act = async (url, okText) => {
+    acc.disabled = true;
+    dec.disabled = true;
+    try {
+      const r = await api.post(url, {});
+      auth.family = (r && r.family) || null;
+      renderAccount();
+      notify(okText);
+      // Профиль перерисовываем — плашка исчезает. Если анкеты ещё нет,
+      // убираем её вручную.
+      if (state.profile) renderProfile(state.profile);
+      else sec.remove();
+    } catch (e) {
+      notify(e.message || "не получилось", true);
+      acc.disabled = false;
+      dec.disabled = false;
+    }
+  };
+  acc.onclick = () => act("/api/family/accept",
+    "Готово. Анкета подключена к семье.");
+  dec.onclick = () => act("/api/family/decline", "Приглашение отклонено.");
+  return sec;
 }
 
 async function loadPeople() {

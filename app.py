@@ -306,9 +306,17 @@ def _usage(owner_id: int) -> dict:
 
 
 def _family_brief(user: dict | None) -> dict:
-    """Краткие признаки связей для шапки и вкладки «Семья»."""
+    """Краткие признаки связей для шапки и вкладки «Семья».
+
+    invited_by — кто пригласил (имя и почта): ребёнку это показывается
+    уведомлением в профиле, чтобы не заходить ради него на отдельную вкладку.
+    """
     st = accounts.family_state(user)
-    return {"invited": bool(st.get("invited")),
+    inv = st.get("invited") or None
+    return {"invited": bool(inv),
+            "invited_by": ({"name": inv.get("parent_name") or "",
+                            "email": inv.get("parent_email") or ""}
+                           if inv else None),
             "parent": bool(st.get("parent")),
             "children": len(st.get("children") or [])}
 
@@ -609,6 +617,23 @@ class Handler(BaseHTTPRequestHandler):
                 "limit": True,
             }, 403)
             return True
+        # Удаление анкеты место не возвращает: иначе «создал, удалил,
+        # создал следующего» давало бы доступ любому числу людей за одну
+        # оплату. Считаем созданные за оплаченный период (для платных
+        # тарифов; школьный бесплатный и без этого ограничения).
+        plan = user.get("plan") or "school"
+        if billing.price(plan) > 0:
+            used = accounts.slots_used(user["id"])
+            if used >= limits["profiles"]:
+                self._json({
+                    "error": f"тариф «{limits['name']}»: за оплаченный период "
+                             f"можно создать не больше {limits['profiles']} "
+                             "анкет. Удалённая анкета место не возвращает. "
+                             "Если нужен другой человек — напишите на "
+                             "info@kariernayalab.ru.",
+                    "limit": True,
+                }, 403)
+                return True
         return None
 
     def _writable(self, pid=None, new_age: int | None = None):
@@ -1840,7 +1865,8 @@ class Handler(BaseHTTPRequestHandler):
                 }, 403)
             res = accounts.family_invite(user, str(data.get("email") or ""))
             if isinstance(res, dict) and res.get("error"):
-                return self._json({"error": res["error"]}, 403)
+                return self._json({"error": res["error"]},
+                                  int(res.get("status") or 403))
             if not res:
                 return self._json({
                     "error": "нет аккаунта с такой почтой. Ребёнок должен "
@@ -1857,10 +1883,11 @@ class Handler(BaseHTTPRequestHandler):
             audit.log("family_invite", who=self._who(), ip=self._ip(),
                       email=str(user.get("email") or ""))
             note = ("приглашение отправлено на " + res["child_email"]
-                    + " — оно уже ждёт в аккаунте ребёнка, вкладка «Семья»")
+                    + " — оно ждёт в профиле ребёнка: плашка с кнопкой "
+                    "«Принять»")
             if not sent:
-                note = ("приглашение отправлено — оно уже ждёт в аккаунте "
-                        "ребёнка, вкладка «Семья»")
+                note = ("приглашение отправлено — оно ждёт в профиле "
+                        "ребёнка: плашка с кнопкой «Принять»")
             return self._json({
                 "ok": True, "sent": sent,
                 "again": res["again"],
@@ -2052,7 +2079,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._fail(exc, 400, "не удалось выполнить запрос")
             if old:
                 prof["id"] = pid
-            return self._json(storage.save_profile(prof, owner_id=uid))
+            saved = storage.save_profile(prof, owner_id=uid)
+            # Новая анкета для аккаунта — место в тарифе израсходовано.
+            # Удаление место не возвращает (см. _limit_error): иначе
+            # «создал, удалил, создал следующего» открывало бы любого
+            # человека за одну оплату.
+            if MULTIUSER and user and uid and old is None:
+                accounts.use_slot(uid)
+            return self._json(saved)
 
         if path == "/api/import":
             # Импорт из файла создаёт новую анкету: id придумывает сервер,
@@ -2067,6 +2101,8 @@ class Handler(BaseHTTPRequestHandler):
                 prof = storage.import_profile(data, owner_id=uid)
             except Exception as exc:
                 return self._fail(exc, 400, "не удалось выполнить запрос")
+            if MULTIUSER and uid:
+                accounts.use_slot(uid)
             return self._json(prof)
 
         m = RE_TESTS.match(path)

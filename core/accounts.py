@@ -423,6 +423,10 @@ def grant_plan(user_id: int, plan: str, days: int) -> dict | None:
         until = (datetime.now() + timedelta(days=days)).strftime("%Y-%m-%d")
     conn.execute("UPDATE users SET plan=?, plan_until=? WHERE id=?",
                  (plan, until, user_id))
+    # Новый оплаченный период — новые места под анкеты. Удалённые анкеты
+    # место не возвращают, поэтому без сброса при оплате человек, удаливший
+    # анкету, остался бы без возможности создать новую до конца срока.
+    db.reset_slots(user_id)
     return _row_user(conn.execute("SELECT * FROM users WHERE id=?",
                                   (user_id,)).fetchone())
 
@@ -462,6 +466,16 @@ def upgrade_plan(user_id: int, plan: str) -> dict | None:
     conn.execute("UPDATE users SET plan=? WHERE id=?", (plan, user_id))
     return _row_user(conn.execute("SELECT * FROM users WHERE id=?",
                                   (user_id,)).fetchone())
+
+
+def slots_used(user_id: int) -> int:
+    """Сколько анкет аккаунт создал за оплаченный период (удалённые считаются)."""
+    return db.slots_used(user_id)
+
+
+def use_slot(user_id: int) -> int:
+    """Отметить создание новой анкеты. Место за удалённую не возвращается."""
+    return db.use_slot(user_id)
 
 
 def set_birth_date(user_id: int, birth_date: str) -> bool:
@@ -1035,23 +1049,38 @@ def family_invite(parent: dict, child_email: str) -> dict | None:
     bad = check_email(email)
     if bad or not parent:
         return None
+    # Приглашать может только родитель — аккаунт, который не подключён сам
+    # к чужой семье. Иначе семейный тариф на аккаунте ребёнка превращал бы
+    # его в «родителя» и позволял бы смотреть чужие анкеты.
+    conn = db._connect()
+    own_parent = conn.execute(
+        """SELECT 1 FROM family_links WHERE child_id=? AND status='confirmed'""",
+        (parent["id"],)).fetchone()
+    if own_parent:
+        return {"error": "этот аккаунт сам подключён к семье как ребёнок "
+                         "и приглашать других не может.", "status": 403}
     child = by_email(email)
     if not child:
         return None
     if child["id"] == parent["id"]:
-        return None
-    conn = db._connect()
+        return {"error": "это ваш собственный аккаунт — пригласить его "
+                         "нельзя.", "status": 400}
     row = conn.execute("SELECT * FROM family_links WHERE child_id=?",
                        (child["id"],)).fetchone()
     now = _now()
     if row:
         if row["status"] == "confirmed":
-            return None
-        # Повторная отправка: приглашение обновляется, ждёт ребёнка заново.
+            return {"error": "этот аккаунт уже подключён к вашей семье.",
+                    "status": 409}
+        # Приглашение уже ждёт ребёнка — повторно его отправлять незачем,
+        # но пусть человек знает, что оно на месте.
+        if row["parent_id"] != parent["id"]:
+            return {"error": "этот аккаунт уже приглашён в другую семью.",
+                    "status": 409}
         conn.execute(
-            """UPDATE family_links SET parent_id=?, status='pending',
-               created_at=?, confirmed_at=NULL, code_hash=NULL WHERE child_id=?""",
-            (parent["id"], now, child["id"]))
+            """UPDATE family_links SET status='pending', created_at=?,
+               confirmed_at=NULL, code_hash=NULL WHERE child_id=?""",
+            (now, child["id"]))
         again = True
     else:
         # Место в семье кончается: иначе «подключить, отключить, подключить
@@ -1059,7 +1088,8 @@ def family_invite(parent: dict, child_email: str) -> dict | None:
         if family_links_count(parent) >= FAMILY_MAX_LINKS:
             return {"error": f"в семье уже {FAMILY_MAX_LINKS} подключённых "
                              "аккаунтов — это предел тарифа. Отключите "
-                             "лишние, чтобы пригласить другого."}
+                             "лишние, чтобы пригласить другого.",
+                    "status": 403}
         conn.execute(
             """INSERT INTO family_links
                (parent_id, child_id, code_hash, status, created_at, confirmed_at)
@@ -1129,7 +1159,7 @@ def family_state(user: dict | None) -> dict:
             "id": k["id"], "email": k["email"], "name": k["name"] or "",
             "status": k["status"], "confirmed_at": k["confirmed_at"],
             "birth_date": k["birth_date"] or ""})
-    # Своё приглашение: ребёнок видит, что его позвали, и может ввести код.
+    # Своё приглашение: ребёнок видит, что его позвали, и может принять.
     mine = conn.execute(
         """SELECT u.email, u.name, l.created_at FROM family_links l
            JOIN users u ON u.id = l.parent_id

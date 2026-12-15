@@ -168,6 +168,32 @@ def main() -> int:
               f"сервер считает взрослых: {usage.get('adults')}")
         check(usage.get("total") == 2 + made,
               f"сервер считает анкеты: {usage.get('total')}")
+
+        # Удаление анкеты место не возвращает: иначе «создал, удалил,
+        # создал следующего» давало бы доступ любому числу людей за одну
+        # оплату. Создано за период 9 (папа и дети; мама была до оплаты и
+        # её слот сбросил грант), удалим две анкеты и проверим.
+        code, items, _ = call("/api/profiles", None, cookie=jar)
+        ids = [p["id"] for p in (items or [])]
+        check(code == 200 and len(ids) == 10,
+              f"в списке десять анкет ({len(ids)})")
+        code, _, _ = call(f"/api/profiles/{ids[0]}", None, cookie=jar,
+                          method="DELETE")
+        check(code == 200, f"анкета удалена (код {code})")
+        code, _, _ = call("/api/profiles", birth("Новый", "2018-01-01"),
+                          cookie=jar)
+        check(code == 200,
+              f"десятая анкета за период ещё создаётся (код {code})")
+        code, items, _ = call("/api/profiles", None, cookie=jar)
+        ids = [p["id"] for p in (items or [])]
+        code, _, _ = call(f"/api/profiles/{ids[0]}", None, cookie=jar,
+                          method="DELETE")
+        check(code == 200, f"вторая анкета удалена (код {code})")
+        code, j, _ = call("/api/profiles", birth("Ещё один", "2017-02-02"),
+                          cookie=jar)
+        check(code == 403 and j.get("limit") and "не больше" in
+              (j.get("error") or ""),
+              f"после удаления лишнюю анкету не создать (код {code}, {j})")
     finally:
         proc.terminate()
         try:

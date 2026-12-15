@@ -92,7 +92,8 @@ def main() -> int:
         # Свой аккаунт пригласить нельзя, чужого — тоже.
         st, r, _ = call("/api/family/invite", {"email": "mat@example.test"},
                         cookie=jar_mat)
-        _harness.check(st == 404, f"свой аккаунт не приглашается (код {st})")
+        _harness.check(st == 400 and "собственный" in (r.get("error") or ""),
+                       f"свой аккаунт не приглашается (код {st})")
         st, r, _ = call("/api/family/invite", {"email": "net@example.test"},
                         cookie=jar_mat)
         _harness.check(st == 404, f"аккаунта с такой почтой нет (код {st})")
@@ -282,8 +283,13 @@ def main() -> int:
                 page.click("#authSubmit")
                 page.wait_for_load_state("networkidle")
                 page.wait_for_timeout(1200)
-                page.locator('.tab[data-view="people"]').click()
-                page.wait_for_timeout(900)
+                # Ребёнку вкладка «Семья» не нужна: приглашение видно
+                # плашкой прямо в профиле, там же кнопки «Принять» и
+                # «Отклонить».
+                _harness.check(page.locator('.tab[data-view="people"]').is_hidden(),
+                               "у ребёнка вкладки «Семья» нет")
+                _harness.check(page.is_visible("#familyInviteBar"),
+                               "в профиле видна плашка приглашения")
                 _harness.check(page.is_visible("#familyAcceptBtn"),
                                "ребёнок видит кнопку «Принять»")
                 _harness.check(page.is_visible("#familyDeclineBtn"),
@@ -292,16 +298,27 @@ def main() -> int:
                                "клеток для кода больше нет")
                 page.click("#familyAcceptBtn")
                 page.wait_for_timeout(1500)
-                _harness.check(page.locator("#familyAcceptBtn").is_hidden(),
-                               "после принятия приглашение скрыто")
-                _harness.check("Подключён аккаунт родителя" in
-                               page.inner_text("#familyList"),
-                               "ребёнок видит подключённого родителя")
+                _harness.check(page.locator("#familyInviteBar").count() == 0,
+                               "после принятия плашка приглашения исчезла")
                 _harness.check(not errs, f"ошибок в консоли нет ({errs[:3]})")
                 browser.close()
         st, r, _ = call(f"/api/profiles/{pid}", cookie=jar_mat)
         _harness.check(st == 200,
                        f"после принятия через интерфейс анкета видна (код {st})")
+        st, r, _ = call("/api/family", cookie=jar_kid)
+        parent = (r or {}).get("parent") or {}
+        _harness.check(parent.get("email") == "mat@example.test",
+                       f"ребёнок видит подключённого родителя ({parent})")
+
+        # Приглашать может только родитель: даже если у самого ребёнка
+        # окажется семейный тариф, он не превращается в родителя и чужие
+        # аккаунты приглашать не может.
+        _harness.activate(srv.db, "rebenok@example.test", plan="family")
+        st, r, _ = call("/api/family/invite", {"email": "storona@example.test"},
+                        cookie=jar_kid)
+        _harness.check(st == 403 and "ребёнок" in (r.get("error") or ""),
+                       f"подключённый ребёнок не приглашает других (код {st}, {r})")
+        _harness.activate(srv.db, "rebenok@example.test", plan="school")
 
         # ---------------------------------------------------------------- предел
         print("\n-- предел подключённых аккаунтов --")

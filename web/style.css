@@ -836,6 +836,14 @@ table.sens td:first-child { color: inherit; width: auto; }
   font-size: 14px; font-weight: 400; text-align: left; padding: 8px 10px;
 }
 .familyJoinBtns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Плашка приглашения в семью — сверху профиля ребёнка: видно сразу,
+   одна кнопка «Принять». */
+.familyInviteBar {
+  border: 1px solid var(--accent);
+  background: rgba(56, 189, 248, .1);
+}
+.familyInviteBar h3 { margin: 0 0 6px; }
+.familyInviteBar .familyJoinBtns { margin-top: 10px; }
 /* Плашка «открыта анкета из семьи» — сверху профиля. */
 .familyViewBar {
   display: flex; align-items: center; justify-content: space-between;

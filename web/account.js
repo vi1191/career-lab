@@ -686,14 +686,18 @@ function renderAccount() {
 
   // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
   // показываем: иначе нечем проверить, как это выглядит у покупателя.
-  // Ребёнку, которого пригласили или подключили, вкладка тоже нужна: там
-  // вводится код приглашения и видно связь.
+  // Ребёнку вкладка не нужна: приглашение он видит плашкой у себя в
+  // профиле и принимает одной кнопкой (web/app.js: renderFamilyInviteBar).
   const familyTab = $('.tab[data-view="people"]');
   if (familyTab) {
     const family = show && auth.user.plan === "family";
-    const linked = auth.family
-      && (auth.family.invited || auth.family.parent || auth.family.children);
-    familyTab.hidden = !(family || owner || !auth.multiuser || linked);
+    familyTab.hidden = !(family || owner || !auth.multiuser);
+    // Если вкладка открыта по старой закладке у того, кому она не положена,
+    // уводим на «Профиль», а не оставляем пустой экран.
+    if (familyTab.hidden && familyTab.classList.contains("on")
+        && typeof switchView === "function") {
+      switchView("profile");
+    }
   }
 
   // Плашка тарифа в шапке: видно на любой вкладке, какой тариф и до какой

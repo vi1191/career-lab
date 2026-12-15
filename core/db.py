@@ -178,6 +178,17 @@ CREATE TABLE IF NOT EXISTS family_links (
     FOREIGN KEY (child_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_family_parent ON family_links(parent_id);
+
+-- Сколько анкет аккаунт создал за оплаченный период. Удаление анкеты место
+-- не возвращает: иначе «создал, удалил, создал следующего» отдавало бы
+-- доступ любому числу людей за одну оплату. Счётчик обнуляется, когда
+-- тариф выдан или продлён (accounts.grant_plan).
+CREATE TABLE IF NOT EXISTS profile_uses (
+    user_id    INTEGER PRIMARY KEY,
+    used       INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 
@@ -277,6 +288,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if pc_cols and "child_code_hash" not in pc_cols:
         conn.execute("DROP TABLE parent_codes")
         conn.executescript(SCHEMA)
+
+    # Счётчик созданных анкет. У существующих аккаунтов стартуем с того,
+    # сколько анкет у них есть сейчас, — иначе они получили бы лишние места.
+    # INSERT OR IGNORE безопасен при каждом запуске: у кого строка уже есть,
+    # её не трогаем (там идут и удалённые анкеты).
+    conn.execute(
+        """INSERT OR IGNORE INTO profile_uses (user_id, used, updated_at)
+           SELECT owner_id, COUNT(*), ? FROM profile_owners
+           WHERE owner_id IS NOT NULL GROUP BY owner_id""",
+        (now(),))
 
 
 def close_thread() -> None:
@@ -418,6 +439,38 @@ def claim(pid: str, owner_id: int) -> bool:
     # rowcount, а не total_changes: второй считает все правки соединения
     # за время жизни и всегда возвращал бы True.
     return cur.rowcount > 0
+
+
+# ------------------------------------------------- счётчик анкет аккаунта
+
+def slots_used(user_id: int) -> int:
+    """Сколько анкет аккаунт уже создал за оплаченный период."""
+    row = _connect().execute(
+        "SELECT used FROM profile_uses WHERE user_id=?", (user_id,)).fetchone()
+    return int(row["used"]) if row else 0
+
+
+def use_slot(user_id: int) -> int:
+    """Отметить создание анкеты. Удаление место не возвращает."""
+    conn = _connect()
+    conn.execute(
+        """INSERT INTO profile_uses (user_id, used, updated_at)
+           VALUES (?, 1, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             used = used + 1, updated_at = excluded.updated_at""",
+        (user_id, now()))
+    return slots_used(user_id)
+
+
+def reset_slots(user_id: int) -> None:
+    """Новый оплаченный период — новые места (вызывается при выдаче тарифа)."""
+    conn = _connect()
+    conn.execute(
+        """INSERT INTO profile_uses (user_id, used, updated_at)
+           VALUES (?, 0, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             used = 0, updated_at = excluded.updated_at""",
+        (user_id, now()))
 
 
 # ------------------------------------------------------------------ миграция
