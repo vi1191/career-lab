@@ -1294,6 +1294,7 @@ DOM-дамп о canvas не говорит ничего: пустой холст
 .venv\Scripts\python.exe tools\check_kid_tests.py   # наборы по возрасту, карточки 1–4 класса
 .venv\Scripts\python.exe tools\check_payments.py    # оплата: разбор уведомления, поддельный вебхук
 .venv\Scripts\python.exe tools\check_pay_ui.py      # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
+.venv\Scripts\python.exe tools\check_family.py      # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_reset.py       # сброс пароля по ссылке, удаление аккаунта
 .venv\Scripts\python.exe tools\check_hosting.py     # тариф и оплата: смена, дата, тревога
 .venv\Scripts\python.exe tools\check_tests_label.py # подпись тестов: взрослые и школьные

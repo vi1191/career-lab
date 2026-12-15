@@ -305,6 +305,31 @@ def _usage(owner_id: int) -> dict:
     return {"total": len(items), "adults": adults}
 
 
+def _family_brief(user: dict | None) -> dict:
+    """Краткие признаки связей для шапки и вкладки «Семья»."""
+    st = accounts.family_state(user)
+    return {"invited": bool(st.get("invited")),
+            "parent": bool(st.get("parent")),
+            "children": len(st.get("children") or [])}
+
+
+def _family_profile(child_id: int) -> dict | None:
+    """Краткая карточка анкеты ребёнка для вкладки «Семья».
+
+    Полную анкету родитель получает через обычный /api/profiles/<id>:
+    доступ туда открывает _profile — для подтверждённой связи.
+    """
+    items = storage.list_profiles(child_id)
+    if not items:
+        return None
+    p = items[0]
+    return {"id": p.get("id"), "name": p.get("name") or "",
+            "date": p.get("date") or "", "place": p.get("place") or "",
+            "has_tests": bool(p.get("has_tests")),
+            "confidence": p.get("confidence"),
+            "updated_at": p.get("updated_at") or ""}
+
+
 def _is_https(headers) -> bool:
     """Пришёл ли запрос по HTTPS.
 
@@ -506,7 +531,14 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             storage.claim(pid, user["id"])
             return prof
-        return prof if owner == user["id"] else None
+        if owner == user["id"]:
+            return prof
+        # Родитель с семейным тарифом видит данные ребёнка из связанного
+        # аккаунта: анкета, ответы тестов и расчёты. Связь подтверждает
+        # сам ребёнок кодом из письма (см. accounts.family_join).
+        if accounts.family_can_view(user, owner):
+            return prof
+        return None
 
     def _auth_required(self):
         """None если вход есть, иначе True — ответ 401 уже отправлен."""
@@ -997,7 +1029,23 @@ class Handler(BaseHTTPRequestHandler):
                 "access": accounts.access_state(user),
                 # Доплата до семейного тарифа (сумма) — None, если недоступна.
                 "upgrade": upgrade,
+                # Связи аккаунтов: приглашён ли человек, есть ли родитель и
+                # сколько детей. По этому полю вкладка «Семья» видна и
+                # ребёнку, которого пригласили, — ему нужно ввести код.
+                "family": _family_brief(user),
             })
+
+        if path == "/api/family":
+            # Связи аккаунтов внутри семьи. Родитель с семейным тарифом
+            # видит анкету и результаты тестов ребёнка — но только после
+            # того, как ребёнок подтвердил приглашение кодом.
+            user = self._user()
+            if not user:
+                return self._json({"error": "нужен вход", "auth": True}, 401)
+            state = accounts.family_state(user)
+            for kid in state["children"]:
+                kid["profile"] = _family_profile(kid["id"])
+            return self._json(state)
 
         if path == "/api/tests":
             # Набор по возрасту: школьнику — детские, взрослому — взрослые.
@@ -1764,6 +1812,58 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "plan": "school",
                                "access": accounts.access_state(fresh)})
 
+        if path == "/api/family/invite":
+            # Родитель с семейным тарифом приглашает аккаунт ребёнка: на
+            # почту ребёнка уходит код, ребёнок вводит его у себя.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            if self._blocked(user):
+                return True
+            if user.get("plan") != "family" and not accounts.is_owner(user):
+                return self._json({
+                    "error": "приглашать аккаунты может семейный тариф",
+                }, 403)
+            res = accounts.family_invite(user, str(data.get("email") or ""))
+            if not res:
+                return self._json({
+                    "error": "нет аккаунта с такой почтой. Ребёнок должен "
+                             "сначала зарегистрироваться на своей почте.",
+                }, 404)
+            sent = False
+            try:
+                sent = mailer.send_family_invite(
+                    res["child_email"], res["code"], user.get("name") or "")
+            except Exception:
+                sent = False
+            audit.log("family_invite", who=self._who(), ip=self._ip(),
+                      email=str(user.get("email") or ""))
+            return self._json({
+                "ok": True, "sent": sent,
+                "again": res["again"],
+                "note": ("код отправлен на " + res["child_email"]) if sent else
+                        ("письмо не ушло — код ребёнок может попросить "
+                         "у вас устно: " + res["code"]),
+            })
+
+        if path == "/api/family/join":
+            # Ребёнок подтверждает приглашение родителя кодом из письма.
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            res = accounts.family_join(user, str(data.get("code") or ""))
+            if not res:
+                return self._json({
+                    "error": "код не найден, истёк или приглашения не было. "
+                             "Запросите новый у родителя.",
+                }, 400)
+            audit.log("family_join", who=self._who(), ip=self._ip(),
+                      email=str(user.get("email") or ""))
+            return self._json({"ok": True, "family": accounts.family_state(
+                accounts.by_id(user["id"]))})
+
         if path == "/api/orders":
             # Создание заказа. Оплата требует входа: иначе деньги могут
             # быть приняты, а выдавать доступ некому — вебхук не найдёт
@@ -2000,6 +2100,17 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         if path == "/api/auth/account":
             return self._delete_account()
+        # Родитель убирает связь с ребёнком: данные ребёнка остаются в его
+        # аккаунте, просто родитель их больше не видит.
+        m = re.match(r"^/api/family/(\d+)$", path)
+        if m:
+            need = self._auth_required()
+            if need:
+                return need
+            user = self._user()
+            ok = accounts.family_unlink(user, int(m.group(1)))
+            return self._json({"ok": ok} if ok else
+                              {"error": "связь не найдена"}, 200 if ok else 404)
         m = RE_PROFILE.match(path)
         if not m:
             return self._send(404, b"not found")

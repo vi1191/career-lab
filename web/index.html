@@ -47,6 +47,10 @@
     <button class="tab" data-view="tests" data-i18n="nav.tests">Тесты</button>
     <button class="tab" data-view="portrait" data-i18n="nav.portrait">Портрет</button>
     <button class="tab" data-view="professions" data-i18n="nav.professions">Профессии</button>
+    <!-- Вкладка «Тарифы»: описание тарифов и переход к оплате. Блок выбора
+         в левой колонке (#plansModal) остаётся — он открывается из шапки и
+         из экрана блокировки, где платить нужно сразу. -->
+    <button class="tab" data-view="plans" data-i18n="nav.plans">Тарифы</button>
     <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
          Скрыта по умолчанию: решает renderAccount() в app.js. -->
     <button class="tab" data-view="people" hidden data-i18n="nav.people">Семья</button>
@@ -441,6 +445,24 @@
       </div>
     </div>
 
+    <!-- ------------------------------------------------------ plans -->
+    <div id="view-plans" class="view hidden">
+      <div class="card">
+        <h3><span data-i18n="nav.plans">Тарифы</span> <span class="tag" id="plansViewStatus"></span></h3>
+        <p class="note">
+          Доступ оплачивается за год, автопродления нет: через год доступ
+          заканчивается, и решать, продлевать ли, выбираете вы сами.
+          Цены и состав тарифов — из того же места, что и в кассе.
+        </p>
+        <div class="planPick" id="plansViewPick"></div>
+        <div class="blockedActions">
+          <button type="button" class="primary" id="plansViewPay">Оплатить</button>
+          <a class="priceBtn ghost" href="/prices">Условия и возврат</a>
+        </div>
+        <p class="hint" id="plansViewMsg" hidden style="margin:10px 0 0"></p>
+      </div>
+    </div>
+
     <!-- ----------------------------------------------------- family -->
     <div id="view-people" class="view hidden">
       <div class="card">
@@ -456,6 +478,37 @@
             <input type="file" id="importFile" accept="application/json" hidden>
           </label>
           <button type="button" class="ghost" id="exportAll">Экспорт всех</button>
+        </div>
+        <!-- Связь аккаунтов: ребёнок может иметь свой аккаунт (например, на
+             телефоне), а родитель с семейным тарифом хочет видеть его анкету
+             и результаты тестов со своего компьютера. Ребёнок подтверждает
+             приглашение кодом из письма — без него данные не открываются. -->
+        <div id="familyBlock" class="familyBlock" hidden>
+          <h4>Аккаунты семьи</h4>
+          <div id="familyList"></div>
+          <div id="familyInvite" hidden>
+            <label class="codeLabel">
+              <span>Почта ребёнка</span>
+              <input id="familyEmail" type="email" placeholder="name@example.ru"
+                     autocomplete="email">
+            </label>
+            <button type="button" class="ghost" id="familyInviteBtn">
+              Пригласить — пришлём код
+            </button>
+          </div>
+          <div id="familyJoin" hidden>
+            <p class="note" id="familyJoinNote"></p>
+            <div class="codeBoxes" id="familyCode">
+              <input class="codeDigit" inputmode="numeric" maxlength="1">
+              <input class="codeDigit" inputmode="numeric" maxlength="1">
+              <input class="codeDigit" inputmode="numeric" maxlength="1">
+              <input class="codeDigit" inputmode="numeric" maxlength="1">
+            </div>
+            <button type="button" class="primary" id="familyJoinBtn">
+              Подключить аккаунт
+            </button>
+            <p class="hint" id="familyMsg" hidden style="margin:8px 0 0"></p>
+          </div>
         </div>
         <div id="peopleList"></div>
       </div>

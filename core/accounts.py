@@ -998,6 +998,159 @@ def parent_codes_state(user_id: int) -> dict:
     }
 
 
+# ------------------------------------------------------------------ семья
+
+# Срок жизни приглашения: код живёт сутки, как и коды подтверждения.
+FAMILY_INVITE_HOURS = 24
+
+
+def _hash_family_code(child_id: int, code: str) -> str:
+    """Отпечаток кода приглашения. Привязан к аккаунту ребёнка."""
+    return hashlib.sha256(f"{child_id}:family:{code}".encode("utf-8")).hexdigest()
+
+
+def family_invite(parent: dict, child_email: str) -> dict | None:
+    """Пригласить аккаунт ребёнка в семью родителя.
+
+    Возвращает {"code": "1234", "child_email": ..., "again": bool} — код
+    уходит ребёнку письмом, он вводит его у себя в аккаунте. None — приглашение
+    невозможно: нет такого аккаунта, это свой аккаунт или уже подключён.
+    """
+    email = (child_email or "").strip().lower()
+    bad = check_email(email)
+    if bad or not parent:
+        return None
+    child = by_email(email)
+    if not child:
+        return None
+    if child["id"] == parent["id"]:
+        return None
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM family_links WHERE child_id=?",
+                       (child["id"],)).fetchone()
+    now = _now()
+    code = _new_4digit()
+    expires = (datetime.now() + timedelta(hours=FAMILY_INVITE_HOURS)
+               ).strftime("%Y-%m-%dT%H:%M:%S")
+    if row:
+        if row["status"] == "confirmed":
+            return None
+        # Повторная отправка: новый код вместо прежнего, срок считается
+        # от новой отправки.
+        conn.execute(
+            """UPDATE family_links SET parent_id=?, code_hash=?, status='pending',
+               created_at=?, confirmed_at=NULL WHERE child_id=?""",
+            (parent["id"], _hash_family_code(child["id"], code), now,
+             child["id"]))
+        again = True
+    else:
+        conn.execute(
+            """INSERT INTO family_links
+               (parent_id, child_id, code_hash, status, created_at, confirmed_at)
+               VALUES (?,?,?,?,?,NULL)""",
+            (parent["id"], child["id"],
+             _hash_family_code(child["id"], code), "pending", now))
+        again = False
+    # Отдельной колонки под срок нет: он вычисляется из created_at.
+    return {"code": code, "child_email": email, "again": again,
+            "expires_at": expires}
+
+
+def family_join(child: dict, code: str) -> dict | None:
+    """Ребёнок подтверждает приглашение родителя своим кодом.
+
+    None — кода нет, он истёк или приглашения не было.
+    """
+    if not child:
+        return None
+    code = (code or "").strip()
+    if not code.isdigit() or len(code) != 4:
+        return None
+    conn = db._connect()
+    row = conn.execute("SELECT * FROM family_links WHERE child_id=?",
+                       (child["id"],)).fetchone()
+    if not row or not row["code_hash"]:
+        return None
+    if datetime.now() > datetime.strptime(row["created_at"],
+                                          "%Y-%m-%dT%H:%M:%S") + timedelta(
+                                              hours=FAMILY_INVITE_HOURS):
+        return None
+    if row["code_hash"] != _hash_family_code(child["id"], code):
+        return None
+    now = _now()
+    conn.execute(
+        """UPDATE family_links SET status='confirmed', confirmed_at=?,
+           code_hash=NULL WHERE child_id=?""", (now, child["id"]))
+    return {"parent_id": row["parent_id"], "confirmed_at": now}
+
+
+def family_state(user: dict | None) -> dict:
+    """Что видно про связи аккаунта.
+
+    {"parent": {...} | None, "children": [...], "invited": {...} | None}
+    """
+    out = {"parent": None, "children": [], "invited": None}
+    if not user:
+        return out
+    conn = db._connect()
+    row = conn.execute(
+        """SELECT u.id, u.email, u.name, l.confirmed_at
+           FROM family_links l JOIN users u ON u.id = l.parent_id
+           WHERE l.child_id=? AND l.status='confirmed'""",
+        (user["id"],)).fetchone()
+    if row:
+        out["parent"] = {"id": row["id"], "email": row["email"],
+                         "name": row["name"] or "",
+                         "confirmed_at": row["confirmed_at"]}
+    kids = conn.execute(
+        """SELECT u.id, u.email, u.name, l.status, l.confirmed_at,
+                  u.birth_date
+           FROM family_links l JOIN users u ON u.id = l.child_id
+           WHERE l.parent_id=? ORDER BY l.status DESC, u.name""",
+        (user["id"],)).fetchall()
+    for k in kids:
+        out["children"].append({
+            "id": k["id"], "email": k["email"], "name": k["name"] or "",
+            "status": k["status"], "confirmed_at": k["confirmed_at"],
+            "birth_date": k["birth_date"] or ""})
+    # Своё приглашение: ребёнок видит, что его позвали, и может ввести код.
+    mine = conn.execute(
+        """SELECT u.email, u.name, l.created_at FROM family_links l
+           JOIN users u ON u.id = l.parent_id
+           WHERE l.child_id=? AND l.status='pending'""",
+        (user["id"],)).fetchone()
+    if mine:
+        out["invited"] = {"parent_email": mine["email"],
+                          "parent_name": mine["name"] or "",
+                          "created_at": mine["created_at"]}
+    return out
+
+
+def family_children(user: dict | None) -> list[dict]:
+    """Подтверждённые дети аккаунта: [{"id":..., "email":..., "name":...}]."""
+    return [c for c in family_state(user)["children"]
+            if c.get("status") == "confirmed"]
+
+
+def family_can_view(user: dict | None, child_id: int) -> bool:
+    """Может ли этот аккаунт видеть данные ребёнка (родитель с семьёй)."""
+    if not user:
+        return False
+    conn = db._connect()
+    row = conn.execute(
+        """SELECT 1 FROM family_links WHERE parent_id=? AND child_id=?
+           AND status='confirmed'""", (user["id"], child_id)).fetchone()
+    return bool(row)
+
+
+def family_unlink(user: dict, child_id: int) -> bool:
+    """Родитель убирает связь с ребёнком. True — связь была."""
+    conn = db._connect()
+    cur = conn.execute("DELETE FROM family_links WHERE parent_id=? AND child_id=?",
+                       (user["id"], child_id))
+    return cur.rowcount > 0
+
+
 # ------------------------------------------------------------------ сессии
 
 def _token_hash(token: str) -> str:

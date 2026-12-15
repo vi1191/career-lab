@@ -861,62 +861,26 @@ function renderProfile(p, container, guest) {
 function renderDanger() {
   const sec = document.createElement("section");
   sec.className = "card dangerZone";
-  const name = (state.profile && state.profile.birth && state.profile.birth.name)
-    || "эту анкету";
+  // Оставлены только Word и удаление аккаунта: Excel и «перенос» были
+  // служебными, а удаление анкеты дублировало удаление аккаунта и пугало.
   sec.innerHTML = `
     <h3>Данные и выгрузка</h3>
-    <p class="note">Скачайте разбор в Word или Excel — тот же текст, что на
-       экране, только его можно распечатать или показать родителям.
-       Анкета удаляется сразу и без восстановления: вместе с ответами тестов
-       и расчётами. Удаление аккаунта убирает все анкеты сразу и гасит вход
-       на всех устройствах.</p>
+    <p class="note">Скачайте разбор в Word — тот же текст, что на экране,
+       только его можно распечатать или показать родителям. Удаление аккаунта
+       убирает все анкеты сразу и гасит вход на всех устройствах.</p>
     <div class="exportBtns">
       <button type="button" class="ghost" id="expDocx">Скачать Word</button>
-      <button type="button" class="ghost" id="expXlsx">Скачать Excel</button>
-      <button type="button" class="ghost" id="expJson">Скачать для переноса</button>
     </div>
     <div class="dangerBtns">
-      <button type="button" class="danger" id="delProfileBtn">Удалить анкету</button>
       <button type="button" class="danger" id="delAccountBtn">Удалить аккаунт</button>
     </div>`;
 
-  // Выгрузка: Word для чтения, Excel для таблиц, JSON только для переноса
-  // анкеты на другое устройство. Обычному человеку JSON непонятен.
-  const exp = (fmt) => {
-    if (!state.profileId) return;
-    download(`/api/profiles/${state.profileId}/export?fmt=${fmt}`);
-  };
   const ed = sec.querySelector("#expDocx");
-  if (ed) ed.onclick = () => exp("docx");
-  const ex = sec.querySelector("#expXlsx");
-  if (ex) ex.onclick = () => exp("xlsx");
-  const ej = sec.querySelector("#expJson");
-  if (ej) {
-    ej.title = "Служебный формат: чтобы перенести анкету на другое устройство";
-    ej.onclick = () => exp("json");
-  }
-
-  const dp = sec.querySelector("#delProfileBtn");
-  if (dp) {
-    dp.onclick = async () => {
-      if (!state.profileId) return;
-      const ok = await askConfirm({
-        title: "Удалить анкету?",
-        text: `«${name}» и все расчёты по ней будут стёрты. Восстановить нельзя.`,
-        ok: "Удалить анкету",
-        danger: true,
-      });
-      if (!ok) return;
-      try {
-        await api.del(`/api/profiles/${state.profileId}`);
-      } catch (e) {
-        notify("Не вышло: " + e.message, true);
-        return;
+  if (ed) {
+    ed.onclick = () => {
+      if (state.profileId) {
+        download(`/api/profiles/${state.profileId}/export?fmt=docx`);
       }
-      state.profileId = null;
-      localStorage.removeItem("careerlab.profile");
-      notify("Анкета удалена");
-      await boot();
     };
   }
 
@@ -1279,11 +1243,149 @@ function renderTypology(t) {
 
 // ---------------------------------------------------------------- people
 
+// ------------------------------------------------------- семья: аккаунты
+// Ребёнок может иметь свой аккаунт (например, на телефоне), а родитель с
+// семейным тарифом хочет видеть его анкету и результаты тестов со своего
+// компьютера. Связь появляется только после того, как ребёнок введёт код
+// из письма: без подтверждения данные чужого аккаунта не открываются.
+async function renderFamily() {
+  const block = $("#familyBlock");
+  if (!block) return;
+  if (!auth.multiuser || !auth.user) { block.hidden = true; return; }
+  let fam;
+  try { fam = await api.get("/api/family"); } catch (_) { block.hidden = true; return; }
+  const isFamily = auth.user.plan === "family" || auth.owner;
+  const children = fam.children || [];
+  const invited = fam.invited;
+  const parent = fam.parent;
+  const show = isFamily || children.length || invited || parent;
+  block.hidden = !show;
+  if (!show) return;
+
+  const list = $("#familyList");
+  const invite = $("#familyInvite");
+  const join = $("#familyJoin");
+  if (list) {
+    const rows = [];
+    if (parent) {
+      rows.push(`<div class="familyRow">
+        <span>Подключён аккаунт родителя: <b>${esc(parent.email)}</b></span>
+      </div>`);
+    }
+    children.forEach((c) => {
+      const confirmed = c.status === "confirmed";
+      const prof = c.profile;
+      rows.push(`<div class="familyRow">
+        <span>${esc(c.name || c.email)} <small>${esc(c.email)}</small>
+          ${confirmed ? (prof ? " · анкета и тесты видны" : " · анкета ещё не заполнена")
+                      : " · ждём подтверждения кодом"}</span>
+        <span class="familyBtns">
+          ${confirmed && prof
+            ? `<button type="button" class="ghost" data-open="${esc(prof.id)}">Открыть</button>`
+            : ""}
+          ${confirmed
+            ? `<button type="button" class="ghost" data-unlink="${c.id}">Отключить</button>`
+            : ""}
+        </span>
+      </div>`);
+    });
+    if (!rows.length) {
+      rows.push('<p class="note">Пока никто не подключён. '
+        + (isFamily
+            ? "Впишите почту ребёнка — он получит письмо с кодом и введёт его "
+              + "в своём аккаунте."
+            : "Подключить аккаунт ребёнка можно на семейном тарифе.")
+        + "</p>");
+    }
+    list.innerHTML = rows.join("");
+    list.querySelectorAll("[data-open]").forEach((b) => {
+      b.onclick = () => openFamilyProfile(b.dataset.open);
+    });
+    list.querySelectorAll("[data-unlink]").forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await api.del(`/api/family/${b.dataset.unlink}`);
+          notify("Аккаунт отключён");
+          renderFamily();
+        } catch (e) { notify(e.message, true); }
+      };
+    });
+  }
+  if (invite) invite.hidden = !isFamily;
+  // Ввод кода — тому, кого пригласили.
+  if (join) join.hidden = !invited;
+  if (invited) {
+    const note = $("#familyJoinNote");
+    if (note) {
+      note.textContent = "Родитель " + (invited.parent_name
+        ? invited.parent_name + " (" + invited.parent_email + ")"
+        : invited.parent_email)
+        + " пригласил ваш аккаунт в семью. Введите код из письма — после "
+        + "этого родитель увидит вашу анкету и результаты тестов.";
+    }
+  }
+  const inviteBtn = $("#familyInviteBtn");
+  if (inviteBtn && !inviteBtn.dataset.bound) {
+    inviteBtn.dataset.bound = "1";
+    inviteBtn.onclick = async () => {
+      const msg = $("#familyMsg");
+      const email = ($("#familyEmail") || {}).value || "";
+      if (!email.trim()) {
+        if (msg) { msg.textContent = "Впишите почту ребёнка"; msg.hidden = false; }
+        return;
+      }
+      inviteBtn.disabled = true;
+      try {
+        const r = await api.post("/api/family/invite", { email: email.trim() });
+        notify(r.note || "Приглашение отправлено");
+        if (msg) { msg.textContent = r.note || ""; msg.hidden = false; }
+      } catch (e) {
+        if (msg) { msg.textContent = e.message; msg.hidden = false; }
+      } finally { inviteBtn.disabled = false; }
+    };
+  }
+  const joinBtn = $("#familyJoinBtn");
+  if (joinBtn && !joinBtn.dataset.bound) {
+    joinBtn.dataset.bound = "1";
+    const box = $("#familyCode");
+    const cells = box ? Array.from(box.querySelectorAll(".codeDigit")) : [];
+    const code = () => cells.map((c) => c.value).join("");
+    cells.forEach((cell, i) => {
+      cell.addEventListener("input", () => {
+        cell.value = cell.value.replace(/\D/g, "").slice(0, 1);
+        if (cell.value && i < cells.length - 1) cells[i + 1].focus();
+      });
+      cell.addEventListener("keydown", (ev) => {
+        if (ev.key === "Backspace" && !cell.value && i > 0) {
+          cells[i - 1].value = "";
+          cells[i - 1].focus();
+        } else if (ev.key === "Enter") {
+          joinBtn.click();
+        }
+      });
+    });
+    joinBtn.onclick = async () => {
+      const msg = $("#familyMsg");
+      joinBtn.disabled = true;
+      try {
+        const r = await api.post("/api/family/join", { code: code() });
+        if (r && r.ok) {
+          notify("Аккаунт подключён к семье");
+          await renderFamily();
+        }
+      } catch (e) {
+        if (msg) { msg.textContent = e.message; msg.hidden = false; }
+      } finally { joinBtn.disabled = false; }
+    };
+  }
+}
+
 async function loadPeople() {
   state.profiles = await api.get("/api/profiles");
   const list = $("#peopleList");
   list.innerHTML = "";
   $("#peopleCount").textContent = state.profiles.length + " чел.";
+  renderFamily();
 
   // Пусто — не белый экран: объясняем, что делать.
   if (!state.profiles.length) {
@@ -1671,6 +1773,7 @@ function switchView(name) {
   if (name === "tests" && window.Tests) window.Tests.render();
   if (name === "professions") { initProfessions(); paintTeasers(); }
   if (name === "people") loadPeople();
+  if (name === "plans" && window.Account) window.Account.paintPlansView();
   if (window.Matrix) {
     if (name === "matrix") window.Matrix.open();
     else window.Matrix.close();
@@ -1712,6 +1815,29 @@ async function selectProfile(id) {
   if (window.Cosmos) window.Cosmos.onProfile();
 }
 
+// Открыть анкету ребёнка из связанного аккаунта: только просмотр, форма
+// в левой колонке не трогается — она про анкету самого родителя.
+async function openFamilyProfile(id) {
+  if (!id) return;
+  let prof;
+  try {
+    prof = await api.get(`/api/profiles/${id}`);
+  } catch (e) {
+    notify(e.message || "не удалось открыть анкету", true);
+    return;
+  }
+  state.profileId = id;
+  state.profile = prof;
+  switchView("profile");
+  renderProfile(prof);
+  if (window.Account && window.Account.paintPlanBanner) {
+    window.Account.paintPlanBanner();
+  }
+  if (window.Matrix) window.Matrix.onProfile();
+  if (window.Cosmos) window.Cosmos.onProfile();
+  $("#saved").textContent = "анкета из семьи: " + (prof.birth && prof.birth.name || id);
+}
+
 async function boot() {
   // Переход со страницы тарифов: ?plan=adult. Запоминаем до экрана входа —
   // иначе после регистрации человек оказался бы в пустом приложении и должен
@@ -1738,6 +1864,8 @@ async function boot() {
   // Доплата adult → family: {amount} или null. Условие («взрослый тариф
   // оплачен и действует») решает сервер — фронт только рисует кнопку.
   auth.upgrade = me.upgrade || null;
+  // Связи аккаунтов: приглашён ли человек, есть ли родитель/дети.
+  auth.family = me.family || null;
   // Ссылка из письма «?reset=токен» — открываем форму нового пароля,
   // не пуская человека к анкетам до смены пароля.
   const resetToken = new URLSearchParams(location.search).get("reset");

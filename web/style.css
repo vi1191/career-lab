@@ -810,6 +810,26 @@ table.sens td:first-child { color: inherit; width: auto; }
 
 .peopleActions { display: flex; gap: 9px; margin-bottom: 14px; flex-wrap: wrap; }
 
+/* Связь аккаунтов внутри семьи: родитель видит анкеты и результаты тестов
+   ребёнка, ребёнок подтверждает приглашение кодом из письма. */
+.familyBlock {
+  margin: 0 0 16px; padding: 13px 14px; border-radius: 13px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(30, 45, 70, .45), rgba(16, 24, 38, .55));
+}
+.familyBlock h4 { margin: 0 0 9px; font-size: 14px; }
+.familyRow {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; padding: 7px 0;
+  border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.familyRow:last-child { border-bottom: none; }
+.familyRow small { color: var(--muted); }
+.familyBtns { display: flex; gap: 7px; }
+.familyBtns button { font-size: 12px; padding: 5px 10px; }
+.familyBlock .codeLabel { display: block; margin: 10px 0 8px; }
+.familyBlock button.primary, .familyBlock button.ghost { margin-top: 6px; }
+
 .fileBtn {
   display: inline-flex; align-items: center; font-size: 13px; font-weight: 700;
   color: var(--muted); background: transparent; border: 1px solid var(--line);

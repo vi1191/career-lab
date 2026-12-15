@@ -29,9 +29,9 @@ run.bat                  # то же через pythonw (без окна кон�
 | Файл | Строк | Чем искать |
 |---|---|---|
 | `web/cosmos.js` | ~3080 | `grep_search` по имени функции |
-| `web/app.js` | ~2290 | `grep_search` по id элемента или имени функции |
-| `web/account.js` | ~1340 | `grep_search` по имени функции |
-| `app.py` | ~2180 | `grep_search` по пути `/api/...` |
+| `web/app.js` | ~2450 | `grep_search` по id элемента или имени функции |
+| `web/account.js` | ~1430 | `grep_search` по имени функции |
+| `app.py` | ~2300 | `grep_search` по пути `/api/...` |
 | `core/professions.py` | ~1470 | `grep_search` |
 | `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
 | `README.md` | ~1300 | раздел по заголовку `grep_search "^## "` |
@@ -58,7 +58,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | Имена, нумерология | `core/name.py` |
 | Справочник подсказок (116 текстов) | `core/glossary.py` |
 | База SQLite (WAL, соединение на поток) | `core/db.py`, обёртка — `core/storage.py` |
-| Аккаунты, сессии, роли, согласия | `core/accounts.py` |
+| Аккаунты, сессии, роли, согласия, связь семьи | `core/accounts.py` |
+| Письма (коды, приглашения, напоминания) | `core/mailer.py` |
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
 | Тарифы, заказы, ЮKassa | `core/billing.py`, `core/payments.py` |
@@ -90,23 +91,25 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша) |
-| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit` |
+| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan`, `upgrade_plan` (доплата без продления срока), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite`, `family_join`, `family_state`, `family_children`, `family_can_view`, `family_unlink` |
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
+| `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite` |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 
 ## Индекс JS-файлов (область → функция)
 
-`web/app.js` (~2290 строк, все функции верхнего уровня):
+`web/app.js` (~2450 строк, все функции верхнего уровня):
 
 | Область | Функции |
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `card`, `mcell`, `paintMasterToggle` |
 | Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
-| Вкладки и профили | `switchView`, `boot`, `selectProfile`, `loadPeople` |
+| Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `loadPeople` |
+| Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
@@ -114,15 +117,15 @@ run.bat                  # то же через pythonw (без окна кон�
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
 | Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
 
-`web/account.js` (~1340 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
+`web/account.js` (~1430 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 
 | Область | Функции |
 |---|---|
 | Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `birthValue`, `paintParentBlock`, `refreshAuth` |
 | Клетки кода (4 цифры) | `bindCodeBoxes`, `codeValue`, `clearCode` |
-| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `clearBlocked`, `paintPlanBanner`, `startLive`, `refreshLive` |
+| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `paintPlanBanner`, `startLive`, `refreshLive` |
 | Гость | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
-| Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `payChosenPlan`, `startCheckout`, `checkPaidOrder`, `startUpgrade` |
+| Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `paintPlansView`, `payPlansView`, `payChosenPlan`, `startCheckout`, `checkPaidOrder`, `startUpgrade` |
 
 `web/admin.js` — консоль владельца (данные с `/api/admin/*`):
 
@@ -252,6 +255,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_parent_email.py   # смена почты родителя, лимит подбора кодов
 .venv\Scripts\python.exe tools\check_kid_tests.py      # наборы по возрасту, карточки 1–4 класса
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
+.venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
 ```
 
 `smoke.py` сверяет карту с кодом (`tools/check_agents.py`): каждое имя функции

@@ -238,18 +238,12 @@ async function payChosenPlan() {
 // подтверждения не будет никогда. Раньше опрос крутил минуту и говорил
 // «проверьте через минуту» — человек ждал и уходил.
 //
-// Отдельного экрана «проверяем оплату» нет: на месте профиля — обычная
-// карточка, а после подтверждения страница перезагружается уже в профиль
-// с плашкой «Тариф активен».
+// Отдельного экрана «проверяем оплату» нет: вместо подмены профиля — короткий
+// тост, а после подтверждения страница перезагружается в профиль с плашкой
+// «Тариф активен». Тост «проверяем» появляется, только если платёж ещё не
+// подтверждён с первого же вопроса, — при мгновенной отмене человек сразу
+// видит причину, а не «проверяем» на долю секунды.
 async function checkPaidOrder(orderId) {
-  const box = $("#view-profile");
-  if (box) {
-    box.innerHTML = `<div class="card" id="paidScreen">
-      <h3>Проверяем оплату</h3>
-      <p class="note">Платёж принят. Сервер сверяет его с платёжной системой —
-        это занимает несколько секунд, страница обновится сама.</p>
-    </div>`;
-  }
   for (let i = 0; i < 12; i++) {
     try {
       const st = await api.get("/api/orders/" + encodeURIComponent(orderId));
@@ -263,6 +257,9 @@ async function checkPaidOrder(orderId) {
       if (pay === "canceled" || pay === "dead") {
         notify("Платёж не прошёл — попробуйте ещё раз", true);
         return false;
+      }
+      if (i === 0) {
+        notify("Проверяем оплату — страница обновится сама.");
       }
     } catch (e) {
       // 404 — заказа нет или он чужой: ждать нечего.
@@ -689,10 +686,14 @@ function renderAccount() {
 
   // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
   // показываем: иначе нечем проверить, как это выглядит у покупателя.
+  // Ребёнку, которого пригласили или подключили, вкладка тоже нужна: там
+  // вводится код приглашения и видно связь.
   const familyTab = $('.tab[data-view="people"]');
   if (familyTab) {
     const family = show && auth.user.plan === "family";
-    familyTab.hidden = !(family || owner || !auth.multiuser);
+    const linked = auth.family
+      && (auth.family.invited || auth.family.parent || auth.family.children);
+    familyTab.hidden = !(family || owner || !auth.multiuser || linked);
   }
 
   // Плашка тарифа в шапке: видно на любой вкладке, какой тариф и до какой
@@ -824,16 +825,6 @@ async function refreshLive() {
   $("#liveVerdict").className = "liveVerdict " + level;
 }
 
-// Доступ открылся (ввели код, оплатили): убираем карточку «доступ закрыт»
-// и возвращаем вкладки на место — перезагрузка страницы для этого не нужна.
-function clearBlocked() {
-  const screen = $("#blockedScreen");
-  if (screen) screen.hidden = true;
-  const tabs = $(".tabs");
-  if (tabs) tabs.hidden = false;
-  $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-profile"));
-}
-
 // Переспросить сервер о состоянии аккаунта: код подтверждения меняет
 // подтверждение почты, а с ним — доступ и тариф. Экран блокировки по этому
 // ответу решает, показывать ли его дальше.
@@ -845,6 +836,7 @@ async function refreshAuth() {
     auth.email_confirm = me.email_confirm || auth.email_confirm;
     auth.parent = me.parent || auth.parent;
     auth.limits = me.limits || auth.limits;
+    auth.family = me.family || auth.family;
     auth.owner = !!me.owner;
   } catch (_) { /* не критично: обновим экран по старому состоянию */ }
 }
@@ -1108,8 +1100,14 @@ if ($("#authForm")) {
         hideAuth();
         const oldBtn = $("#guestRegisterInline");
         if (oldBtn) oldBtn.remove();
+        // Кнопка «Сохранить профиль» не нужна: анкета сохранится сама,
+        // как только ребёнок введёт коды (сервер берёт её из localStorage).
+        // Исключение — семейный тариф: там анкету сохраняют вручную, когда
+        // добавляют ещё одного ребёнка в аккаунт.
         const submitBtn = $("#profileSubmit");
-        if (submitBtn) submitBtn.textContent = "Сохранить профиль";
+        // План берём из auth.user: в access_state его нет.
+        const family = !!(auth.user && auth.user.plan === "family");
+        if (submitBtn) submitBtn.hidden = !family;
         renderAccount();
         paintTeasers();
         $("#saved").textContent = "данные сохранятся после ввода кодов";
@@ -1147,6 +1145,9 @@ if ($("#authForm")) {
   if (plansCancel) plansCancel.onclick = closePlans;
   const plansPay = $("#plansPay");
   if (plansPay) plansPay.onclick = () => payChosenPlan();
+  // Вкладка «Тарифы»: описание тарифов и оплата оттуда же.
+  const plansViewPay = $("#plansViewPay");
+  if (plansViewPay) plansViewPay.onclick = () => payPlansView();
   const plansModal = $("#plansModal");
   if (plansModal) {
     document.addEventListener("keydown", (ev) => {
@@ -1321,13 +1322,105 @@ if ($("#authForm")) {
 
 // ------------------------------------------------------------------ запуск
 
+// Вкладка «Тарифы»: описание тарифов и переход к оплате. Блок в левой
+// колонке (#plansModal) остаётся для быстрого выбора и экрана блокировки,
+// а здесь человек читает, что входит в тариф, прежде чем платить.
+let plansViewChosen = "";
+
+async function paintPlansView() {
+  const pick = $("#plansViewPick");
+  const pay = $("#plansViewPay");
+  const msg = $("#plansViewMsg");
+  const tag = $("#plansViewStatus");
+  if (!pick) return;
+  let plans = [];
+  try {
+    const cache = await loadPlans();
+    plans = (cache && cache.plans) || [];
+  } catch (e) {
+    pick.innerHTML = '<p class="note">Тарифы не загрузились — '
+      + "обновите страницу или напишите на info@kariernayalab.ru.</p>";
+    if (pay) pay.hidden = true;
+    return;
+  }
+  // Школьный тариф показываем только школьникам: взрослому сервер его не
+  // выдаст, и обещание «бесплатно» было бы обманом.
+  const age = ageFromDate((auth.user && auth.user.birth_date) || "");
+  const kid = age !== null && age < 18;
+  const list = plans.filter((p) => p.id !== "school" || kid);
+  const mine = (auth.user && auth.user.plan) || "";
+  if (!plansViewChosen
+      || !list.some((p) => p.id === plansViewChosen)) {
+    plansViewChosen = list.some((p) => p.id === mine) ? mine
+      : (list[1] && list[1].id) || (list[0] && list[0].id) || "";
+  }
+  if (tag) {
+    const cur = list.find((p) => p.id === mine);
+    tag.textContent = cur ? `ваш тариф: ${cur.name}` : "";
+    tag.hidden = !cur;
+  }
+  pick.innerHTML = list.map((p) => `
+    <button type="button" class="planPickItem${p.id === plansViewChosen ? " on" : ""}"
+            data-plan="${esc(p.id)}">
+      <span class="planPickName">${esc(p.name)}</span>
+      <span class="planPickSum">${p.price} ₽ <small>за год ·
+        ${p.per_month || 0} ₽ в месяц</small></span>
+      <span class="planPickNote">${esc(p.note || "")}</span>
+      <span class="planPickPick">${p.id === mine ? "ваш тариф ✓" : "выбрано ✓"}</span>
+    </button>`).join("");
+  if (!pick.dataset.bound) {
+    pick.dataset.bound = "1";
+    pick.addEventListener("click", (ev) => {
+      const card = ev.target.closest(".planPickItem");
+      if (!card) return;
+      plansViewChosen = card.dataset.plan;
+      paintPlansView();
+    });
+  }
+  if (pay) {
+    const p = list.find((x) => x.id === plansViewChosen);
+    pay.dataset.plan = plansViewChosen;
+    pay.hidden = !p;
+    if (p) {
+      pay.textContent = p.price <= 0 ? "Открыть бесплатно"
+        : (p.id === mine ? `Продлить год · ${p.price} ₽` : `Оплатить ${p.price} ₽`);
+    }
+  }
+  if (msg) { msg.hidden = true; msg.textContent = ""; }
+}
+
+async function payPlansView() {
+  const pay = $("#plansViewPay");
+  const msg = $("#plansViewMsg");
+  const plan = (pay && pay.dataset) ? pay.dataset.plan : "";
+  if (!plan) return;
+  if (plan === "school") {
+    pay.disabled = true;
+    try {
+      const r = await api.post("/api/plan", { plan: "school" });
+      if (r && r.ok) { location.reload(); return; }
+      if (msg) {
+        msg.textContent = (r && r.error) || "не получилось открыть тариф";
+        msg.hidden = false;
+      }
+    } catch (e) {
+      if (msg) { msg.textContent = String(e.message || e); msg.hidden = false; }
+    } finally { pay.disabled = false; }
+    return;
+  }
+  // Платный тариф: сразу заказ и страница оплаты — тот же путь, что и из
+  // блока в левой колонке, без лишнего промежуточного окна.
+  pay.disabled = true;
+  try { await startCheckout(plan); } finally { pay.disabled = false; }
+}
+
 // Запуск всего приложения — после того как объявлены и профиль, и аккаунт:
 // boot() спрашивает сервер, кто вошёл, и рисует либо анкету, либо экран
 // блокировки.
 window.Account = {
   renderAccount, renderBlocked, renderGuest, renderGuestResult,
   paintTeasers, paintParentBlock, paintPlansPick, paintPlansPay,
-  paintPlanBanner,
+  paintPlanBanner, paintPlansView, payPlansView,
   openPlans, closePlans, showAuth, hideAuth, setAuthMode,
   startCheckout, startUpgrade, checkPaidOrder, startLive, refreshLive,
   showGuestRegisterButton,

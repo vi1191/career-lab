@@ -53,7 +53,7 @@ def send_reset(to_email: str, link: str) -> bool:
         f"{link}\n\n"
         "Ссылка действует один час и одноразовая. Если вы не запрашивали\n"
         "сброс — просто проигнорируйте это письмо, пароль не изменится.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, link)
@@ -81,7 +81,7 @@ def send_child_code(to_email: str, code: str, child_name: str = "") -> bool:
         "согласие на обработку ваших данных.\n\n"
         "Если вы не регистрировались — просто удалите письмо, ничего не\n"
         "произойдёт.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, f"child_code={code}")
@@ -118,7 +118,7 @@ def send_parent_code(to_email: str, code: str, child_name: str = "") -> bool:
         "в политике конфиденциальности: https://kariernayalab.ru/privacy\n\n"
         "Если вы не давали согласия — просто проигнорируйте это письмо,\n"
         "аккаунт останется без подтверждения.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, f"code={code}")
@@ -149,7 +149,7 @@ def send_email_code(to_email: str, code: str, name: str = "") -> bool:
         "деньги за аккаунт, к которому нет доступа, брать незачем.\n\n"
         "Если вы не регистрировались — просто удалите письмо, ничего не "
         "произойдёт.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, f"email_code={code}")
@@ -198,7 +198,7 @@ def send_welcome(to_email: str, name: str = "",
         "— восстановите по ссылке «Забыли пароль» на странице входа.\n\n"
         "Если что-то непонятно, напишите на info@kariernayalab.ru — отвечает "
         "человек, а не бот.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, "welcome")
@@ -234,7 +234,7 @@ def send_renewal(to_email: str, name: str = "", plan_name: str = "",
         "Продлить можно на странице тарифов: https://kariernayalab.ru/prices "
         "— это несколько минут.\n\n"
         "Если не продлите, доступ просто закроется — ничего не списывается.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, f"renewal={until}")
@@ -262,12 +262,42 @@ def send_plan_upgraded(to_email: str, name: str = "", plan_name: str = "",
         "менялся, вы доплатили только разницу.\n\n"
         "Что открылось: больше анкет в одном аккаунте (до 10) и два взрослых. "
         "Вкладка «Семья» появилась в приложении.\n\n"
-        "--\nИП Иванов Валерий Евгеньевич\nkariernayalab.ru\n")
+        "")
 
     if not configured():
         _log(to_email, f"upgraded={plan_name}")
         return False
     return _send(msg, f"upgraded={plan_name}")
+
+
+def send_family_invite(to_email: str, code: str, parent_name: str = "") -> bool:
+    """Приглашение в семью: код, который ребёнок вводит в своём аккаунте.
+
+    Родитель с семейным тарифом видит анкету и результаты тестов ребёнка,
+    но только после того, как ребёнок подтвердил приглашение кодом. Поэтому
+    письмо короткое и без обещаний: что произойдёт и как отклонить.
+    """
+    who = f" {parent_name}" if parent_name else ""
+    msg = EmailMessage()
+    msg["Subject"] = "Приглашение в семью — Career Lab"
+    msg["From"] = formataddr(("Career Lab", _from()))
+    msg["To"] = to_email
+    msg.set_content(
+        f"Здравствуйте!\n\n"
+        f"Родитель{who} пригласил ваш аккаунт Career Lab в семью.\n\n"
+        f"Код приглашения: {code}\n\n"
+        "Введите его в своём аккаунте: вкладка «Семья» — блок «Подключить\n"
+        "аккаунт». После этого родитель с семейным тарифом увидит вашу\n"
+        "анкету и результаты тестов. Отказаться можно в любой момент —\n"
+        "тот же блок, кнопка «Отключить».\n\n"
+        "Код действует 24 часа и одноразовый. Если вы не ждали приглашения —\n"
+        "просто удалите письмо, ничего не произойдёт.\n\n"
+        "")
+
+    if not configured():
+        _log(to_email, f"family_code={code}")
+        return False
+    return _send(msg, f"family_code={code}")
 
 
 def _send(msg, fallback_link: str = "") -> bool:

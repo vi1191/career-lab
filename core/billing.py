@@ -57,26 +57,32 @@ STATUSES = {"created", "paid", "failed", "refunded"}
 RE_ORDER = re.compile(r"^o_[a-z0-9]{10,20}$")
 
 
-def _test_price() -> int | None:
-    """Тестовая цена 1 ₽ для платных тарифов при KL_TEST_PRICE=1.
+# Тестовые цены при KL_TEST_PRICE=1: взрослый 1 ₽, семейный 2 ₽. Разница
+# остаётся осмысленной, и доплата взрослый → семейный — 1 ₽.
+TEST_PRICES = {"adult": 1, "family": 2}
+
+
+def _test_price(plan: str | None = None) -> int | None:
+    """Тестовая цена для платного тарифа при KL_TEST_PRICE=1.
 
     Нужна, чтобы прогнать несколько реальных оплат через ЮKassa, не списывая
     полную сумму. Значения в PLANS не трогаем: достаточно выключить переменную
     окружения и перезапустить службу — цены вернутся к боевым. Школьный тариф
-    (price=0) остаётся бесплатным.
+    (price=0) остаётся бесплатным. Без плана возвращает 1 — признак, что
+    тестовый режим включён.
     """
     raw = (os.environ.get("KL_TEST_PRICE") or "").strip().lower()
     if raw in ("1", "true", "yes", "on"):
-        return 1
+        return TEST_PRICES.get(plan or "", 1)
     return None
 
 
 def price(plan: str) -> int:
     base = int(PLANS.get(plan, {}).get("price", 0))
-    override = _test_price()
-    if override is not None and base > 0:
-        return override
-    return base
+    if base <= 0:
+        return base
+    override = _test_price(plan)
+    return base if override is None else override
 
 
 def per_month(plan: str) -> int:
@@ -88,9 +94,8 @@ def upgrade_price(plan: str, from_plan: str) -> int:
     """Доплата при переходе с одного платного тарифа на другой.
 
     Считается как разница годовых цен: взрослый → семейный = 2490 − 1490 =
-    1000 ₽. В тестовом режиме (KL_TEST_PRICE=1) цены обоих тарифов равны
-    1 ₽ и разница была бы нулевой, а нулевой платёж ЮKassa не принимает —
-    поэтому в тестовом режиме доплата тоже 1 ₽: путь оплаты можно прогнать.
+    1000 ₽. В тестовом режиме (KL_TEST_PRICE=1) взрослый стоит 1 ₽,
+    семейный — 2 ₽, доплата — 1 ₽: путь оплаты можно прогнать целиком.
     """
     diff = price(plan) - price(from_plan)
     if _test_price() is not None:

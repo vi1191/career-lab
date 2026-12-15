@@ -159,6 +159,25 @@ CREATE TABLE IF NOT EXISTS email_confirmations (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_email_conf_user ON email_confirmations(user_id);
+
+-- Связь аккаунтов внутри семьи: у ребёнка может быть свой аккаунт (например,
+-- на телефоне), а у родителя — семейный тариф. После подтверждения оба
+-- видят анкету и результаты тестов ребёнка. Код — тот же 4-значный, что и у
+-- подтверждения почты: родитель отправляет приглашение на почту ребёнка,
+-- ребёнок вводит код у себя в аккаунте. Хранится отпечаток кода, а не сам
+-- код. Один ребёнок привязан не больше чем к одному родителю.
+CREATE TABLE IF NOT EXISTS family_links (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id    INTEGER NOT NULL,
+    child_id     INTEGER NOT NULL UNIQUE,
+    code_hash    TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending',
+    created_at   TEXT NOT NULL,
+    confirmed_at TEXT,
+    FOREIGN KEY (parent_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (child_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_family_parent ON family_links(parent_id);
 """
 
 
