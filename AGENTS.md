@@ -97,6 +97,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
+| `core/exporter.py` | `to_docx` (Word: разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы) |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 

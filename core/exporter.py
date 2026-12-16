@@ -319,9 +319,10 @@ def _table(rows: list[tuple[str, str]],
            '<w:bottom w:w="70" w:type="dxa"/>'
            '<w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/>'
            "</w:tblCellMar></w:tblPr>"
-           '<w:tblGrid><w:gridCol w:w="3300"/><w:gridCol w:w="5500"/></w:tblGrid>']
+'<w:tblGrid><w:gridCol w:w="3300"/><w:gridCol w:w="5500"/></w:tblGrid>']
 
-    def cell(text: str, width: int, bold: bool = False, shade: str = "") -> str:
+    def _tcell(text: str, width: int, bold: bool = False,
+               shade: str = "") -> str:
         shd = (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>'
                if shade else "")
         return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}</w:tcPr>'
@@ -330,13 +331,13 @@ def _table(rows: list[tuple[str, str]],
 
     if header:
         out.append('<w:tr><w:trPr><w:tblHeader/></w:trPr>'
-                   + cell(header[0], 3300, True, _C_SHADE)
-                   + cell(header[1], 5500, True, _C_SHADE) + "</w:tr>")
+                   + _tcell(header[0], 3300, True, _C_SHADE)
+                   + _tcell(header[1], 5500, True, _C_SHADE) + "</w:tr>")
     for label, value in rows:
         # Строка не должна разрываться между страницами: подпись без
         # значения читается как ошибка вёрстки.
         out.append("<w:tr><w:trPr><w:cantSplit/></w:trPr>"
-                   + cell(label, 3300) + cell(value, 5500) + "</w:tr>")
+                   + _tcell(label, 3300) + _tcell(value, 5500) + "</w:tr>")
     out.append("</w:tbl>")
     out.append(_p("", after=60))
     return "".join(out)
