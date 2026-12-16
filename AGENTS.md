@@ -153,8 +153,8 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Область | Функции |
 |---|---|
-| Загрузка и отправка | `loadCities`, `loadDirections`, `submit` |
-| Кольца и результат | `renderWheel`, `spinWheel`, `showResult`, `showError` |
+| Загрузка и отправка | `loadCities`, `submit` |
+| Анимация и результат | `spinWheel`, `showResult`, `showError` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 
