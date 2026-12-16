@@ -315,6 +315,7 @@ def start_fake_yoo(state: dict | None = None, app_base: str = ""):
 
     class Yoo(http.server.BaseHTTPRequestHandler):
         payments: dict = {}
+        refunds: dict = {}
 
         def log_message(self, *args):  # тишина в консоли проверки
             pass
@@ -354,6 +355,18 @@ def start_fake_yoo(state: dict | None = None, app_base: str = ""):
             })
 
         def do_GET(self):
+            # Список платежей (GET /v3/payments?limit=…): консоль берёт его
+            # фоном, поэтому поддельный API обязан уметь отвечать и на него.
+            if self.path.startswith("/v3/payments") and "?" in self.path:
+                self._send(200, {"type": "list",
+                                 "items": list(Yoo.payments.values()),
+                                 "has_next": False})
+                return
+            if self.path.startswith("/v3/refunds") and "?" in self.path:
+                self._send(200, {"type": "list",
+                                 "items": list(Yoo.refunds),
+                                 "has_next": False})
+                return
             pid = self.path.rsplit("/", 1)[-1]
             pay = Yoo.payments.get(pid)
             if not pay:
@@ -469,6 +482,94 @@ def test_paid_without_webhook():
                          os.path.join(data_dir, "server.log"))
 
 
+def test_yookassa_list():
+    """Список платежей из кабинета: консоль показывает то же, что владелец.
+
+    Снимок делает фоновый поток (`core/ext.py`), а не обработчик запроса:
+    страница консоли не должна ждать чужой API. Поэтому проверка ждёт
+    снимка и смотрит, что в нём те же платежи, что создали через заказ.
+    """
+    password = "kl-Test-2026"
+    fake, fake_port = start_fake_yoo()
+    srv = _harness.Server("yookassa", env={
+        "KL_YOOKASSA_SHOP_ID": "000000-0000",
+        "KL_YOOKASSA_SECRET": "test",
+        "KL_YOOKASSA_API": f"http://127.0.0.1:{fake_port}/v3",
+    })
+    subprocess.run([sys.executable, "-c",
+                    "from core import adminauth; "
+                    f"adminauth.set_password({password!r})"],
+                   cwd=str(ROOT), env=srv.env, check=True)
+
+    with srv:
+        _harness.set_base(srv.base)
+
+        code, _, _ = _harness.call("/api/admin/payments")
+        check(code == 403, f"без входа список платежей закрыт (код {code})")
+
+        code, _, raw = _harness.call("/api/admin/login", {"password": password})
+        admin_cookie = raw.split(";")[0] if raw else ""
+        check(code == 200 and admin_cookie, "вход в консоль выполнен")
+
+        # Покупатель — отдельный клиент, не сессия консоли: иначе платёж
+        # приписался бы владельцу, и проверка была бы не про кассу.
+        code, _b, jar = _harness.call("/api/auth/register", {
+            "email": "kassa@exam.test", "password": password,
+            "name": "Касса", "birth_date": _harness.born_aged(30),
+            "consent_data": 1})
+        check(code == 200, f"покупатель зарегистрирован (код {code})")
+        conn = sqlite3.connect(srv.db)
+        conn.execute("UPDATE users SET email_confirmed_at=? WHERE email=?",
+                     (time.strftime("%Y-%m-%dT%H:%M:%S"), "kassa@exam.test"))
+        conn.commit()
+        conn.close()
+
+        code, order, _ = _harness.call("/api/orders", {"plan": "adult"},
+                                       cookie=jar)
+        check(code == 200 and order.get("order"),
+              f"заказ создан (код {code}, {order})")
+        code, st, _ = _harness.call("/api/orders/" + str(order.get("order")),
+                                    cookie=jar)
+        check(st.get("paid"), "оплата подтверждена в поддельном кабинете")
+
+        # Снимок делает фоновый поток, а не обработчик запроса. Первый проход
+        # он делает при запуске — до платежа, поэтому просим обновление явно
+        # (кнопка «Обновить») и ждём, пока поток отдаст список.
+        code, r, _ = _harness.call("/api/admin/payments/refresh", {},
+                                   cookie=admin_cookie)
+        check(code == 200 and r.get("ok"), f"обновление запущено ({r})")
+
+        data = None
+        for _ in range(40):
+            code, d, _ = _harness.call("/api/admin/payments",
+                                       cookie=admin_cookie)
+            snap = (d.get("data") or {}) if isinstance(d, dict) else {}
+            if code == 200 and snap.get("summary", {}).get("count"):
+                data = d
+                break
+            time.sleep(0.5)
+        check(bool(data), "фоновый поток снял список платежей")
+        if data:
+            check(data.get("configured") is True, "кабинет помечен настроенным")
+            check(data.get("ok") is not False, "снимок снят без ошибки")
+            summary = data["data"]["summary"]
+            check(summary["count"] >= 1, f"платёж вошёл в список ({summary})")
+            check(summary["succeeded"] >= 1,
+                  f"оплаченный платёж посчитан прошедшим ({summary})")
+            check(int(float(summary["sum"])) >= 1,
+                  f"сумма по списку посчитана ({summary['sum']})")
+            numbers = [p.get("order") for p in data["data"]["items"]]
+            check(order.get("order") in numbers,
+                  f"номер заказа из metadata попал в список ({numbers})")
+
+        # Кнопка «обновить» не ходит в сеть из обработчика: она ставит флаг.
+        code, r, _ = _harness.call("/api/admin/payments/refresh", {},
+                                   cookie=admin_cookie)
+        check(code == 200 and r.get("ok"), f"обновление запущено ({r})")
+
+    fake.shutdown()
+
+
 def main() -> int:
     print("=" * 60)
     print("  разбор уведомления")
@@ -499,6 +600,11 @@ def main() -> int:
     print("  оплата без уведомления")
     print("=" * 60)
     test_paid_without_webhook()
+    print()
+    print("=" * 60)
+    print("  список платежей из кабинета")
+    print("=" * 60)
+    test_yookassa_list()
 
     print()
     if FAILED:

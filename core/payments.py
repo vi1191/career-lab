@@ -120,6 +120,136 @@ def fetch_payment(payment_id: str) -> dict | None:
         raise
 
 
+def list_payments(limit: int = 50, created_from: str = "",
+                  created_to: str = "") -> list[dict]:
+    """Список платежей из ЮKassa — свежие сверху.
+
+    Консоли нужен именно список, а не один заказ: владелец хочет видеть
+    возвраты, неудачные попытки и платежи, до которых заказ в журнале не
+    дошёл (например, оплата мимо сайта). Параметры ЮKassa: `limit`
+    (до 100), `created_at` в формате ISO с часовым поясом.
+
+    В ответе — только нужные поля: сумма, статус, дата, конец карты и
+    описание. Данные карты (номер целиком, CVC) ЮKassa и не отдаёт, но
+    лишние поля тянуть в консоль незачем.
+    """
+    q = {"limit": str(max(1, min(100, int(limit))))}
+    if created_from:
+        q["created_at"] = f"{created_from}T00:00:00+03:00" if len(created_from) == 10 else created_from
+    if created_to:
+        # Одного created_at в API нет: фильтр по «с» и «по» задаётся двумя
+        # параметрами с суффиксами, иначе пришлось бы фильтровать в коде
+        # и терять пагинацию.
+        if "created_at" in q:
+            q["created_at_gte"] = q.pop("created_at")
+        q["created_at_lte"] = (f"{created_to}T23:59:59+03:00"
+                               if len(created_to) == 10 else created_to)
+    doc = _request("GET", "/payments?" + urllib.parse.urlencode(q))
+    items = doc.get("items") if isinstance(doc, dict) else []
+    out = []
+    for p in items or []:
+        if not isinstance(p, dict):
+            continue
+        card = (p.get("payment_method") or {}).get("card") or {}
+        amount = (p.get("amount") or {})
+        out.append({
+            "id": str(p.get("id") or ""),
+            "status": str(p.get("status") or ""),
+            "paid": p.get("paid") is True,
+            "created_at": str(p.get("created_at") or ""),
+            "amount": amount.get("value") or "0.00",
+            "currency": amount.get("currency") or "RUB",
+            "description": str(p.get("description") or ""),
+            "order": str((p.get("metadata") or {}).get("order_id") or ""),
+            # Маска карты: «5555 55** **** 4477» — её видно и в кабинете,
+            # и человеку она знакома по чеку.
+            "card": str(card.get("last4") or ""),
+            "method": str((p.get("payment_method") or {}).get("type") or ""),
+            "refunded": int(float((p.get("refunded_amount") or {}).get("value") or 0)),
+            "test": bool(p.get("test")),
+        })
+    return out
+
+
+def list_refunds(limit: int = 50) -> list[dict]:
+    """Возвраты из кабинета — отдельным списком.
+
+    Отдельно от платежей, потому что ЮKassa отдаёт их другим ресурсом, и
+    владельцу важно видеть возврат даже тогда, когда платежа в первых
+    пятидесяти строках уже нет (человек вернул деньги спустя месяцы).
+    """
+    q = {"limit": str(max(1, min(100, int(limit))))}
+    doc = _request("GET", "/refunds?" + urllib.parse.urlencode(q))
+    items = doc.get("items") if isinstance(doc, dict) else []
+    out = []
+    for r in items or []:
+        if not isinstance(r, dict):
+            continue
+        amount = r.get("amount") or {}
+        out.append({
+            "id": str(r.get("id") or ""),
+            "status": str(r.get("status") or ""),
+            "created_at": str(r.get("created_at") or ""),
+            "amount": amount.get("value") or "0.00",
+            "currency": amount.get("currency") or "RUB",
+            "payment": str(r.get("payment_id") or ""),
+            "reason": str(r.get("description") or ""),
+        })
+    return out
+
+
+def snapshot(limit: int = 50) -> dict:
+    """Снимок кабинета для консоли: последние платежи и сводка по ним.
+
+    Вызывается только из фонового потока `core/ext.py`: в обработчике
+    запроса сеть к ЮKassa недопустима (страница ждала бы секунды).
+
+    Сводка считается по тому, что попало в выборку, и подписана именно так
+    («за 50 последних»), а не выдаётся за выручку за месяц: настоящая
+    выручка — в журнале заказов, а здесь нужен «кабинет как есть».
+    """
+    items = list_payments(limit=limit)
+    # Возвраты — отдельным запросом: ЮKassa отдаёт их другим ресурсом, и
+    # в списке платежей их не видно (платежа в первых пятидесяти может уже
+    # не быть). Ошибка на возвратах не должна лишать консоли платежей.
+    try:
+        refunds = list_refunds(limit=limit)
+    except Exception:
+        refunds = []
+    money = 0
+    refunded = 0
+    failed = 0
+    pending = 0
+    for p in items:
+        try:
+            amount = int(float(p.get("amount") or 0))
+        except (TypeError, ValueError):
+            amount = 0
+        status = p.get("status") or ""
+        if status == "succeeded" and p.get("paid"):
+            money += amount
+            refunded += int(p.get("refunded") or 0)
+        elif status == "canceled":
+            failed += 1
+        else:
+            pending += 1
+    return {
+        "items": items,
+        "refunds": refunds,
+        "summary": {
+            "count": len(items),
+            "succeeded": sum(1 for p in items
+                             if p.get("status") == "succeeded"),
+            "sum": money,
+            "refunded": refunded,
+            "refund_count": sum(1 for r in refunds
+                                if r.get("status") == "succeeded"),
+            "failed": failed,
+            "pending": pending,
+        },
+    }
+
+
 def webhook_event(raw: bytes) -> tuple[str, str]:
     """Разобрать тело вебхука: (событие, id платежа).
 

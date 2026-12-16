@@ -494,6 +494,129 @@ $("#feeSave").addEventListener("click", async (e) => {
   }
 });
 
+// ------------------------------------------------------- платежи ЮKassa
+// Кабинет платёжной системы: список платежей, включая те, что не дошли до
+// заказа на сайте, и возвраты. Данные снимает фоновый поток, поэтому здесь
+// нет сети — только отрисовка. «Обновить» ставит флаг: сеть всё равно
+// остаётся в потоке, иначе страница ждала бы чужой API.
+
+async function loadPayments() {
+  const box = $("#paySyncTable");
+  try {
+    const d = await api.get("/api/admin/payments");
+    renderPayments(d);
+  } catch (err) {
+    if (box) box.innerHTML =
+      `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
+  }
+}
+
+function renderPayments(d) {
+  const dot = $("#paySyncDot"), title = $("#paySyncTitle"),
+        at = $("#paySyncAt"), hint = $("#paySyncHint");
+  const btn = $("#paySyncBtn");
+  if (btn) btn.hidden = !d.configured;
+
+  if (!d.configured) {
+    if (dot) dot.className = "dot";
+    if (title) title.textContent = "ЮKassa не настроена";
+    if (at) at.textContent = "";
+    if (hint) hint.textContent = d.note || "";
+    cards($("#paySyncCards"), []);
+    $("#paySyncTable").innerHTML = "";
+    return;
+  }
+
+  const data = d.data || null;
+  const sum = (data && data.summary) || {};
+
+  if (dot) dot.className = "dot " + (d.ok ? "ok" : "warn");
+  if (title) {
+    title.textContent = d.ok
+      ? "Кабинет доступен"
+      : "Кабинет не ответил — показаны прошлые данные";
+  }
+  if (at) {
+    at.textContent = d.fetched_at
+      ? `снято ${d.fetched_at.replace("T", " ")}`
+      : "ещё не снимали";
+  }
+  if (hint) {
+    hint.textContent = d.error
+      ? `Ошибка: ${d.error}`
+      : (d.stale ? "Данные давно не обновлялись — нажмите «Обновить»." : "");
+  }
+
+  cards($("#paySyncCards"), [
+    { k: "В выборке", v: fmt(sum.count), d: "последних платежей" },
+    { k: "Прошло", v: fmt(sum.succeeded), d: "со статусом succeeded", cls: "good" },
+    { k: "Сумма", v: rub(sum.sum), d: "по этой выборке", cls: "money" },
+    { k: "Возвраты", v: rub(sum.refunded), d: "вернули людям", cls: "warn" },
+    { k: "Отменено", v: fmt(sum.failed), d: "человек не заплатил" },
+    { k: "В обработке", v: fmt(sum.pending), d: "ждём подтверждения" },
+  ]);
+
+  const items = (data && data.items) || [];
+  const refunds = (data && data.refunds) || [];
+  if (!items.length) {
+    $("#paySyncTable").innerHTML =
+      `<div class="empty">Платежей пока нет или данные ещё не сняты</div>`;
+    return;
+  }
+  $("#paySyncTable").innerHTML = `
+    <table>
+      <thead><tr><th>Дата</th><th>Номер</th><th>Сумма</th>
+        <th>Способ</th><th>Заказ</th><th>Статус</th></tr></thead>
+      <tbody>${items.map((p) => `
+        <tr>
+          <td>${esc((p.created_at || "").slice(0, 16).replace("T", " "))}</td>
+          <td class="muted">${esc(p.id)}</td>
+          <td class="money">${esc(p.amount)} ${esc(p.currency)}</td>
+          <td>${esc(payMethod(p))}</td>
+          <td class="muted">${esc(p.order || "—")}</td>
+          <td>${payPill(p)}</td>
+        </tr>`).join("")}</tbody>
+    </table>
+    ${refunds.length ? `
+      <h3 style="margin-top:18px">Возвраты</h3>
+      <table>
+        <thead><tr><th>Дата</th><th>Номер</th><th>Сумма</th>
+          <th>Платёж</th><th>Статус</th></tr></thead>
+        <tbody>${refunds.map((r) => `
+          <tr>
+            <td>${esc((r.created_at || "").slice(0, 16).replace("T", " "))}</td>
+            <td class="muted">${esc(r.id)}</td>
+            <td class="money">${esc(r.amount)} ${esc(r.currency)}</td>
+            <td class="muted">${esc(r.payment || "—")}</td>
+            <td>${r.status === "succeeded"
+              ? '<span class="pill expired">возвращено</span>'
+              : `<span class="pill free">${esc(r.status || "—")}</span>`}</td>
+          </tr>`).join("")}</tbody>
+      </table>` : ""}`;
+}
+
+// Способ оплаты так, как его назвал бы человек: тип от ЮKassa — это
+// «bank_card» и «sbp», а не то, что написано на кнопке в банке.
+const PAY_METHODS = { bank_card: "карта", sbp: "СБП", yoo_money: "ЮMoney",
+  sberbank: "Сбербанк", tinkoff_bank: "Т-Банк", cash: "наличные",
+  mobile_balance: "с телефона", b2b_sberbank: "счёт" };
+
+function payMethod(p) {
+  const human = PAY_METHODS[p.method] || p.method || "—";
+  return p.card ? `${human} ···${p.card}` : human;
+}
+
+function payPill(p) {
+  if (p.status === "succeeded" && p.paid) {
+    return p.refunded
+      ? `<span class="pill expired">возврат ${esc(String(p.refunded))} ₽</span>`
+      : `<span class="pill paid">оплачен</span>`;
+  }
+  if (p.status === "canceled") return `<span class="pill expired">отменён</span>`;
+  if (p.status === "pending") return `<span class="pill free">в обработке</span>`;
+  return `<span class="pill free">${esc(p.status || "—")}</span>`;
+}
+
 function renderAudit() {
   const el = $("#auditLog");
   if (!el) return;
@@ -922,6 +1045,7 @@ async function trySession() {
   loadOverview();
   refreshLoad();
   refreshHosting();
+  loadPayments();
   return true;
 }
 
@@ -971,12 +1095,32 @@ $("#backupNow").addEventListener("click", async (e) => {
   }
 });
 
+// Кнопка «Обновить» на вкладке «Платежи»: ставит флаг фоновому потоку и
+// через пару секунд перечитывает снимок. (Сам поток — в core/ext.py: в
+// браузере и в обработчике запроса к чужому API не ходим.)
+$("#paySyncBtn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = "обновляю…";
+  try {
+    await api.post("/api/admin/payments/refresh", {});
+    // Поток просыпается раз в 10 секунд; 3 секунды — обычно хватает.
+    await new Promise((r) => setTimeout(r, 3000));
+    await loadPayments();
+  } catch (err) {
+    alert("Не получилось: " + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Обновить";
+  }
+});
+
 // ---------------------------------------------------------------- вкладки
 document.querySelectorAll(".tabs button").forEach((b) => {
   b.addEventListener("click", () => {
     document.querySelectorAll(".tabs button").forEach((x) =>
       x.classList.toggle("on", x === b));
-    ["overview", "now", "money", "people", "visitors"].forEach((k) =>
+    ["overview", "now", "money", "payments", "people", "visitors"].forEach((k) =>
       $("#tab-" + k).classList.toggle("hide", k !== b.dataset.tab));
     // Графики пересчитываются после показа: у скрытого блока ширина 0.
     if (state.stats) setTimeout(render, 0);

@@ -65,7 +65,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
 | Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
-| Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` |
+| Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` — `list_payments`, `snapshot` |
+| Внешние кабинеты в консоли (кэш, фоновое обновление) | `core/ext.py` (`register`, `read`, `wake`, `refresh`, `start_scheduler`) |
 | Кэш расчётов (портрет, типология) | `core/cache.py` |
 | Экспорт в Word/Excel | `core/exporter.py` |
 | Резервные копии | `core/backup.py` |
@@ -104,6 +105,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/exporter.py` | `to_docx` (Word: разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы) |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
+| `core/ext.py` | `register` (источник + период), `read` (снимок), `wake` (попросить обновление — из обработчика запроса в сеть не ходим), `refresh`, `start_scheduler` (фоновый поток) |
+| `core/payments.py` | `create_payment`, `fetch_payment`, `webhook_event`, `is_paid`; кабинет: `list_payments` (список платежей), `list_refunds` (возвраты), `snapshot` (список + сводка для консоли) |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 
 ## Индекс JS-файлов (область → функция)
@@ -142,6 +145,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `renderAlerts`, `renderAudience`, `renderExpiring`, `renderAbandoned`, `renderFeed` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
 | Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rows`, `cards`, `barRows`, `chart` |
+| Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):

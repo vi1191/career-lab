@@ -43,6 +43,7 @@ from core import audit                                             # noqa: E402
 from core import alerts                                            # noqa: E402
 from core import audience                                          # noqa: E402
 from core import api_auth                                          # noqa: E402
+from core import ext                                               # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -1552,6 +1553,22 @@ class Handler(BaseHTTPRequestHandler):
             # Комиссия платёжной системы: ставку меняет владелец, сумма
             # комиссии и «на руки» считаются в кассе (billing.revenue).
             return self._json({"rate": billing.fee_rate()})
+        if path == "/api/admin/payments":
+            # Кабинет ЮKassa: снимок из фонового потока (core/ext.py).
+            # Здесь нет ни одного сетевого вызова — иначе страница консоли
+            # ждала бы чужой API, а при недоступности висела бы минуту.
+            doc = ext.read("yookassa")
+            can = payments.configured()
+            return self._json({
+                "configured": can,
+                "fetched_at": doc.get("fetched_at") or "",
+                "ok": doc.get("ok") is not False,
+                "error": doc.get("error") or "",
+                "stale": bool(doc.get("stale")),
+                "data": doc.get("data") if can else None,
+                "note": "" if can else ("ЮKassa не настроена: задайте "
+                                        "KL_YOOKASSA_SHOP_ID и KL_YOOKASSA_SECRET"),
+            })
         if path == "/api/admin/orders":
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(billing.revenue(days))
@@ -1774,6 +1791,18 @@ class Handler(BaseHTTPRequestHandler):
             audit.log("account_delete", who=self._who(), ip=self._ip(),
                       email=email, profiles=n)
             return self._json({"ok": True, "email": email, "profiles": n})
+
+        if path == "/api/admin/payments/refresh":
+            # Кнопка «обновить»: ставит флаг, снимок делает фоновый поток.
+            # Сети здесь нет — иначе страница ждала бы чужой API секундами,
+            # а при его недоступности висела бы до таймаута.
+            if not payments.configured():
+                return self._error("ЮKassa не настроена: нечем обновлять")
+            ext.wake("yookassa")
+            audit.log("pay_sync", who=self._who(), ip=self._ip())
+            return self._json({"ok": True,
+                               "note": "обновление запущено — данные "
+                                       "появятся через несколько секунд"})
 
         if path == "/api/admin/order_check":
             # Перепроверить заказ в ЮKassa из консоли. Нужно для «брошенных»
@@ -2419,6 +2448,11 @@ def main():
         backup.start_scheduler()
         # Показания нагрузки собираются заранее, в своём потоке.
         load.start_sampler()
+        # Внешние кабинеты (ЮKassa) снимаются фоновым потоком: в обработчике
+        # запроса к чужому API не ходим — консоль должна открываться сразу.
+        if payments.configured():
+            ext.register("yookassa", payments.snapshot, every=300)
+            ext.start_scheduler()
 
     # Заготовку «среднего человека» кладём только в однопользовательском
     # режиме: на сервере с аккаунтами чужая анкета в общей базе не нужна.

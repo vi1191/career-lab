@@ -253,6 +253,7 @@ td.money{color:var(--warn);font-weight:600}
     <button class="on" data-tab="overview">Обзор</button>
     <button data-tab="now">Сейчас</button>
     <button data-tab="money">Деньги</button>
+    <button data-tab="payments">Платежи</button>
     <button data-tab="people">Люди</button>
     <button data-tab="visitors">Посетители</button>
   </div>
@@ -445,6 +446,33 @@ td.money{color:var(--warn);font-weight:600}
       Пока платёжная система не подключена, здесь будут только тестовые заказы.
       Реальные оплаты появятся после подключения ЮKassa: доступ выдаётся
       автоматически по подтверждению банка, а не по возврату на сайт.
+    </p>
+  </section>
+
+  <!-- ------------------------------------------------------- платежи -->
+  <!-- Кабинет ЮKassa: что видел бы владелец в личном кабинете, но здесь
+       и рядом с деньгами сайта. Снимок обновляет фоновый поток (core/ext.py):
+       страница не ждёт чужой API, а при его недоступности показывает
+       последнее известное состояние с пометкой, когда оно снято. -->
+  <section id="tab-payments" class="hide">
+    <div class="panel">
+      <h2>Платежи в ЮKassa</h2>
+      <div class="loadTop">
+        <span class="dot" id="paySyncDot"></span>
+        <b id="paySyncTitle">Загружаю…</b>
+        <span class="sub" id="paySyncAt"></span>
+        <button type="button" class="ghost" id="paySyncBtn" style="margin-left:auto">
+          Обновить
+        </button>
+      </div>
+      <p class="hint" id="paySyncHint"></p>
+      <div class="cards" id="paySyncCards"></div>
+      <div id="paySyncTable"></div>
+    </div>
+    <p class="hint">
+      Здесь платежи из кабинета ЮKassa: включая те, что не дошли до заказа
+      на сайте, и возвраты. Сумма заказов и «на руки» считаются на вкладке
+      «Деньги» по журналу заказов — это разные вещи, и путать их нельзя.
     </p>
   </section>
 
