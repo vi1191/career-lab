@@ -151,16 +151,6 @@
       <button type="submit" class="primary" id="profileSubmit" data-i18n="profile.saveProfile">Сохранить профиль</button>
     </form>
 
-    <!-- Сохранённая анкета не редактируется: поля закрыты, пока не нажата
-         «Новая анкета» — она открывает форму для следующего человека. -->
-    <p class="hint formLockedNote" id="formLockedNote" hidden
-       data-i18n="profile.formLockedNote">
-      Анкета сохранена — данные не редактируются. Чтобы рассчитать другого
-      человека, нажмите «Новая анкета».
-    </p>
-    <button type="button" class="ghost newProfileBtn" id="newProfileBtn" hidden
-            data-i18n="profile.newProfile">＋ Новая анкета</button>
-
     <div class="hint">
       <b>Зачем время рождения.</b> По времени считают асцендент (восходящий
       знак — «вас видят другие»), MC (вершина 10 дома — карьера и роль) и
@@ -508,6 +498,8 @@
                ввода кода и родитель не видел «нет такого аккаунта». -->
           <p class="hint" id="familyMsg" hidden style="margin:8px 0 0"></p>
         </div>
+        <button type="button" class="primary" id="newProfileBtn" style="width:100%;margin-bottom:14px"
+                data-i18n="profile.newProfile">＋ Добавить человека</button>
         <div id="peopleList"></div>
       </div>
     </div>

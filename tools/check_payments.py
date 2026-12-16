@@ -149,6 +149,59 @@ def test_orders():
           "пустой номер платежа не пишется")
 
 
+def test_fee_and_test_orders():
+    """Комиссия и тестовые платежи: «на руки» и средний чек считаются честно."""
+    from core import billing
+
+    # Комиссия: ставка по умолчанию есть, «на руки» — выручка минус комиссия.
+    rate = billing.fee_rate()
+    check(0 < rate <= 100, f"ставка комиссии задана ({rate} %)")
+    money = 1490
+    fee = billing.fee_of(money)
+    check(fee > 0, f"комиссия с 1490 ₽ считается ({fee} ₽)")
+    check(billing.net_of(money) == money - fee,
+          "«на руки» = выручка минус комиссия")
+    check(billing.fee_of(0) == 0 and billing.fee_of(-100) == 0,
+          "нулевая и отрицательная сумма комиссии не дают")
+    check(billing.fee_of(money, 0) == 0 and billing.net_of(money, 0) == money,
+          "при нулевой ставке вся сумма остаётся")
+    check(billing.fee_of(1000, 100) == 1000,
+          "ставка 100 % забирает всё")
+
+    # Ставка меняется и переживает перезапуск: хранится в файле, не в коде.
+    old_rate = rate
+    try:
+        check(billing.set_fee_rate(3.5) == 3.5, "ставка сохраняется")
+        check(billing.fee_rate() == 3.5, "прочитанная ставка совпадает")
+        check(billing.set_fee_rate(-5) == 0 and billing.set_fee_rate(500) == 100,
+              "ставка вне 0–100 отсекается")
+    finally:
+        billing.set_fee_rate(old_rate)
+    check(billing.fee_rate() == old_rate, "ставка возвращается прежней")
+
+    # Тестовые цены (KL_TEST_PRICE=1) помечают заказ: средний чек и комиссия
+    # по 1 ₽ не должны искажать кассу.
+    old_test = os.environ.get("KL_TEST_PRICE")
+    os.environ["KL_TEST_PRICE"] = "1"
+    try:
+        trow = billing.create("adult", email="test@exam.test")
+        check(bool(trow.get("test")),
+              "заказ по тестовой цене помечен как тестовый")
+        # Старый заказ без флага тоже распознаётся: журнал дописывается,
+        # а переписать прошлые строки нельзя.
+        check(billing._looks_test({"plan": "adult", "price": 1}),
+              "платный тариф за 1 ₽ распознан как тест")
+        check(not billing._looks_test({"plan": "adult", "price": 1490}),
+              "боевая цена не считается тестом")
+        check(not billing._looks_test({"plan": "school", "price": 0}),
+              "бесплатный тариф не считается тестом")
+    finally:
+        if old_test is None:
+            os.environ.pop("KL_TEST_PRICE", None)
+        else:
+            os.environ["KL_TEST_PRICE"] = old_test
+
+
 def test_server():
     """Поддельный вебхук не выдаёт доступ."""
     data_dir = tempfile.mkdtemp(prefix="careerlab_pay_")
@@ -345,10 +398,14 @@ def test_paid_without_webhook():
             except Exception:
                 time.sleep(0.3)
 
+        # Браузер приходит с cookie посетителя: без неё сервер не знает, кому
+        # приписать шаг воронки, и события не пишутся.
+        cid_cookie = "kl_cid=" + "a1b2c3d4e5f60718"
         code, _, jar = call("/api/auth/register", {
             "email": "oplata@exam.test", "password": "kl-Test-2026",
             "name": "Оплата", "birth_date": "1990-05-01",
-            "consent_data": 1}, base=base)
+            "consent_data": 1}, cookie=cid_cookie, base=base)
+        jar = "; ".join(x for x in (jar, cid_cookie) if x)
         check(code == 200 and jar, f"аккаунт создан (код {code})")
         conn = sqlite3.connect(os.path.join(data_dir, "careerlab.db"))
         conn.execute("UPDATE users SET email_confirmed_at=? WHERE email=?",
@@ -386,6 +443,20 @@ def test_paid_without_webhook():
         until2 = ((me2.get("user") or {}).get("plan_until")) or ""
         check(st2.get("paid") and until2 == until,
               f"повторная проверка не продлевает срок ({until} → {until2})")
+
+        # Воронка: «нажал купить» и «оплатил» пишет сервер. Без этих событий
+        # конверсия в консоли всегда 0 %, даже когда оплаты есть.
+        events = []
+        adir = os.path.join(data_dir, "analytics")
+        for name in os.listdir(adir) if os.path.isdir(adir) else []:
+            with open(os.path.join(adir, name), encoding="utf-8") as f:
+                events += [json.loads(line) for line in f if line.strip()]
+        kinds = {e.get("ev") for e in events}
+        check("buy_click" in kinds,
+              f"событие «нажал купить» записано ({sorted(kinds)})")
+        check("pay" in kinds, f"событие «оплатил» записано ({sorted(kinds)})")
+        check("signup" in kinds,
+              f"событие «регистрация» записано ({sorted(kinds)})")
     finally:
         proc.terminate()
         try:
@@ -413,6 +484,11 @@ def main() -> int:
     print("  заказы")
     print("=" * 60)
     test_orders()
+    print()
+    print("=" * 60)
+    print("  комиссия и тестовые платежи")
+    print("=" * 60)
+    test_fee_and_test_orders()
     print()
     print("=" * 60)
     print("  поддельный вебхук")

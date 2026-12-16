@@ -40,6 +40,8 @@ from core import load                                              # noqa: E402
 from core import hosting                                           # noqa: E402
 from core import live                                              # noqa: E402
 from core import audit                                             # noqa: E402
+from core import alerts                                            # noqa: E402
+from core import audience                                          # noqa: E402
 from core import api_auth                                          # noqa: E402
 
 
@@ -820,6 +822,12 @@ class Handler(BaseHTTPRequestHandler):
             out.update({"status": "paid", "plan": plan, "granted": True,
                         "upgrade": bool(order.get("upgrade")),
                         "until": ""})
+            # Шаг воронки «оплатил». Пишется сервером, а не браузером:
+            # человек мог не вернуться на сайт, а вебхук приходит без
+            # браузера — иначе воронка всегда пустая.
+            cid = str(order.get("cid") or "")
+            if analytics.valid_cid(cid):
+                analytics.record("pay", cid, src="")
             return out
 
     def _order_status(self, order_id: str) -> tuple[int, dict] | None:
@@ -1527,6 +1535,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/admin/stats":
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(analytics.summary(days))
+        if path == "/api/admin/overview":
+            # Первый экран: тревоги, деньги, люди, лента событий — одним
+            # ответом. Отдельные блоки уже есть, но консоль открывают,
+            # чтобы за минуту понять «всё ли в порядке», а не собрать это
+            # из пяти запросов на пяти вкладках.
+            days = max(1, min(365, int(query.get("days", ["30"])[0])))
+            return self._json(alerts.overview(days))
+        if path == "/api/admin/alerts":
+            return self._json({"items": alerts.alerts()})
+        if path == "/api/admin/audience":
+            # Регистрации и оплаты по отдельности: взрослые платят, дети — нет.
+            days = max(1, min(365, int(query.get("days", ["30"])[0])))
+            return self._json(audience.summary(days))
+        if path == "/api/admin/fee":
+            # Комиссия платёжной системы: ставку меняет владелец, сумма
+            # комиссии и «на руки» считаются в кассе (billing.revenue).
+            return self._json({"rate": billing.fee_rate()})
         if path == "/api/admin/orders":
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(billing.revenue(days))
@@ -1537,6 +1562,7 @@ class Handler(BaseHTTPRequestHandler):
             frm = str(query.get("from", [""])[0]).strip()
             to = str(query.get("to", [""])[0]).strip()
             period = str(query.get("period", ["all"])[0]).strip().lower()
+            who = str(query.get("who", [""])[0]).strip().lower()
             today = date.today()
             if not frm and period in ("week", "month", "year"):
                 back = {"week": 7, "month": 30, "year": 365}[period]
@@ -1552,9 +1578,16 @@ class Handler(BaseHTTPRequestHandler):
             # настоящие регистрации от своей.
             items = [u for u in items
                      if (u.get("role") or "user") != "owner"]
+            # Взрослые и дети отдельно: детские аккаунты бесплатны, и в одной
+            # таблице с взрослыми они прячут главную цифру — платят ли
+            # взрослые. Фильтр who=adult|child, счётчики — по всем.
+            if who in ("adult", "child"):
+                items = [u for u in items
+                         if bool(u.get("child")) == (who == "child")]
             paid = sum(1 for u in items if u["paid"])
             return self._json({"items": items, "total": len(items),
                                "paid": paid, "free": len(items) - paid,
+                               "who": who,
                                "from": frm, "to": to})
         if path == "/api/admin/backups":
             # Только имена и размеры: путь на сервере наружу не нужен.
@@ -1562,6 +1595,23 @@ class Handler(BaseHTTPRequestHandler):
                      for it in backup.list_backups()]
             return self._json({"items": items, "keep": backup.KEEP,
                                "hours": backup.EVERY_HOURS})
+        if path == "/api/admin/backup_download":
+            # Скачать копию к себе. Имя сверяется со списком копий, а не
+            # берётся из запроса как путь: иначе через параметр можно было
+            # попросить любой файл сервера.
+            name = str(query.get("file", [""])[0])
+            for it in backup.list_backups():
+                if it["file"] != name:
+                    continue
+                try:
+                    with open(it["path"], "rb") as fh:
+                        blob = fh.read()
+                except OSError:
+                    return self._error("файл не читается", 404)
+                return self._send(200, blob, "application/octet-stream",
+                                  extra=[("Content-Disposition",
+                                          f'attachment; filename="{name}"')])
+            return self._error("копия не найдена", 404)
         if path == "/api/admin/load":
             # Показания о нагрузке плюс готовый вердикт «пора ли менять
             # тариф». Считаются заранее фоновым потоком — здесь только отдача.
@@ -1673,6 +1723,19 @@ class Handler(BaseHTTPRequestHandler):
             load.invalidate()
             return self._json(hosting.summary())
 
+        if path == "/api/admin/fee":
+            # Ставка комиссии платёжной системы. Хранится отдельно от тарифов
+            # (billing.PLANS): цены тарифов менять из консоли нельзя, а ставка
+            # комиссии — это условие договора с провайдером, и оно меняется.
+            try:
+                rate = float(data.get("rate"))
+            except (TypeError, ValueError):
+                return self._error("ставка должна быть числом, в процентах")
+            value = billing.set_fee_rate(rate)
+            audit.log("fee_rate", who=self._who(), ip=self._ip(),
+                      rate=str(value))
+            return self._json({"ok": True, "rate": value})
+
         if path == "/api/admin/grant":
             # Выдать тариф вручную — пока оплата не подключена или если
             # человек заплатил переводом. Это действие владельца, поэтому
@@ -1711,6 +1774,52 @@ class Handler(BaseHTTPRequestHandler):
             audit.log("account_delete", who=self._who(), ip=self._ip(),
                       email=email, profiles=n)
             return self._json({"ok": True, "email": email, "profiles": n})
+
+        if path == "/api/admin/order_check":
+            # Перепроверить заказ в ЮKassa из консоли. Нужно для «брошенных»
+            # заказов: человек мог оплатить, а вебхук не дошёл, и заказ
+            # остался «created». Статус берётся только из ответа платёжной
+            # системы, доступ выдаёт тот же _grant_order, что и вебхук.
+            order_id = str(data.get("order") or "").strip()
+            order = billing.find_order(order_id)
+            if not order:
+                return self._error("заказ не найден", 404)
+            status = str(order.get("status") or "created")
+            note = ""
+            granted = False
+            if status != "paid":
+                pid = str(order.get("payment") or "")
+                if not pid:
+                    note = "к заказу не привязан платёж — человек не дошёл до банка"
+                elif not payments.configured():
+                    note = "ЮKassa не настроена — проверить статус нечем"
+                else:
+                    try:
+                        payment = payments.fetch_payment(pid)
+                    except Exception as exc:
+                        self.log_message("order check failed: %s: %s",
+                                         type(exc).__name__, exc)
+                        note = "платёжная система не ответила"
+                        payment = None
+                    if payment:
+                        res = self._grant_order(order_id, payment)
+                        status = res.get("status") or status
+                        granted = bool(res.get("granted"))
+                        note = {"succeeded": "оплата найдена — доступ выдан",
+                                "pending": "платёж в обработке",
+                                "canceled": "человек отменил оплату в банке",
+                                "failed": "платёж отклонён"}.get(
+                                    str(payment.get("status") or ""),
+                                    str(payment.get("status") or ""))
+                    else:
+                        note = "платежа в ЮKassa нет"
+            audit.log("pay_check", who=self._who(), ip=self._ip(),
+                      order=order_id, status=status, note=note)
+            return self._json({"ok": True, "order": order_id, "status": status,
+                               "paid": status == "paid", "granted": granted,
+                               "plan": order.get("plan") or "",
+                               "amount": int(order.get("price") or 0),
+                               "note": note})
 
         return self._error("неизвестный запрос", 404)
 
@@ -1984,6 +2093,10 @@ class Handler(BaseHTTPRequestHandler):
             row = billing.create(plan, cid=cid if analytics.valid_cid(cid) else "",
                                  email=email, user_id=(user or {}).get("id"),
                                  amount=amount, upgrade=upgrade)
+            # Шаг воронки «нажали купить»: без него конверсия в «Оплатили»
+            # всегда 0 % — событие шло только с фронта, а фронт его не писал.
+            if analytics.valid_cid(cid) and row["price"] > 0:
+                analytics.record("buy_click", cid, src="")
 
             url = None
             # Пока ключей ЮKassa нет, честно говорим, что оплатить нечем, и

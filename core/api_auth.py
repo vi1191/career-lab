@@ -19,7 +19,7 @@
 """
 from __future__ import annotations
 
-from core import accounts, mailer, payments
+from core import accounts, analytics, mailer, payments
 
 # Маршруты, которые обрабатываются здесь. Порядок проверки — как в
 # обработчике: регистрация и вход первыми, коды и сброс — дальше.
@@ -88,6 +88,11 @@ def _register(host, data: dict):
         accounts.note_attempt(key, failed=True)
         return host._json({"ok": False, "error": err}, 400)
     accounts.note_attempt(key, failed=False)
+    # Регистрация как шаг воронки: событие пишет сервер, а не браузер, —
+    # иначе в аналитике не видно, сколько людей дошло до аккаунта.
+    cid = host._cookie("kl_cid")
+    if analytics.valid_cid(cid):
+        analytics.record("signup", cid, src="")
     # Письма сразу после регистрации. Порядок важен: сначала то, без чего
     # регистрация не завершена — коды ребёнку и родителю (младше 14) или код
     # подтверждения почты (14+) — и только потом благодарность, чтобы письмо
@@ -299,7 +304,6 @@ def _parent_code(host, data: dict):
                 "parent": accounts.parent_status(user),
                 "email_confirm": accounts.email_status(user)}, 400)
         if accounts.verify_child_code(user["id"], code_child):
-            accounts.note_attempt(key, failed=False)
             fresh = accounts.by_id(user["id"])
             # Аккаунт активирован кодом: вот теперь и уходит письмо-
             # благодарность. При регистрации его не было — иначе человек

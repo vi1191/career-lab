@@ -257,8 +257,7 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 #form.locked input, #form.locked select {
   opacity: .55; cursor: default; background: var(--panel);
 }
-.formLockedNote { margin-top: 13px; }
-.newProfileBtn { margin-top: 8px; width: 100%; }
+
 
 /* ----------------------------------------------------------- content */
 

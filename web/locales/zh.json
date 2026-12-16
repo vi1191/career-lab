@@ -62,8 +62,7 @@
     "utcAuto": "按出生日期确定时区（历史）",
     "utcZone": "时区 (UTC+)",
     "saveProfile": "保存档案",
-    "newProfile": "＋ 新建档案",
-    "formLockedNote": "档案已保存——数据不可修改。如需计算另一个人，请点击「新建档案」。",
+    "newProfile": "＋ 添加一个人",
     "profileSaved": "档案已保存",
     "deleteProfile": "删除档案",
     "deleteConfirm": "永久删除档案？"

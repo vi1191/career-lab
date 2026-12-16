@@ -208,16 +208,17 @@ def main():
             check(any("Тестовый" in n for n in names),
                   f"новая анкета появилась в списке ({names})")
             # После сохранения анкета не редактируется: кнопка «Сохранить
-            # профиль» спрятана, поля закрыты, видна плашка и «Новая анкета».
+            # профиль» спрятана, поля закрыты. Плашки и кнопки «Новая анкета»
+            # рядом с формой нет — следующий человек добавляется из «Семьи».
             check(page.locator("#profileSubmit").is_hidden(),
                   "после сохранения кнопка «Сохранить профиль» скрыта")
             check(page.eval_on_selector('#form input[name="name"]',
                                         "el => el.disabled"),
                   "после сохранения поля анкеты заблокированы")
-            check(page.is_visible("#formLockedNote"),
-                  "видна плашка «Анкета сохранена — не редактируется»")
-            check(page.is_visible("#newProfileBtn"),
-                  "видна кнопка «Новая анкета»")
+            check(page.locator("#formLockedNote").count() == 0,
+                  "плашки «Анкета сохранена» в профиле нет")
+            check(not page.is_visible("#newProfileBtn"),
+                  "в профиле нет кнопки «Новая анкета»")
             # Попытка перезаписать ту же анкету сервером (тот же id) — отказ.
             # Через page.request, а не fetch из страницы: намеренный 403 не
             # должен выглядеть ошибкой в консоли браузера.
@@ -235,16 +236,21 @@ def main():
             status = page.request.post(BASE + "/api/profiles", data=body).status
             check(status == 403,
                   f"перезапись сохранённой анкеты отклонена сервером ({status})")
-            # «Новая анкета» открывает пустую форму для следующего человека.
+            # «Добавить человека» живёт в разделе «Семья»: открывает пустую
+            # форму для следующего человека и переключает на «Профиль».
+            page.click('.tab[data-view="people"]')
+            page.wait_for_timeout(300)
+            check(page.is_visible("#newProfileBtn"),
+                  "в разделе «Семья» видна кнопка «Добавить человека»")
             page.click("#newProfileBtn")
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(300)
             check(page.locator("#profileSubmit").is_visible(),
-                  "«Новая анкета» возвращает кнопку сохранения")
+                  "«Добавить человека» возвращает кнопку сохранения")
             check(page.eval_on_selector('#form input[name="name"]',
                                         "el => !el.disabled"),
-                  "«Новая анкета» разблокирует поля")
+                  "«Добавить человека» разблокирует поля")
             check(page.input_value('#form input[name="name"]') == "",
-                  "«Новая анкета» очищает форму")
+                  "«Добавить человека» очищает форму")
 
             # Выход возвращает к приглашению заполнить анкету.
             page.click("#logoutBtn")

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -53,6 +54,14 @@ PLANS = {
 FREE_PLAN = "school"
 
 STATUSES = {"created", "paid", "failed", "refunded"}
+
+# Ставка комиссии платёжной системы. ЮKassa берёт процент с каждого платежа,
+# и владельцу нужно видеть не «сколько пришло», а «сколько осталось».
+# Ставка хранится в data/fees.json: у разных способов оплаты (карта, СБП,
+# рассрочка) она разная, провайдер её меняет, а правка кода ради числа
+# означала бы перезапуск сервера.
+FEE_FILE = os.path.join(DATA, "fees.json")
+FEE_DEFAULT = 3.5
 
 RE_ORDER = re.compile(r"^o_[a-z0-9]{10,20}$")
 
@@ -107,6 +116,45 @@ def new_order_id() -> str:
     return "o_" + secrets.token_hex(6)
 
 
+# ------------------------------------------------------------------ комиссия
+
+def fee_rate() -> float:
+    """Ставка комиссии в процентах. Настройка владельца, по умолчанию 3,5 %."""
+    try:
+        with open(FEE_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+        value = float(raw.get("rate"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return FEE_DEFAULT
+    return max(0.0, min(100.0, value))
+
+
+def set_fee_rate(rate: float) -> float:
+    """Записать ставку комиссии. Значение вне 0–100 отсекается."""
+    value = round(max(0.0, min(100.0, float(rate))), 2)
+    os.makedirs(DATA, exist_ok=True)
+    tmp = FEE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"rate": value}, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, FEE_FILE)
+    return value
+
+
+def fee_of(amount: int, rate: float | None = None) -> int:
+    """Комиссия с суммы. Округление вверх до рубля: списание берёт провайдер,
+    и занижать его комиссию значит показывать владельцу больше денег, чем
+    придёт на счёт."""
+    if amount <= 0:
+        return 0
+    pct = fee_rate() if rate is None else rate
+    return int(math.ceil(amount * pct / 100.0))
+
+
+def net_of(amount: int, rate: float | None = None) -> int:
+    """Сколько останется после комиссии."""
+    return max(0, int(amount) - fee_of(amount, rate))
+
+
 def _month_path(when: datetime | None = None) -> str:
     when = when or datetime.now()
     return os.path.join(ORDERS, f"orders-{when:%Y-%m}.jsonl")
@@ -138,10 +186,15 @@ def create(plan: str, cid: str = "", email: str = "",
     """
     if plan not in PLANS:
         raise ValueError(f"нет такого тарифа: {plan}")
+    total = int(amount) if amount is not None else price(plan)
     row = {"t": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
            "order": new_order_id(), "plan": plan,
-           "price": int(amount) if amount is not None else price(plan),
+           "price": total,
            "status": "created"}
+    # Тестовый платёж (KL_TEST_PRICE=1): помечен, чтобы консоль не считала
+    # его в среднем чеке и не показывала «комиссию» с одного рубля.
+    if _test_price(plan) is not None and total > 0:
+        row["test"] = True
     if upgrade:
         row["upgrade"] = True
     if cid:
@@ -218,6 +271,20 @@ def mark_refunded(order_id: str, provider: str = "", receipt: str = "") -> bool:
 
 # ------------------------------------------------------------------ чтение
 
+def _looks_test(row: dict) -> bool:
+    """Заказ похож на тестовый прогон оплаты: платный тариф за 1–2 ₽.
+
+    Флаг `test` появился позже самих заказов, а старые строки журнала
+    дописать нельзя (журнал только дописывается). Поэтому распознаём по
+    сумме: боевая цена взрослого тарифа — 1490 ₽, и за 1 ₽ его не продают.
+    """
+    try:
+        price = int(row.get("price") or 0)
+    except (TypeError, ValueError):
+        return False
+    return 0 < price <= 2 and str(row.get("plan") or "") in PLANS
+
+
 def _read_month(year: int, month: int) -> list[dict]:
     path = os.path.join(ORDERS, f"orders-{year:04d}-{month:02d}.jsonl")
     if not os.path.isfile(path):
@@ -234,6 +301,10 @@ def _read_month(year: int, month: int) -> list[dict]:
                 except ValueError:
                     continue
                 if isinstance(row, dict) and row.get("order"):
+                    # Старые тестовые заказы (до появления флага): платный
+                    # тариф за 1–2 ₽ — это прогон оплаты, а не продажа.
+                    if "test" not in row and _looks_test(row):
+                        row["test"] = True
                     rows.append(row)
     except OSError:
         return []
@@ -266,10 +337,18 @@ def latest_state(rows: list[dict]) -> dict[str, dict]:
 def revenue(days: int = 30) -> dict:
     """Кассовая сводка для консоли."""
     state = latest_state(read_range(days))
-    paid = [o for o in state.values() if o.get("status") == "paid"]
+    all_paid = [o for o in state.values() if o.get("status") == "paid"]
+    # Тестовые оплаты (KL_TEST_PRICE=1) — по 1–2 ₽. В выручке они остаются
+    # (деньги настоящие), но в средний чек и в комиссию не идут: 1 ₽ вместо
+    # 1490 исказил бы обе цифры, а «на руки» получилось бы отрицательным.
+    paid = [o for o in all_paid if not o.get("test")]
     created = [o for o in state.values() if o.get("status") == "created"]
+    refunded = [o for o in state.values() if o.get("status") == "refunded"]
 
     money = sum(int(o.get("price") or 0) for o in paid)
+    test_sum = sum(int(o.get("price") or 0) for o in all_paid if o.get("test"))
+    rate = fee_rate()
+    fee = fee_of(money, rate)
     by_plan = defaultdict(lambda: {"count": 0, "sum": 0})
     for o in paid:
         plan = o.get("plan") or "?"
@@ -285,13 +364,20 @@ def revenue(days: int = 30) -> dict:
                "sum": by_day.get((today - timedelta(days=i)).isoformat(), 0)}
               for i in range(days - 1, -1, -1)]
 
-    orders_list = sorted(paid, key=lambda o: o.get("t", ""), reverse=True)[:100]
+    orders_list = sorted(all_paid, key=lambda o: o.get("t", ""), reverse=True)[:100]
 
     return {
         "days": days,
         "paid_count": len(paid),
         "sum": money,
-        "avg": int(money / len(paid)) if paid else 0,
+        "avg": int(round(money / len(paid))) if paid else 0,
+        "fee_rate": rate,
+        "fee": fee,
+        "net": money - fee,
+        "test_count": len(all_paid) - len(paid),
+        "test_sum": test_sum,
+        "refund_count": len(refunded),
+        "refund_sum": sum(int(o.get("price") or 0) for o in refunded),
         "unpaid_count": len(created),
         "by_plan": [{"plan": k, "name": PLANS.get(k, {}).get("name", k),
                      "count": v["count"], "sum": v["sum"]}

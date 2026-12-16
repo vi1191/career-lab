@@ -121,9 +121,43 @@ def _run(srv: "_harness.Server") -> int:
         check("обновлено" in page.inner_text("#stamp"),
               "шапка показывает время обновления")
 
+        # Первый экран — «Обзор»: он открыт по умолчанию, и именно на него
+        # смотрит владелец. Пустой блок тревог или карточек значит, что
+        # консоль не смогла собрать сводку.
+        check(page.is_visible("#tab-overview"), "первым открыт «Обзор»")
+        page.wait_for_function(
+            "() => document.querySelectorAll('#ovCards .card').length > 0",
+            timeout=15000)
+        check("Не удалось загрузить" not in page.inner_text("#ovAlerts"),
+              f"тревоги собрались без ошибки "
+              f"({page.inner_text('#ovAlerts')[:80]})")
+        check(page.locator("#ovCards .card").count() >= 4,
+              "на обзоре есть карточки денег и людей")
+        check(page.inner_text("#ovFeed").strip() != "", "лента событий заполнена")
+        # Взрослые и дети: блок на обзоре, а не только в API. Пустой блок
+        # значит, что разбивка не доехала до экрана.
+        check(page.inner_text("#ovAudience").strip() != "",
+              f"на обзоре есть взрослые и дети "
+              f"({page.inner_text('#ovAudience')[:60]})")
         page.click('button[data-tab="money"]')
         page.wait_for_timeout(400)
         check(page.is_visible("#tab-money"), "вкладка «Деньги» открывается")
+        # Комиссия: карточки «комиссия»/«на руки» и поле ставки заполнено
+        # значением с сервера, а не пустое.
+        money_text = page.inner_text("#cardsMoney").upper()
+        check("КОМИССИЯ" in money_text and "НА РУКИ" in money_text,
+              f"в деньгах есть комиссия и «на руки» ({money_text[:80]})")
+        check(float(page.input_value("#feeRate") or 0) > 0,
+              f"ставка комиссии подставлена ({page.input_value('#feeRate')})")
+        page.fill("#feeRate", "4")
+        page.click("#feeSave")
+        page.wait_for_timeout(1200)
+        check("ставка 4%" in page.inner_text("#cardsMoney"),
+              f"новая ставка пересчитала деньги "
+              f"({page.inner_text('#cardsMoney')[:80]})")
+        page.fill("#feeRate", "3.5")
+        page.click("#feeSave")
+        page.wait_for_timeout(1200)
 
         page.click('button[data-tab="people"]')
         page.wait_for_timeout(400)
@@ -144,6 +178,18 @@ def _run(srv: "_harness.Server") -> int:
         check(EMAIL in vis, "аккаунт виден в таблице посетителей")
         check(page.locator(f'button.visDel[data-email="{EMAIL}"]').count() == 1,
               "у строки есть своя кнопка удаления")
+        # Фильтр по группе: кнопки «Взрослые» и «Дети» переключают таблицу,
+        # а не висят без дела.
+        page.click('#visWho .chip[data-who="adult"]')
+        page.wait_for_timeout(1000)
+        check(EMAIL in page.inner_text("#visTable"),
+              "взрослый аккаунт виден во взрослых")
+        page.click('#visWho .chip[data-who="child"]')
+        page.wait_for_timeout(1000)
+        check(EMAIL not in page.inner_text("#visTable"),
+              "взрослый не попадает в список детей")
+        page.click('#visWho .chip[data-who=""]')
+        page.wait_for_timeout(1000)
 
         page.click(f'button.visDel[data-email="{EMAIL}"]')
         page.wait_for_timeout(1200)

@@ -24,6 +24,10 @@ const api = {
 const fmt = (n) => (n ?? 0).toLocaleString("ru-RU");
 const rub = (n) => fmt(n) + " ₽";
 const pct = (n) => (n ?? 0).toFixed(1).replace(".", ",") + "%";
+// Комиссия с суммы — та же арифметика, что в billing.fee_of: округление
+// вверх до рубля, иначе таблица покажет больше, чем придёт на счёт.
+const feeOf = (amount, rate) =>
+  (amount > 0 ? Math.ceil(amount * (Number(rate) || 0) / 100) : 0);
 // Экранирование текста из журнала: адрес и почта приходят снаружи, вставлять
 // их в разметку «как есть» нельзя.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -138,7 +142,7 @@ function cards(el, list) {
 
 // ---------------------------------------------------------------- данные
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
-              visitors: { period: "all", from: "", to: "", data: null } };
+              visitors: { period: "all", from: "", to: "", who: "", data: null } };
 
 async function load() {
   const [stats, orders, backups, audit] = await Promise.all([
@@ -190,10 +194,22 @@ function render() {
   // ---------------------------------------------------------- деньги
   cards($("#cardsMoney"), [
     { k: "Выручка", v: rub(o.sum), d: `${o.paid_count} оплат`, cls: "money" },
-    { k: "Средний чек", v: rub(o.avg), d: "по оплаченным" },
+    { k: "Комиссия", v: rub(o.fee), d: `ставка ${o.fee_rate}%`, cls: "warn" },
+    { k: "На руки", v: rub(o.net), d: "после комиссии", cls: "good" },
+    { k: "Средний чек", v: rub(o.avg), d: "по боевым оплатам" },
     { k: "Начали, не оплатили", v: fmt(o.unpaid_count), d: "брошенные заказы" },
     { k: "Конверсия в оплату", v: pct(t.conversion), d: "от всех зашедших", cls: "good" },
   ]);
+
+  // Ставка комиссии — поле ввода: значение приходит с сервера, не из формы.
+  const fee = $("#feeRate");
+  if (fee && document.activeElement !== fee) fee.value = o.fee_rate;
+  const feeNote = $("#feeNote");
+  if (feeNote) {
+    feeNote.textContent = o.fee
+      ? `за период удержано ${rub(o.fee)}`
+      : "комиссия появится вместе с боевыми оплатами";
+  }
 
   chart($("#chartMoney"), o.series, "sum", "#fbbf24", "₽");
 
@@ -213,19 +229,24 @@ function render() {
   }
 
   if (o.orders.length) {
+    const testNote = o.test_count
+      ? `<p class="hint">Тестовых платежей за период: ${fmt(o.test_count)}
+         на ${rub(o.test_sum)} — в средний чек и комиссию не входят.</p>`
+      : "";
     $("#ordersBox").innerHTML = `
       <table>
         <thead><tr><th>Дата</th><th>Заказ</th><th>Тариф</th>
-          <th>Сумма</th><th>Статус</th></tr></thead>
+          <th>Сумма</th><th>Комиссия</th><th>Статус</th></tr></thead>
         <tbody>${o.orders.map((x) => `
           <tr>
             <td>${esc((x.t || "").slice(0, 16).replace("T", " "))}</td>
             <td style="color:var(--muted)">${esc(x.order)}</td>
             <td>${esc((o.plans.find((p) => p.id === x.plan) || {}).name || x.plan)}</td>
             <td class="money">${rub(x.price)}</td>
-            <td><span class="badge">оплачен</span></td>
+            <td style="color:var(--muted)">${x.test ? "—" : rub(feeOf(x.price, o.fee_rate))}</td>
+            <td><span class="badge">${x.test ? "тестовый" : "оплачен"}</span></td>
           </tr>`).join("")}</tbody>
-      </table>`;
+      </table>${testNote}`;
   } else {
     $("#ordersBox").innerHTML = `<div class="empty">Оплат пока нет</div>`;
   }
@@ -273,7 +294,14 @@ function render() {
       <div class="row">
         <span class="name">Всего копий (храним ${b.keep})</span>
         <span class="num">${b.items.length}</span>
-      </div>`;
+      </div>
+      <div class="rows" style="margin-top:10px">${b.items.slice(0, 5).map((it) => `
+        <div class="row">
+          <span class="name">${esc(it.when)}</span>
+          <span class="num">${esc(it.size_human)}</span>
+          <a class="ghost" href="/api/admin/backup_download?file=${encodeURIComponent(it.file)}"
+             download>скачать</a>
+        </div>`).join("")}</div>`;
   }
 
   // ------------------------------------------------- журнал действий
@@ -295,10 +323,176 @@ const AUDIT_NAMES = {
   role_grant: "выдана роль владельца",
   role_revoke: "роль владельца снята",
   pay_ok: "оплата подтверждена",
+  pay_upgrade: "доплата за смену тарифа",
+  pay_check: "перепроверка заказа из консоли",
   pay_refund: "возврат платежа",
   account_delete: "удаление аккаунта",
   restore: "восстановление из копии",
 };
+
+// ------------------------------------------------------------------ обзор
+// Первый экран: тревоги, деньги за сегодня, истекающие тарифы, незавершённые
+// заказы и лента событий. Всё приходит одним ответом /api/admin/overview:
+// открывают консоль, чтобы за минуту понять «всё ли в порядке», а не собирать
+// картину из пяти вкладок.
+
+function renderOverview(d) {
+  if (!d) return;
+  renderAlerts(d.alerts || []);
+
+  cards($("#ovCards"), [
+    { k: "Оплатили сегодня", v: rub(d.money.today),
+      d: `${fmt(d.money.today_count)} платежей`, cls: "money" },
+    { k: `За ${d.days} дн.`, v: rub(d.money.month),
+      d: `${fmt(d.money.month_count)} платежей` },
+    { k: "Новых за неделю", v: fmt(d.people.new_week),
+      d: `сегодня ${fmt(d.people.new_today)}` },
+    { k: "С действующим тарифом", v: fmt(d.people.active_paid),
+      d: `всего аккаунтов ${fmt(d.people.total)}`, cls: "good" },
+    { k: "Сервер", v: d.hosting.days_left >= 0
+        ? `${d.hosting.days_left} дн.` : `просрочен ${-d.hosting.days_left} дн.`,
+      d: d.hosting.next_due_human,
+      cls: d.hosting.level === "bad" ? "money" : "" },
+    { k: "Последняя копия", v: (d.backup && d.backup.when) || "нет",
+      d: d.backup ? d.backup.size_human : "копий ещё не было" },
+  ]);
+
+  renderAudience(d.audience);
+  renderExpiring(d.expiring || []);
+  renderAbandoned(d.abandoned || []);
+  renderFeed(d.feed || []);
+}
+
+// Взрослые и дети рядом, а не в одной цифре: детские аккаунты бесплатны,
+// и общий счёт «зарегистрировались 20 человек» скрывает, платят ли взрослые.
+function renderAudience(a) {
+  const el = $("#ovAudience");
+  if (!el) return;
+  if (!a || !a.all || !a.all.total) {
+    el.innerHTML = `<div class="empty">Аккаунтов пока нет</div>`;
+    return;
+  }
+  const line = (label, b, extra) => `
+    <div class="ovRow">
+      <span class="name">${esc(label)}</span>
+      <span class="num">${fmt(b.total)}</span>
+      <span class="num">${extra}</span>
+    </div>`;
+  el.innerHTML =
+    line("Взрослые", a.adults,
+         `за неделю +${fmt(a.adults.new_week)} · платят ${fmt(a.adults.paid)} `
+         + `(${pct(a.adults.conversion)})`)
+    + line("Дети", a.kids,
+           `за неделю +${fmt(a.kids.new_week)} · бесплатно ${fmt(a.kids.free)}`)
+    + (a.unpaid_total
+      ? `<p class="hint">Взрослых без оплаты: ${fmt(a.unpaid_total)} — `
+        + `зарегистрировались и не купили.</p>`
+      : "");
+}
+
+
+function renderAlerts(items) {
+  const el = $("#ovAlerts");
+  if (!items.length) {
+    el.innerHTML = `<div class="okNote">Всё в порядке — тревог нет</div>`;
+    return;
+  }
+  el.innerHTML = items.map((a) => `
+    <div class="alert ${esc(a.level)}">
+      <div class="aw">
+        <div class="at">${esc(a.title)}</div>
+        <div class="ax">${esc(a.text)}</div>
+      </div>
+    </div>`).join("");
+}
+
+function renderExpiring(items) {
+  rows($("#ovExpiring"), items, (u) => `
+    <div class="ovRow">
+      <span class="name">${esc(u.name || u.email)}</span>
+      <span class="num">${esc(u.plan_name || u.plan)}</span>
+      <span class="num">${u.days_left === 0 ? "сегодня" : `через ${u.days_left} дн.`}</span>
+    </div>`);
+}
+
+function renderAbandoned(items) {
+  const el = $("#ovAbandoned");
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">Незавершённых заказов нет</div>`;
+    return;
+  }
+  el.innerHTML = items.map((o) => `
+    <div class="ovRow">
+      <span class="name">${esc((o.t || "").slice(5, 16).replace("T", " "))} · ${esc(o.plan_name)}</span>
+      <span class="num">${rub(o.price)}</span>
+      <button type="button" class="ovCheck" data-order="${esc(o.order)}">проверить</button>
+    </div>`).join("");
+}
+
+function renderFeed(items) {
+  const el = $("#ovFeed");
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">Событий пока нет</div>`;
+    return;
+  }
+  el.innerHTML = items.slice(0, 25).map((e) => `
+    <div class="ovRow">
+      <span class="feedTime">${esc((e.t || "").slice(5, 16).replace("T", " "))}</span>
+      <span class="name">${esc(e.name)}</span>
+      <span class="num">${esc([SRC_NAMES[e.src] || "", e.tab ? (TAB_NAMES[e.tab] || e.tab) : ""]
+        .filter(Boolean).join(" · "))}</span>
+    </div>`).join("");
+}
+
+async function loadOverview() {
+  try {
+    renderOverview(await api.get("/api/admin/overview"));
+  } catch (err) {
+    $("#ovAlerts").innerHTML =
+      `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
+  }
+}
+
+// Перепроверка заказа: статус берётся у платёжной системы, а не из запроса.
+// Если человек заплатил, а уведомление не дошло — доступ откроется отсюда.
+$("#ovAbandoned").addEventListener("click", async (e) => {
+  const btn = e.target.closest(".ovCheck");
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = "проверяю…";
+  try {
+    const r = await api.post("/api/admin/order_check", { order: btn.dataset.order });
+    btn.closest(".ovRow").querySelector(".num").textContent = r.note || r.status;
+    btn.remove();
+    await loadOverview();
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = "проверить";
+    alert("Не получилось: " + err.message);
+  }
+});
+
+// Ставка комиссии: сохраняется отдельным запросом, после ответа деньги
+// пересчитываются заново — «на руки» должно сойтись с введённым процентом.
+$("#feeSave").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const value = Number($("#feeRate").value);
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    alert("Ставка — число от 0 до 100");
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const r = await api.post("/api/admin/fee", { rate: value });
+    $("#feeRate").value = r.rate;
+    state.orders = await api.get("/api/admin/orders?days=" + (state.stats?.days || 30));
+    render();
+  } catch (err) {
+    alert("Не получилось: " + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 function renderAudit() {
   const el = $("#auditLog");
@@ -337,6 +531,7 @@ async function loadVisitors() {
   if (f) q.set("from", f);
   if (t) q.set("to", t);
   if (!f && !t) q.set("period", state.visitors.period || "all");
+  if (state.visitors.who) q.set("who", state.visitors.who);
   let data;
   try {
     data = await api.get("/api/admin/visitors?" + q.toString());
@@ -375,10 +570,13 @@ function renderVisitors() {
       </tr></thead>
       <tbody>${items.map(rowVisitor).join("")}</tbody>
     </table>`;
+  const who = state.visitors.who;
   $("#visHint").textContent =
     `Всего ${fmt(data.total)} · оплачено ${fmt(data.paid)} · ` +
     `бесплатно ${fmt(data.free)}. Цветом выделено: зелёный — оплачен, ` +
-    `красный — срок истёк, серый — бесплатно.`;
+    `красный — срок истёк, серый — бесплатно.` +
+    (who ? " Показаны только " + (who === "child" ? "детские" : "взрослые")
+         : " Детям (до 18 лет) пометка «ребёнок» в строке.");
 }
 
 function rowVisitor(u) {
@@ -398,10 +596,13 @@ function rowVisitor(u) {
   }
   const until = u.plan_until
     ? ` · до ${esc(u.plan_until.split("-").reverse().join("."))}` : "";
+  // Ребёнок — по дате рождения аккаунта: детские аккаунты бесплатны, и в
+  // строке видно, кто из них школьник, а кто взрослый клиент.
+  const kid = u.child ? ` <span class="pill free">ребёнок</span>` : "";
   // Удаление: человек просит стереть аккаунт, а сам войти уже не может.
   // Кнопка в строке — чтобы не искать почту в другом поле и не промахнуться.
   return `<tr>
-    <td class="name">${name}</td>
+    <td class="name">${name}${kid}</td>
     <td class="muted">${email}</td>
     <td class="muted">${reg}</td>
     <td>${plan}${until}</td>
@@ -447,6 +648,17 @@ document.querySelectorAll("#visChips .chip").forEach((b) => {
     $("#visTo").value = "";
     loadVisitors();
   });
+});
+// Взрослые и дети: фильтр по группе аккаунтов. В таблице колонка «возраст»
+// есть, но группы всё равно разделяются — школьный класс даёт всплеск
+// регистраций детей, и в одной таблице они прячут взрослых.
+$("#visWho").addEventListener("click", (e) => {
+  const b = e.target.closest(".chip");
+  if (!b) return;
+  document.querySelectorAll("#visWho .chip").forEach((x) =>
+    x.classList.toggle("on", x === b));
+  state.visitors.who = b.dataset.who;
+  loadVisitors();
 });
 $("#visApply").addEventListener("click", () => {
   state.visitors.from = $("#visFrom").value;
@@ -707,6 +919,7 @@ async function trySession() {
   $("#gate").classList.add("hide");
   $("#app").classList.remove("hide");
   await load();
+  loadOverview();
   refreshLoad();
   refreshHosting();
   return true;
@@ -763,12 +976,15 @@ document.querySelectorAll(".tabs button").forEach((b) => {
   b.addEventListener("click", () => {
     document.querySelectorAll(".tabs button").forEach((x) =>
       x.classList.toggle("on", x === b));
-    ["now", "money", "people", "visitors"].forEach((k) =>
+    ["overview", "now", "money", "people", "visitors"].forEach((k) =>
       $("#tab-" + k).classList.toggle("hide", k !== b.dataset.tab));
     // Графики пересчитываются после показа: у скрытого блока ширина 0.
     if (state.stats) setTimeout(render, 0);
     // Показания нагрузки и оплата нужны только на вкладке «Сейчас».
     if (b.dataset.tab === "now") { refreshLoad(); refreshHosting(); }
+    // Обзор обновляем при каждом открытии: тревоги зависят от того,
+    // что успело измениться с прошлого захода в консоль.
+    if (b.dataset.tab === "overview") loadOverview();
     // Таблицу посетителей грузим при открытии вкладки и обновляем при
     // повторном переключении, чтобы свежие регистрации были видны сразу.
     if (b.dataset.tab === "visitors") loadVisitors();

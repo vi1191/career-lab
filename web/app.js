@@ -1827,9 +1827,10 @@ function formLocked() {
   return (state.profiles || []).some((e) => e.id === state.profileId);
 }
 
-// Поля формы, плашка «Анкета сохранена» и кнопка «Новая анкета» — по одному
-// правилу: formLocked(). Кнопка сохранения управляется отдельно, иначе
-// disabled сбрасывался бы посреди «Считаю…».
+// Поля формы закрываются по одному правилу — formLocked(). Плашки «Анкета
+// сохранена» и кнопки рядом с формой нет: сохранённая анкета не редактируется,
+// а следующий человек добавляется кнопкой в разделе «Семья». Кнопка сохранения
+// управляется отдельно, иначе disabled сбрасывался бы посреди «Считаю…».
 function applyFormLock() {
   const form = $("#form");
   if (!form) return;
@@ -1839,15 +1840,11 @@ function applyFormLock() {
     if (el.id === "profileSubmit") continue;
     el.disabled = locked;
   }
-  const show = locked && !state.familyView;
-  const note = $("#formLockedNote");
-  const nb = $("#newProfileBtn");
-  if (note) note.hidden = !show;
-  if (nb) nb.hidden = !show;
 }
 
-// «Новая анкета»: поля открываются для следующего человека. Текущая анкета
-// остаётся сохранённой — выбор её в списке слева снова закроет форму.
+// «Добавить человека»: поля открываются для следующего человека и экран
+// переключается на форму — кнопка живёт в разделе «Семья», и без перехода
+// нажатие выглядело бы как «ничего не произошло».
 function startNewProfile() {
   const form = $("#form");
   if (!form) return;
@@ -1861,6 +1858,7 @@ function startNewProfile() {
   }
   state.newProfile = true;
   state.formDirty = false;
+  switchView("profile");
   $("#saved").textContent = "новая анкета — заполните и сохраните";
   updateProfileSubmit();
   if (f.name) f.name.focus();

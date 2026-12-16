@@ -1359,6 +1359,10 @@ def visitors(since: str = "", until: str = "") -> list[dict]:
         # отдельно, не как «оплачено».
         paid = plan in ("adult", "family") and bool(until_plan)
         active = paid and until_plan >= today
+        # Взрослый или ребёнок — по дате рождения из аккаунта. Это нужно
+        # консоли: детские аккаунты бесплатны (школьный тариф), и мешать их
+        # с платными в одной цифре значит не видеть, платят ли взрослые.
+        age = age_of(user.get("birth_date") or "")
         out.append({
             "id": user["id"],
             "name": user.get("name") or "",
@@ -1375,6 +1379,10 @@ def visitors(since: str = "", until: str = "") -> list[dict]:
                           else "") or "",
             "email_confirmed": bool(user.get("email_confirmed_at")),
             "birth_date": user.get("birth_date") or "",
+            # age=None — дата не задана или кривая: считаем взрослым, как и
+            # в needs_parent, чтобы опечатка не записывала человека в детей.
+            "age": age,
+            "child": age is not None and age < 18,
         })
     return out
 

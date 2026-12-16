@@ -192,6 +192,28 @@ td.money{color:var(--warn);font-weight:600}
 #payPanel .hint{margin-top:8px}
 #payPlansHint{font-size:11.5px}
 .hide{display:none!important}
+
+/* ----------------------------------------------------------- обзор */
+/* Тревоги: цвет полоски слева — уровень. Раскладка одна и та же для
+   всех, чтобы глаз находил уровень в одном и том же месте. */
+.alert{display:flex;gap:11px;padding:11px 13px;border-radius:9px;
+  background:var(--panel2);border-left:3px solid var(--line)}
+.alert.bad{border-left-color:var(--bad)}
+.alert.warn{border-left-color:var(--warn)}
+.alert.info{border-left-color:var(--accent)}
+.alert .at{font-size:13.5px;font-weight:600}
+.alert .ax{color:var(--muted);font-size:12.5px;line-height:1.45}
+.alert .aw{flex:1;min-width:0}
+.ovRow{display:flex;align-items:center;gap:9px;font-size:13.5px;
+  padding:7px 10px;background:var(--panel2);border-radius:8px}
+.ovRow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.ovRow .num{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}
+.ovRow button{padding:4px 10px;font-size:12px;border-radius:7px}
+.feedTime{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px;
+  flex:none;width:96px}
+.okNote{padding:18px;text-align:center;color:var(--ok);font-size:13.5px}
+
 </style>
 </head>
 <body>
@@ -228,11 +250,67 @@ td.money{color:var(--warn);font-weight:600}
   </header>
 
   <div class="tabs">
-    <button class="on" data-tab="now">Сейчас</button>
+    <button class="on" data-tab="overview">Обзор</button>
+    <button data-tab="now">Сейчас</button>
     <button data-tab="money">Деньги</button>
     <button data-tab="people">Люди</button>
     <button data-tab="visitors">Посетители</button>
   </div>
+
+  <!-- ---------------------------------------------------------- обзор -->
+  <!-- Первый экран: «всё ли в порядке». Тревоги, деньги за сегодня,
+       истекающие тарифы, незавершённые заказы и лента событий — без
+       переходов по остальным вкладкам. -->
+  <section id="tab-overview">
+    <div class="panel" id="alertPanel">
+      <h2>Требует внимания</h2>
+      <div class="rows" id="ovAlerts"></div>
+      <p class="hint" id="ovAlertsHint">
+        Тревоги считаются сами: по оплате сервера, нагрузке, копиям, почте,
+        истекающим тарифам и незавершённым заказам. Пусто — всё в порядке.
+      </p>
+    </div>
+
+    <div class="cards" id="ovCards"></div>
+
+    <div class="panel">
+      <h2>Взрослые и дети</h2>
+      <div class="rows" id="ovAudience"></div>
+      <p class="hint">
+        Детские аккаунты бесплатны (школьный тариф), поэтому считаются
+        отдельно: всплеск регистраций детей — не рост продаж. У взрослых
+        видно, сколько зарегистрировались и сколько из них заплатили.
+      </p>
+    </div>
+
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Тарифы на исходе</h2>
+        <div class="rows" id="ovExpiring"></div>
+        <p class="hint">
+          Напоминание о продлении уходит само за 7 дней. Здесь те, у кого
+          срок заканчивается в ближайшие 7 дней.
+        </p>
+      </div>
+      <div class="panel">
+        <h2>Не завершено</h2>
+        <div class="rows" id="ovAbandoned"></div>
+        <p class="hint">
+          Заказы, начатые больше суток назад и не оплаченные. «Проверить»
+          переспрашивает статус у платёжной системы: бывает, человек
+          заплатил, а уведомление не дошло.
+        </p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Лента событий</h2>
+      <div class="rows" id="ovFeed"></div>
+      <p class="hint" id="ovFeedHint">Последние действия на сайте.</p>
+    </div>
+  </section>
+
 
   <!-- ---------------------------------------------------------- сейчас -->
   <section id="tab-now">
@@ -330,6 +408,22 @@ td.money{color:var(--warn);font-weight:600}
   <section id="tab-money" class="hide">
     <div class="cards" id="cardsMoney"></div>
     <div class="panel">
+      <h2>Комиссия платёжной системы</h2>
+      <div class="visRange">
+        <label>ставка, %
+          <input type="number" id="feeRate" min="0" max="100" step="0.1" style="width:80px">
+        </label>
+        <button type="button" class="ghost" id="feeSave">Сохранить ставку</button>
+        <span class="sub" id="feeNote"></span>
+      </div>
+      <p class="hint">
+        ЮKassa берёт процент с каждого платежа — он возвращается ей, а не вам.
+        «На руки» считается за вычетом этой ставки. Ставка у разных способов
+        оплаты разная, поэтому её можно поменять здесь. Тестовые платежи
+        (по 1–2 ₽) в комиссию и средний чек не входят.
+      </p>
+    </div>
+    <div class="panel">
       <h2>Выручка по дням</h2>
       <div class="chart" id="chartMoney"></div>
     </div>
@@ -381,8 +475,7 @@ td.money{color:var(--warn);font-weight:600}
       <div class="rows" id="backups"></div>
       <p class="hint">
         Копия делается сама раз в сутки и хранится в папке данных.
-        Скачать и восстановить — файлами <b>backup.bat</b> и <b>restore.bat</b>
-        рядом с приложением.
+        Восстановить — файлом <b>restore.bat</b> рядом с приложением.
       </p>
       <button id="backupNow" class="ghost" style="margin-top:10px">Сделать копию сейчас</button>
     </div>
@@ -411,6 +504,11 @@ td.money{color:var(--warn);font-weight:600}
           <button type="button" class="chip" data-period="year">Год</button>
           <button type="button" class="chip on" data-period="all">Всё время</button>
         </div>
+        <div class="chips" id="visWho">
+          <button type="button" class="chip on" data-who="">Все</button>
+          <button type="button" class="chip" data-who="adult">Взрослые</button>
+          <button type="button" class="chip" data-who="child">Дети</button>
+        </div>
         <div class="visRange">
           <label>с <input type="date" id="visFrom"></label>
           <label>по <input type="date" id="visTo"></label>
@@ -427,6 +525,5 @@ td.money{color:var(--warn);font-weight:600}
 </div>
 
 <script src="admin.js?v=__ASSET_V__"></script>
-</script>
 </body>
 </html>

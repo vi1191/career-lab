@@ -62,8 +62,7 @@
     "utcAuto": "Timezone by birth date (historical)",
     "utcZone": "Timezone (UTC+)",
     "saveProfile": "Save profile",
-    "newProfile": "＋ New profile",
-    "formLockedNote": "Profile saved — data cannot be edited. To calculate another person, click “New profile”.",
+    "newProfile": "＋ Add a person",
     "profileSaved": "Profile saved",
     "deleteProfile": "Delete profile",
     "deleteConfirm": "Delete profile permanently?"
