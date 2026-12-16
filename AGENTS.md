@@ -105,7 +105,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/exporter.py` | `to_docx` (Word: разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы) |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
-| `core/ext.py` | `register` (источник + период), `read` (снимок), `wake` (попросить обновление — из обработчика запроса в сеть не ходим), `refresh`, `start_scheduler` (фоновый поток) |
+| `core/ext.py` | `register` (источник + период), `read` / `write` (снимок и запись: ошибка не стирает прошлые данные), `wake` (попросить обновление — из обработчика запроса в сеть не ходим), `due` (пора ли обновлять), `refresh`, `start_scheduler` (фоновый поток; его `loop` и есть обновление источников) |
 | `core/payments.py` | `create_payment`, `fetch_payment`, `webhook_event`, `is_paid`; кабинет: `list_payments` (список платежей), `list_refunds` (возвраты), `snapshot` (список + сводка для консоли) |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 
