@@ -76,6 +76,13 @@ def main() -> int:
             check("Черты" in traits, f"черты показаны ({traits[:60]})")
 
             check(page.is_visible("#wheel"), "кольца на месте")
+            # Кольца должны быть заполнены сегментами, а не пустыми кругами:
+            # именно на них держится «сначала сфера, потом профессия».
+            outer = page.locator("#outerRing .wheelSegment").count()
+            inner = page.locator("#innerRing .wheelSegment").count()
+            check(outer >= 20, f"внешнее кольцо: все направления ({outer})")
+            check(inner >= 1, f"внутреннее кольцо: профессия ({inner})")
+            check(page.is_visible("#wheelCenter"), "центр кольца виден")
             check(not errors, f"ошибок в консоли нет ({errors})")
 
             browser.close()
