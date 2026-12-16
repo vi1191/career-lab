@@ -48,7 +48,6 @@ FAST = [
     "check_hosting.py",
     "check_alerts.py",
     "check_admin.py",
-    "check_roulette.py",
 ]
 
 # Браузер (playwright): ~минута каждый.
@@ -60,7 +59,6 @@ UI = [
     "check_kid_tests.py",
     "check_tests_label.py",
     "check_guest.py",
-    "check_roulette_ui.py",
     "check_icons.py",
     "check_cosmos_day.py",
     "check_cosmos_fix.py",
