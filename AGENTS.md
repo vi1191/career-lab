@@ -108,7 +108,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `renderPortraitCheck`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
@@ -116,7 +116,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
-| Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g` |
+| Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight` |
 
 `web/account.js` (~1430 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 

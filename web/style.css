@@ -690,10 +690,18 @@ table.sens td:first-child { color: inherit; width: auto; }
   font-size: 12.5px; line-height: 1.6;
 }
 
-.diffPanel h4 {
-  margin: 0 0 7px; font-size: 12.5px; text-transform: uppercase;
-  letter-spacing: .08em; color: var(--accent);
+.diffPanel summary {
+  cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--text);
+  list-style: none; display: flex; align-items: center; gap: 7px;
 }
+.diffPanel summary::-webkit-details-marker { display: none; }
+.diffPanel summary::before {
+  content: "▸"; color: var(--accent); font-size: 11px;
+  display: inline-block; transition: transform .16s;
+}
+.diffPanel[open] summary::before { transform: rotate(90deg); }
+.diffPanel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.diffBody { margin-top: 8px; }
 
 .diffPanel .diffAxes { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
 
@@ -735,7 +743,9 @@ table.sens td:first-child { color: inherit; width: auto; }
 
 /* Навигация по группам */
 .ptNav {
-  position: sticky; top: 0; z-index: 5;
+  /* top задаётся из JS (--topbar-h): на телефоне шапка переносится и выше,
+     поэтому навигация должна вставать под неё, а не уезжать под шапку. */
+  position: sticky; top: var(--topbar-h, 66px); z-index: 5;
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
   margin: 16px 0 14px; padding: 8px;
   background: rgba(10, 15, 28, .82); backdrop-filter: blur(10px);
@@ -754,6 +764,11 @@ table.sens td:first-child { color: inherit; width: auto; }
   background: linear-gradient(180deg, rgba(56, 189, 248, .16), rgba(56, 189, 248, .07));
   border-color: rgba(56, 189, 248, .42); color: var(--text);
 }
+.ptTab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* «С тестами» без пройденных тестов: кнопка не работает — говорим об этом
+   видом и подсказкой, а не молчаливым no-op. */
+.ptTab.off, .seg button.off { opacity: .45; cursor: not-allowed; }
+.seg button.off:hover { color: var(--muted); }
 
 .ptTabNum {
   font-size: 10.5px; font-weight: 700; letter-spacing: .05em;
@@ -801,17 +816,73 @@ table.sens td:first-child { color: inherit; width: auto; }
 .ptSection .psec p { margin-bottom: 10px; }
 .ptSection .psec b { color: #cfe0f5; }
 
+/* Приглушённое число в конце абзаца: вывод словами первичен, цифра — справка */
+.ptScore {
+  display: inline-block; margin-left: 4px; font-size: 11.5px;
+  color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+  opacity: .85;
+}
+
+/* Опора рядом с негативом: «что помогает» / «вместо этого» */
+.ptHelp {
+  display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.55;
+  color: #9dd6b4;
+}
+
+/* Якорь сильных сторон в начале «Кто ты» */
+.ptChips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ptChips .chip { font-size: 12px; }
+
+/* Честная строка про природу слоёв под главным выводом */
+.ptHonest {
+  margin-top: 10px; font-size: 12px; line-height: 1.55;
+  color: var(--muted); max-width: 760px;
+}
+
+/* «Что попробовать на этой неделе» */
+.ptActions { border-color: rgba(132, 204, 22, .35); }
+.ptActions .ptSectionTitle::before { background: #84cc16; }
+.ptActions .ptActionsLead { margin: 0 0 8px; font-size: 12.5px; }
+.ptActions ul { margin: 0; padding-left: 20px; }
+.ptActions li { font-size: 14px; line-height: 1.65; margin-bottom: 6px; }
+
+/* Самопроверка «что откликается» */
+.ptCheck .muted { font-size: 12.5px; line-height: 1.55; margin: 0 0 8px; }
+.ptCheckChips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ptCheckChip {
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  color: var(--muted); background: rgba(148, 163, 184, .1);
+  border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px;
+  transition: background .16s, color .16s, border-color .16s;
+}
+.ptCheckChip:hover { color: var(--text); border-color: var(--accent); }
+.ptCheckChip.on {
+  color: #04121f; background: var(--accent); border-color: var(--accent);
+}
+.ptCheckChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ptCheckStatus { font-size: 12px; }
+
 /* Появление группы при переключении — мягкий вход, без скачка вёрстки */
-.ptPanel { animation: ptFade .22s ease; }
+.ptPanel {
+  animation: ptFade .22s ease;
+  scroll-margin-top: calc(var(--topbar-h, 66px) + 76px);
+}
 @keyframes ptFade {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 }
 
-/* Мобильные: 4 вкладки в две строки */
-@media (max-width: 720px) {
-  .ptNav { grid-template-columns: repeat(2, 1fr); }
+/* Мобильные: одна строка с горизонтальной прокруткой — две строки липкой
+   навигации на телефоне съедают треть экрана. */
+@media (max-width: 860px) {
+  .ptNav {
+    display: flex; overflow-x: auto; overflow-y: hidden; gap: 6px;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .ptNav::-webkit-scrollbar { display: none; }
+  .ptTab { flex: none; white-space: nowrap; padding: 8px 10px; gap: 6px; }
   .ptTabLabel { font-size: 12px; }
+  .ptTabCount { margin-left: 2px; }
 }
 
 .disclaimer {
@@ -2107,7 +2178,6 @@ label.check input[type="checkbox"] {
 
   /* Карточки и сетки — по одной в ряд там, где две колонки были тесными. */
   .matrix-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-  .ptNav { grid-template-columns: repeat(2, 1fr); }
   .spaceInfoMatrix { grid-template-columns: 1fr; }
   .helpTerm { width: 86px; }
   .modal { padding: 12px; }

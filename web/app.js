@@ -957,20 +957,51 @@ const PT_GROUPS = [
   },
 ];
 
-// Контейнер «Темп и сила» живёт отдельно: его наполняет loadTypology() по
-// своему запросу. Держим элемент в переменной, чтобы переключение групп его
-// не теряло.
-let typologyBox = null;
+// Контейнер «Темп и сила» теперь создаётся в группе «Учёба и профессия»
+// (selectGroup), а данные лежат здесь: переключение групп не должно терять
+// уже загруженную таблицу и не должно оставлять «Строю таблицу…» навсегда.
+// Кэш портрета и типологии живёт на время сессии: переключение вкладок не
+// показывает заново «Считаю…» и не сбрасывает выбранную группу. Ключ
+// включает saved_at анкеты — после сохранения тестов он меняется сам.
+let portraitCache = { key: "", data: null };
+let typologyCache = { key: "", data: null };
+let typologyLoading = "";
+
+// Сбросить кэш портрета/типологии (после сохранения тестов, смены анкеты).
+function invalidatePortraitCache() {
+  portraitCache = { key: "", data: null };
+  typologyCache = { key: "", data: null };
+  typologyLoading = "";
+}
+
+// Высота шапки: прилипающая навигация портрета должна вставать под неё,
+// а не уезжать под шапку. На телефоне шапка переносится и выше, поэтому
+// значение берётся из DOM, а не зашито в CSS числом.
+function syncTopbarHeight() {
+  const bar = document.querySelector(".topbar");
+  if (!bar) return;
+  document.documentElement.style.setProperty("--topbar-h", bar.offsetHeight + "px");
+}
+
+// Кнопка «С тестами» без пройденных тестов ничего не меняет на сервере —
+// показываем это явно, а не молчим. Заодно синхронизируем подсветку с
+// фактическим режимом ответа (pt.mode), а не только с настройкой.
+function paintPortraitToggle(hasTests, full) {
+  $$("#portraitToggle button").forEach((b) => {
+    const wantTests = b.dataset.mode === "1";
+    if (wantTests) {
+      b.disabled = !hasTests;
+      b.classList.toggle("off", !hasTests);
+      b.title = hasTests ? "" : "Сначала пройдите тесты — вкладка «Тесты»";
+    }
+    b.classList.toggle("on", wantTests === !!full);
+  });
+}
 
 function renderPortrait(pt) {
   const c = $("#portraitBody");
   c.innerHTML = "";
   const d = pt.diff || null;
-
-  typologyBox = document.createElement("section");
-  typologyBox.className = "card ptSection";
-  typologyBox.id = "typologyBox";
-  typologyBox.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
 
   // --- hero: одна главная мысль + из чего сложен профиль ---
   const head = card("", null);
@@ -984,15 +1015,26 @@ function renderPortrait(pt) {
   meta.className = "ptMeta";
   const conf = pt.confidence || 0;
   // Пороги те же, что в core: 70 — слои близки, 50 — заметный разброс.
-  // Слово вместо голой цифры: взрослому и ребёнку понятна формулировка,
-  // а не число «62 из 100».
-  const confWord = conf >= 70 ? "источники согласны"
-    : conf >= 50 ? "есть расхождения" : "источники спорят";
+  // Слово, а не число: правило проекта — сначала вывод словами, цифры по
+  // запросу. Число согласованности осталось в «Как это посчитано».
+  const confWord = conf >= 70 ? "согласны"
+    : conf >= 50 ? "есть расхождения" : "спорят";
   meta.innerHTML =
     `<span class="ptMetaItem" title="Насколько разные источники дают близкие значения">` +
-    `согласованность <b>${conf}</b> · ${confWord}</span>` +
+    `источники <b>${confWord}</b></span>` +
     `<span class="ptMetaItem">${pt.mode === "full" ? "с тестами" : "без тестов"}</span>`;
   head.appendChild(meta);
+
+  // Короткая честная строка рядом с главным выводом: полный дисклеймер
+  // живёт в конце «Откуда данные», но до него доходит не каждый, а про
+  // природу слоёв человек должен знать с самого начала.
+  const honest = document.createElement("div");
+  honest.className = "ptHonest";
+  honest.textContent =
+    "Тесты — научные опросники, а дата рождения, имя и календарь — " +
+    "символические слои: они воспроизводимы, но не доказаны. " +
+    "Смотри на собственный отклик; как всё посчитано — в «Откуда данные».";
+  head.appendChild(honest);
   c.appendChild(head);
 
   // --- сводка: 2 коротких абзаца, чтобы понять суть без прокрутки ---
@@ -1024,8 +1066,13 @@ function renderPortrait(pt) {
 
   const nav = document.createElement("nav");
   nav.className = "ptNav";
+  nav.setAttribute("role", "tablist");
+  nav.setAttribute("aria-label", "Разделы портрета");
   const panel = document.createElement("div");
   panel.className = "ptPanel";
+  panel.id = "ptPanel";
+  panel.setAttribute("role", "tabpanel");
+  panel.tabIndex = 0;
 
   const buttons = [];
   PT_GROUPS.forEach((grp, idx) => {
@@ -1037,35 +1084,96 @@ function renderPortrait(pt) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "ptTab";
+    b.id = "ptTab-" + grp.id;
     b.dataset.group = grp.id;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-controls", "ptPanel");
     b.innerHTML =
       `<span class="ptTabNum">${String(idx + 1).padStart(2, "0")}</span>` +
       `<span class="ptTabLabel">${esc(grp.label)}</span>` +
       `<span class="ptTabCount">${items.length}</span>`;
     b.title = grp.hint;
-    b.onclick = () => selectGroup(grp.id);
+    b.onclick = () => selectGroup(grp.id, true);
+    // Стрелки переключают группы — как у обычных вкладок.
+    b.onkeydown = (ev) => {
+      const i = buttons.indexOf(b);
+      let next = -1;
+      if (ev.key === "ArrowRight") next = (i + 1) % buttons.length;
+      else if (ev.key === "ArrowLeft") next = (i - 1 + buttons.length) % buttons.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = buttons.length - 1;
+      if (next < 0) return;
+      ev.preventDefault();
+      buttons[next].focus();
+      selectGroup(buttons[next].dataset.group, true);
+    };
     nav.appendChild(b);
     buttons.push(b);
   });
   c.appendChild(nav);
   c.appendChild(panel);
 
-  const first = (PT_GROUPS.find((g) => (byGroup[g.id] || []).length) || PT_GROUPS[0]).id;
+  // Выбранную группу запоминаем: возврат на вкладку не должен сбрасывать
+  // человека в начало, если он читал, например, «Учёбу и профессию».
+  const savedGroup = (() => {
+    try { return localStorage.getItem("careerlab.portraitGroup") || ""; } catch (_) { return ""; }
+  })();
+  const first = (
+    PT_GROUPS.find((g) => g.id === savedGroup
+      && (g.id === "self" || (byGroup[g.id] || []).length))
+    || PT_GROUPS.find((g) => (byGroup[g.id] || []).length)
+    || PT_GROUPS[0]
+  ).id;
 
-  function selectGroup(id) {
+  // Ключ типологии: данные от прошлой анкеты не должны попасть в новую.
+  const typKey = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
+
+  function selectGroup(id, scroll) {
     const grp = PT_GROUPS.find((g) => g.id === id) || PT_GROUPS[0];
+    id = grp.id;
     panel.innerHTML = "";
+    panel.setAttribute("aria-labelledby", "ptTab-" + id);
 
     const cap = document.createElement("div");
     cap.className = "ptGroupCap";
     cap.innerHTML = `<b>${esc(grp.label)}</b><span>${esc(grp.hint)}</span>`;
     panel.appendChild(cap);
 
+    // Якорь сильных сторон — чипами в начале «Кто ты»: глаз цепляется за
+    // главное до чтения длинных абзацев.
+    if (id === "self" && pt.strengths && pt.strengths.length) {
+      const chips = document.createElement("div");
+      chips.className = "ptChips";
+      chips.innerHTML = pt.strengths.map((s) =>
+        `<span class="chip">${esc(s.label)}</span>`).join("");
+      panel.appendChild(chips);
+    }
+
     (byGroup[id] || []).forEach((s) => panel.appendChild(renderPortraitSection(s)));
 
-    // «Темп и сила» догружается отдельно (loadTypology) — держим его в
-    // первой группе, чтобы контейнер всегда был в DOM.
-    if (id === "self") panel.appendChild(typologyBox);
+    // «Темп и сила» — карьерный блок, поэтому живёт в «Учёбе и профессии».
+    // Контейнер пересоздаётся при каждом входе в группу, а данные берутся
+    // из кэша: ответ, пришедший во время другой группы, больше не теряется.
+    if (id === "career") {
+      const box = document.createElement("section");
+      box.className = "card ptSection";
+      box.id = "typologyBox";
+      panel.appendChild(box);
+      if (typologyCache.key === typKey && typologyCache.data) {
+        renderTypology(typologyCache.data);
+      } else {
+        box.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
+        loadTypology();
+      }
+    }
+
+    // Что попробовать на этой неделе и самопроверка — в конце «Кто ты».
+    if (id === "self") {
+      if (pt.actions && pt.actions.length) {
+        panel.appendChild(renderPortraitActions(pt.actions));
+      }
+      panel.appendChild(renderPortraitCheck(pt));
+    }
 
     // «Откуда это» — подробности по астрологии/календарю/имени.
     if (id === "method" && pt.details && pt.details.length) {
@@ -1081,22 +1189,45 @@ function renderPortrait(pt) {
       panel.appendChild(dis);
     }
 
-    buttons.forEach((b) => b.classList.toggle("on", b.dataset.group === id));
-    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    buttons.forEach((b) => {
+      const on = b.dataset.group === id;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
+    });
+    try { localStorage.setItem("careerlab.portraitGroup", id); } catch (_) {}
+
+    // Прокрутка только по клику и только до навигации: при первом рендере
+    // страница не должна уезжать вниз мимо заголовка и сводки.
+    if (scroll) {
+      const bar = document.querySelector(".topbar");
+      const offset = (bar ? bar.offsetHeight : 0) + nav.offsetHeight + 12;
+      const y = panel.getBoundingClientRect().top + window.scrollY - offset;
+      window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    }
   }
 
-  selectGroup(first);
+  selectGroup(first, false);
 
   $("#portraitMode").textContent = pt.mode === "full" ? "с тестами" : "без тестов";
   $("#portraitMode").className = "tag " + (pt.mode === "full" ? "ok" : "");
+  paintPortraitToggle(!!pt.has_tests, pt.mode === "full");
 }
 
 // Панель «что изменили тесты» — вынесена из renderPortrait, чтобы сама
 // функция осталась про структуру страницы, а не про разметку diffs.
+// Свёрнута под стрелку: подробность нужна тем, кто сравнивает две версии,
+// а не всем подряд над навигацией.
 function renderPortraitDiff(d) {
-  const panel = document.createElement("div");
+  const panel = document.createElement("details");
   panel.className = "diffPanel";
   const axes = d.axes || [];
+  const sum = document.createElement("summary");
+  sum.textContent = axes.length
+    ? `Что изменили тесты: сдвинуто ${axes.length} из 12 осей`
+    : "Что изменили тесты: оси не сдвинулись";
+  panel.appendChild(sum);
+
   const chips = axes.map((a) =>
     `<span class="chip">${esc(a.label)}: ${a.base} → ${a.now}
       <b class="${a.up ? "up" : "down"}">${a.delta > 0 ? "+" : ""}${a.delta}</b></span>`
@@ -1110,15 +1241,100 @@ function renderPortraitDiff(d) {
   if (moved.length) parts.push(`Переписаны разделы: ${moved.map(esc).join(", ")}.`);
   if (added.length) parts.push(`Добавлены разделы: ${added.map(esc).join(", ")}.`);
   parts.push("Совпадения с профессиями и подбор вакансий считаются по этим же осям, поэтому после тестов проценты меняются.");
-  panel.innerHTML =
-    `<h4>Что изменили тесты</h4>` +
+
+  const body = document.createElement("div");
+  body.className = "diffBody";
+  body.innerHTML =
     `<div>${parts.join(" ")}</div>` +
     (chips ? `<div class="diffAxes">${chips}</div>` : "") +
     `<div class="diffLegend">
        <span><i style="background:#38bdf8"></i>изменено тестами</span>
        <span><i style="background:#84cc16"></i>добавлено тестами</span>
      </div>`;
+  panel.appendChild(body);
   return panel;
+}
+
+// «Что попробовать на этой неделе»: 1–2 конкретных шага по ведущим осям.
+// Портрет описывает; блок действия превращает описание в маленький шаг.
+function renderPortraitActions(actions) {
+  const el = document.createElement("section");
+  el.className = "card ptSection ptActions";
+  const t = document.createElement("h4");
+  t.className = "ptSectionTitle";
+  t.textContent = "Что попробовать на этой неделе";
+  el.appendChild(t);
+  const lead = document.createElement("p");
+  lead.className = "muted ptActionsLead";
+  lead.textContent = "Не обязательно всё сразу — выбери один пункт.";
+  el.appendChild(lead);
+  const ul = document.createElement("ul");
+  actions.forEach((a) => {
+    const li = document.createElement("li");
+    li.textContent = a;
+    ul.appendChild(li);
+  });
+  el.appendChild(ul);
+  return el;
+}
+
+// Самопроверка: человек отмечает, что из портрета откликается. Это не
+// голосование за точность, а приём «сверься с собой»: отметки остаются
+// только в его браузере и ничего не отправляют на сервер.
+function renderPortraitCheck(pt) {
+  const el = document.createElement("section");
+  el.className = "card ptSection ptCheck";
+  const t = document.createElement("h4");
+  t.className = "ptSectionTitle";
+  t.textContent = "Что из этого про тебя?";
+  el.appendChild(t);
+  const lead = document.createElement("p");
+  lead.className = "muted";
+  lead.textContent =
+    "Отметь 1–2 пункта, которые откликаются. Если не откликается ничего — " +
+    "верь себе: портрет это гипотеза, а не приговор.";
+  el.appendChild(lead);
+
+  const items = (pt.strengths || []).slice(0, 4);
+  const key = "careerlab.ptCheck." + (state.profileId || "");
+  let picked = [];
+  try { picked = JSON.parse(localStorage.getItem(key) || "[]") || []; } catch (_) { picked = []; }
+
+  const wrap = document.createElement("div");
+  wrap.className = "ptCheckChips";
+  const status = document.createElement("div");
+  status.className = "muted ptCheckStatus";
+
+  const paint = () => {
+    status.textContent = picked.length
+      ? `Отмечено: ${picked.length}. Это остаётся только в твоём браузере.`
+      : "Пока ничего не отмечено.";
+  };
+
+  items.forEach((s) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ptCheckChip";
+    b.textContent = s.label;
+    const on = picked.includes(s.label);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.onclick = () => {
+      const i = picked.indexOf(s.label);
+      if (i >= 0) picked.splice(i, 1);
+      else picked.push(s.label);
+      const nowOn = picked.includes(s.label);
+      b.classList.toggle("on", nowOn);
+      b.setAttribute("aria-pressed", nowOn ? "true" : "false");
+      try { localStorage.setItem(key, JSON.stringify(picked)); } catch (_) {}
+      paint();
+    };
+    wrap.appendChild(b);
+  });
+  el.appendChild(wrap);
+  paint();
+  el.appendChild(status);
+  return el;
 }
 
 // Один раздел портрета: заголовок + абзацы/список + подсветка изменений.
@@ -1173,24 +1389,41 @@ function renderPortraitDetails(details) {
 
 async function loadPortrait() {
   if (!state.profileId) return;
-  $("#portraitBody").innerHTML = '<div class="empty">Считаю…</div>';
+  const key = `${state.profileId}:${state.portraitMode ? 1 : 0}:${(state.profile && state.profile.saved_at) || ""}`;
+  const cached = portraitCache.key === key ? portraitCache.data : null;
+  const body = $("#portraitBody");
+  // Уже отрисованный портрет не мигает «Считаю…» при возврате на вкладку:
+  // показываем кэш сразу, а свежий ответ сверяем в фоне и перерисовываем
+  // только если он изменился (например, после тестов).
+  if (!cached) body.innerHTML = '<div class="empty">Считаю…</div>';
   try {
     const pt = await api.get(`/api/profiles/${state.profileId}/portrait?tests=${state.portraitMode ? 1 : 0}`);
-    renderPortrait(pt);
+    const fresh = !cached || JSON.stringify(cached) !== JSON.stringify(pt);
+    portraitCache = { key, data: pt };
+    if (fresh) renderPortrait(pt);
   } catch (e) {
-    $("#portraitBody").innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
+    if (!cached) body.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
   }
-  await loadTypology();
 }
 
 async function loadTypology() {
   if (!state.profileId) return;
+  const key = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
+  if (typologyCache.key === key && typologyCache.data) {
+    renderTypology(typologyCache.data);
+    return;
+  }
+  if (typologyLoading === key) return;
+  typologyLoading = key;
   try {
     const ty = await api.get(`/api/profiles/${state.profileId}/typology`);
+    typologyCache = { key, data: ty };
     renderTypology(ty);
   } catch (e) {
     const box = $("#typologyBox");
     if (box) box.innerHTML = `<div class="empty">Таблицу не удалось построить: ${esc(e.message)}</div>`;
+  } finally {
+    if (typologyLoading === key) typologyLoading = "";
   }
 }
 
@@ -2602,4 +2835,13 @@ if (window.i18n) {
   } else {
     initLangSwitch();
   }
+}
+
+// Высота шапки для прилипающей навигации портрета: пересчитываем при
+// загрузке, изменении размера окна и переносе строк шапки.
+syncTopbarHeight();
+window.addEventListener("resize", syncTopbarHeight);
+if (window.ResizeObserver) {
+  const topbarEl = document.querySelector(".topbar");
+  if (topbarEl) new ResizeObserver(syncTopbarHeight).observe(topbarEl);
 }

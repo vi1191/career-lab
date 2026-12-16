@@ -428,6 +428,9 @@
     try {
       const prof = await api.post(`/api/profiles/${state.profileId}/tests`, body);
       state.profile = prof;
+      // Сохранённые тесты меняют портрет и типологию: старый кэш в памяти
+      // страницы больше не актуален.
+      if (typeof invalidatePortraitCache === "function") invalidatePortraitCache();
       T.running = null;
       if (window.track) window.track("test");
 

@@ -13,6 +13,7 @@ The reader is assumed to be curious but not trained in astrology.
 """
 from __future__ import annotations
 
+import html
 import re
 
 # ------------------------------------------------------- gender grammar
@@ -254,6 +255,7 @@ def _apply_gender(portrait: dict, gender: str) -> dict:
     portrait["headline"] = _to_female(portrait["headline"])
     portrait["summary"] = [_to_female(x) for x in portrait["summary"]]
     portrait["details"] = [_to_female(x) for x in portrait.get("details") or []]
+    portrait["actions"] = [_to_female(x) for x in portrait.get("actions") or []]
     for s in portrait["sections"]:
         s["title"] = _to_female(s["title"])
         if s.get("paragraphs"):
@@ -472,23 +474,29 @@ FIT_RULES = [
 AVOID_RULES = [
     ({"communication": 40}, "роли, где 80% времени — переговоры и звонки",
      "Если общение расходует силы, восемь часов разговоров в день "
-     "выжмут тебя за месяц, даже если платят хорошо."),
+     "выжмут тебя за месяц, даже если платят хорошо.",
+     "письменная работа и задачи с малым кругом общения"),
     ({"structure": 40}, "жёстко регламентированная работа с пошаговыми инструкциями",
      "Тебе будет физически тяжело следовать чужому порядку, "
-     "в котором ты не видишь смысла."),
+     "в котором ты не видишь смысла.",
+     "проекты, где форму цели согласуют вместе с тобой"),
     ({"detail": 40}, "работа, где цена одной опечатки критична",
      "Финансовая отчётность, юридические документы, медицинские "
      "назначения — там, где мелкая ошибка стоит дорого, "
-     "твой профиль создаёт риск."),
+     "твой профиль создаёт риск.",
+     "задачи на идею и запуск, а сверку отдавать второму человеку"),
     ({"risk": 35}, "проекты с высокой неопределённостью и быстрыми разворотами",
      "Постоянная смена курса без данных будет держать тебя "
-     "в напряжении, а не в тонусе."),
+     "в напряжении, а не в тонусе.",
+     "работу с понятным горизонтом и предсказуемыми правилами"),
     ({"empathy": 40}, "постоянная работа с чужими эмоциями и конфликтами",
      "Поддержка людей в тяжёлом состоянии требует ресурса, "
-     "который у тебя не бесконечен."),
+     "который у тебя не бесконечен.",
+     "роли с ясным результатом, а не роль «температуры по палате»"),
     ({"stability": 40}, "монотонная долгая рутина без смены задач",
      "Если работоспособность идёт волнами, ровная рутина "
-     "будет выматывать именно в спады."),
+     "будет выматывать именно в спады.",
+     "работу сменами задач: одно дело — срез другого"),
 ]
 
 
@@ -524,7 +532,7 @@ def _strengths(axes: dict) -> list:
             continue
         txt = AXIS_TEXT.get(a["axis"], {}).get("high")
         if txt:
-            out.append({"label": a["label"], "value": a["mean"], "text": txt})
+            out.append({"axis": a["axis"], "label": a["label"], "value": a["mean"], "text": txt})
         if len(out) >= 4:
             break
     if len(out) < 2:
@@ -534,7 +542,7 @@ def _strengths(axes: dict) -> list:
                 continue
             txt = AXIS_TEXT.get(a["axis"], {}).get("high")
             if txt:
-                out.append({"label": a["label"], "value": a["mean"], "text": txt})
+                out.append({"axis": a["axis"], "label": a["label"], "value": a["mean"], "text": txt})
             if len(out) >= 3:
                 break
     return out
@@ -550,7 +558,7 @@ def _risks(axes: dict) -> list:
             continue
         txt = AXIS_TEXT.get(a["axis"], {}).get("low")
         if txt:
-            out.append({"label": a["label"], "value": a["mean"], "text": txt})
+            out.append({"axis": a["axis"], "label": a["label"], "value": a["mean"], "text": txt})
         if len(out) >= 3:
             break
     return out
@@ -577,12 +585,133 @@ def _fits(axes: dict) -> list:
 
 def _avoid(axes: dict) -> list:
     out = []
-    for need, text, explain in AVOID_RULES:
+    for need, text, explain, instead in AVOID_RULES:
         for k, limit in need.items():
             if _val(axes, k) < limit:
-                out.append({"axis": k, "text": text, "explain": explain})
+                out.append({"axis": k, "text": text, "explain": explain,
+                            "instead": instead})
                 break
     return out[:4]
+
+
+# Что помогает там, где ось просела. Негатив без опоры демотивирует: каждый
+# пункт «что забирает силы» сопровождается конкретной опорой.
+REST_TEXT = {
+    "structure": "выбери одну зону, где порядок нужен (например, дедлайн), "
+                 "и держи его — остальное освободи",
+    "analysis": "ограничь время на разбор: 30 минут — и решение",
+    "creativity": "реши одну задачу проверенным способом, не изобретая",
+    "communication": "договорись о письменной форме там, где можно, "
+                     "а звонки — только по делу",
+    "leadership": "возьми один небольшой участок, за который отвечаешь "
+                  "только ты",
+    "empathy": "перед трудным разговором назови вслух одну причину "
+               "собеседника",
+    "risk": "начни с маленького шага с обратимым результатом",
+    "detail": "подключи инструмент или человека для сверки — это не "
+              "зависимость, а настройка",
+    "autonomy": "договорись о точке сверки раз в неделю",
+    "learning": "учись блоками по одной теме: глубина даётся там, "
+                "где есть время",
+    "stability": "планируй важное на подъёмы, а рутину оставляй на спады",
+    "physical": "вставляй движение в день: 15 минут ходьбы между задачами",
+}
+
+# Что попробовать на этой неделе: по одной конкретной фразе на полюс оси.
+# Это не «развивай себя», а действие, которое можно сделать на этой неделе.
+ACTION_TEXT = {
+    "structure": {
+        "high": "Разбей самую большую задачу недели на три шага и запиши "
+                "их — когда шаги видны, сил уходит меньше.",
+        "low": "Упрости одно рутинное дело: убери в нём лишний шаг "
+               "или смени формат.",
+    },
+    "analysis": {
+        "high": "Перед следующим решением выпиши три факта, которые знаешь "
+                "точно, — и одно допущение.",
+        "low": "Сформулируй цель одним предложением и проверь по нему, "
+               "куда уходит неделя.",
+    },
+    "creativity": {
+        "high": "Ограничь себя двумя вариантами решения — и выбери один: "
+                "свобода без рамок утомляет.",
+        "low": "Сделай одно дело по-своему, а не по инструкции: "
+               "маленькое отступление тренирует.",
+    },
+    "communication": {
+        "high": "Запланируй один разговор, который откладываешь, "
+                "и один час тишины в день.",
+        "low": "Переведи одно обсуждение в письменный вид: список из "
+               "трёх пунктов вместо встречи.",
+    },
+    "leadership": {
+        "high": "Возьми одну ответственность, которую никто не берёт, "
+                "и скажи о ней вслух.",
+        "low": "Договорись, за какой один участок отвечаешь только ты, "
+               "и покажи результат.",
+    },
+    "empathy": {
+        "high": "Один раз в неделю спроси себя: где я брал на себя "
+                "чужие чувства?",
+        "low": "Перед сложным разговором назови вслух одну причину "
+               "собеседника — это сдвигает тон.",
+    },
+    "risk": {
+        "high": "Перед следующим решением проверь одно: что ты сделаешь, "
+                "если не сработает?",
+        "low": "Сделай один маленький шаг с обратимым результатом — "
+               "это тренирует решимость.",
+    },
+    "detail": {
+        "high": "Проверь не всё, а три критичных пункта — остальному "
+                "доверь инструмент или человека.",
+        "low": "Подключи сверку к одному важному делу: чек-лист "
+               "или второй человек.",
+    },
+    "autonomy": {
+        "high": "Назначь себе одну точку сверки с руководителем "
+                "или командой на неделю.",
+        "low": "Сделай один шаг сам, без согласований, "
+               "и покажи результат.",
+    },
+    "learning": {
+        "high": "Выдели 30 минут на закрепление: перескажи изученное "
+                "своими словами.",
+        "low": "Учись одним блоком: одна тема — неделя, "
+               "без параллельных курсов.",
+    },
+    "stability": {
+        "high": "Запланируй один отдых без чувства вины — ровный ритм "
+                "держится на паузах.",
+        "low": "Отметь дни подъёма и сделай в них самое важное, "
+               "а рутину отложи на спады.",
+    },
+    "physical": {
+        "high": "Встрой движение в задачу: 15 минут ходьбы между делами.",
+        "low": "Выбери посильное движение по расписанию: не «спорт», "
+               "а прогулка или разминка.",
+    },
+}
+
+
+def _weekly_actions(axes: dict) -> list:
+    """Один-два конкретных шага на неделю по самым заметным осям.
+
+    Берутся оси с наибольшим отклонением от личного среднего: именно они
+    сейчас больше всего влияют на то, как человек живёт и работает.
+    """
+    base = _personal_mean(axes)
+    ranked = sorted(axes.values(),
+                    key=lambda a: abs(a["mean"] - base), reverse=True)
+    out = []
+    for a in ranked:
+        txt = ACTION_TEXT.get(a["axis"], {})
+        phrase = txt.get("high" if a["mean"] >= base else "low")
+        if phrase and phrase not in out:
+            out.append(phrase)
+        if len(out) >= 2:
+            break
+    return out
 
 
 def _conflicts(traits: dict) -> list:
@@ -968,6 +1097,12 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     mat = prof.get("matrix", {}).get("raw", {})
     labels = prof.get("matrix", {}).get("labels", {})
     name = prof.get("name", {})
+
+    # Имя и город приходят из ввода человека: в HTML-полях (summary, details)
+    # они экранируются, чтобы «<» не ломал вёрстку. В headline имя уходит
+    # через textContent — там всё в безопасности.
+    name_html = html.escape(str(birth.get("name", "")))
+    place_html = html.escape(str(birth.get("place", "")))
     conf = traits.get("confidence") or prof.get("confidence") or 0
 
     sun_sign = sky.get("sun", {}).get("sign", "—")
@@ -1000,8 +1135,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     )
 
     summary.append(
-        f"<b>Если совсем коротко:</b> {birth['name']}, {birth['date']} года "
-        f"рождения, {birth['place']}. Профиль собран из нескольких независимых "
+        f"<b>Если совсем коротко:</b> {name_html}, {birth['date']} года "
+        f"рождения, {place_html}. Профиль собран из нескольких независимых "
         f"слоёв — дата рождения, имя и результаты тестов сравниваются между "
         f"собой, и в текст попадает то, где они не спорят. "
         f"Откуда взялась каждая цифра — в конце, под стрелкой."
@@ -1012,7 +1147,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
 
     details.append(
         f"<b>Откуда числа.</b> Ты родился {birth['date']} в {birth['time']} "
-        f"в городе {birth['place']}. По системе «матрица судьбы» (метод, где "
+        f"в городе {place_html}. По системе «матрица судьбы» (метод, где "
         f"числа считаются по дате рождения) твоё центральное число — "
         f"<b>{mat.get('center', '—')}</b>, "
         f"«{labels.get('center', {}).get('name', '')}». Оно описывает главный "
@@ -1053,7 +1188,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     nm = name.get("stats", {})
     if nm:
         details.append(
-            f"<b>Имя «{name.get('name', '')}»</b> означает "
+            f"<b>Имя «{html.escape(str(name.get('name', '')))}»</b> означает "
             f"«{name.get('etymology', {}).get('meaning', '')}» "
             f"({name.get('etymology', {}).get('origin', '')}). "
             f"В нумерологии имени считают три числа: общее "
@@ -1080,7 +1215,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
             "title": "В чём ты силён",
             "group": "self",
             "paragraphs": [
-                f"<b>{s['label']} — {s['value']} из 100.</b> {s['text'][0].upper()}{s['text'][1:]}."
+                f"<b>{s['label']}.</b> {s['text'][0].upper()}{s['text'][1:]}. "
+                f"<span class='ptScore'>{s['value']} из 100</span>"
                 for s in strengths
             ],
         })
@@ -1094,7 +1230,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         if (txt and a["mean"] >= 55 and a["mean"] - base_mean >= 3
                 and a["label"] not in strength_labels):
             work_lines.append(
-                f"<b>{a['label']} — {a['mean']}.</b> {txt[0].upper()}{txt[1:]}.")
+                f"<b>{a['label']}.</b> {txt[0].upper()}{txt[1:]}. "
+                f"<span class='ptScore'>{a['mean']} из 100</span>")
         if len(work_lines) >= 4:
             break
     for a in sorted(axes.values(), key=lambda x: base_mean - x["mean"],
@@ -1103,7 +1240,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         if (txt and a["mean"] <= 52 and base_mean - a["mean"] >= 4
                 and a["label"] not in strength_labels):
             work_lines.append(
-                f"<b>{a['label']} — {a['mean']}.</b> {txt[0].upper()}{txt[1:]}.")
+                f"<b>{a['label']}.</b> {txt[0].upper()}{txt[1:]}. "
+                f"<span class='ptScore'>{a['mean']} из 100</span>")
         if len(work_lines) >= 6:
             break
     if work_lines:
@@ -1136,13 +1274,16 @@ def build(prof: dict, with_tests: bool = False) -> dict:
             ],
         })
 
-    # 6. what drains
+    # 6. what drains — и что помогает: негатив без опоры демотивирует
     if risks:
         sections.append({
-            "title": "Что тебя выматывает",
+            "title": "Что забирает силы — и что помогает",
             "group": "energy",
             "paragraphs": [
-                f"<b>{r['label']} — {r['value']}.</b> {r['text'][0].upper()}{r['text'][1:]}."
+                f"<b>{r['label']}.</b> {r['text'][0].upper()}{r['text'][1:]}. "
+                f"<span class='ptScore'>{r['value']} из 100</span> "
+                f"<span class='ptHelp'>Что помогает: "
+                f"{REST_TEXT.get(r['axis'], '')}.</span>"
                 for r in risks
             ],
         })
@@ -1197,9 +1338,13 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     av = _avoid(axes)
     if av:
         sections.append({
-            "title": "Чего лучше избегать",
+            "title": "Где тебе будет тяжело",
             "group": "career",
-            "bullets": [f"{a['text']}. {a['explain']}" for a in av],
+            "bullets": [
+                f"{a['text']}. {a['explain']} "
+                f"<span class='ptHelp'>Вместо этого: {a['instead']}.</span>"
+                for a in av
+            ],
         })
 
     # 11. RIASEC fields
@@ -1294,6 +1439,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         "summary": summary,
         "details": details,
         "sections": sections,
+        "actions": _weekly_actions(axes),
         "strengths": _strengths(axes),
         "risks": _risks(axes),
         "confidence": conf,
