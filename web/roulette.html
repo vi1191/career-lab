@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рулетка профессий — Career Lab</title>
+
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+<meta name="theme-color" content="#0a0f1c">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Career Lab">
+<meta property="og:title" content="Рулетка профессий — Career Lab">
+<meta property="og:description" content="Одна профессия по дате рождения и городу. Бесплатно, без регистрации.">
+<meta property="og:image" content="__ORIGIN__og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Рулетка профессий — Career Lab">
+<meta name="twitter:description" content="Одна профессия по дате рождения и городу. Бесплатно, без регистрации.">
+<meta name="twitter:image" content="__ORIGIN__og-image.png">
+<meta name="description" content="Одна профессия по дате рождения и городу. Бесплатно, без регистрации.">
+
+<meta name="asset-v" content="__ASSET_V__">
+<link rel="stylesheet" href="style.css?v=__ASSET_V__">
+<link rel="stylesheet" href="roulette.css?v=__ASSET_V__">
+
+</head>
+<body class="roulettePage">
+
+<header class="topbar">
+  <div class="brand"><img class="brandMark" src="img/logo-mark.png" alt="" width="39" height="18"> CAREER&nbsp;LAB</div>
+  <div class="who">
+    <a class="ghost" href="/" style="padding:6px 12px;">← На главную</a>
+  </div>
+</header>
+
+<main class="rouletteMain">
+  <h1>Рулетка профессий</h1>
+  <p class="rouletteLead">Одна профессия по дате рождения и городу. Бесплатно, без регистрации.</p>
+
+  <form id="rouletteForm" class="rouletteForm">
+    <div class="row">
+      <label>Имя
+        <input type="text" id="rName" placeholder="Имя" required>
+      </label>
+      <label>Дата рождения
+        <input type="date" id="rDate" required>
+      </label>
+    </div>
+    <div class="row">
+      <label>Город
+        <input type="text" id="rPlace" list="citiesList" placeholder="Начните вводить город" required>
+        <datalist id="citiesList"></datalist>
+      </label>
+      <label>Время рождения (необязательно)
+        <input type="time" id="rTime">
+      </label>
+    </div>
+    <button type="submit" class="primary" id="rSpin">Крутить рулетку</button>
+  </form>
+
+  <div id="rouletteResult" class="rouletteResult" hidden>
+    <div class="rouletteWheel" id="wheel"></div>
+    <div class="rouletteVerdict" id="verdict"></div>
+    <div class="rouletteNeighbours" id="neighbours"></div>
+    <div class="rouletteTraits" id="traits"></div>
+    <p class="rouletteHint">
+      Полный портрет — в <a href="/">основном приложении</a>: 645 профессий, путь роста, матрица, космос.
+    </p>
+  </div>
+
+  <div id="rouletteError" class="rouletteError" hidden></div>
+</main>
+
+<script src="roulette.js?v=__ASSET_V__"></script>
+</body>
+</html>

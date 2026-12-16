@@ -409,6 +409,7 @@ PAGES = {
     "/offer": "/offer.html",
     "/privacy": "/privacy.html",
     "/contacts": "/contacts.html",
+    "/roulette": "/roulette.html",
 }
 
 
@@ -1929,6 +1930,48 @@ class Handler(BaseHTTPRequestHandler):
             # id не даём: это ещё не сохранённая анкета.
             prof.pop("id", None)
             return self._json({"profile": prof, "saved": False})
+
+        if path == "/api/roulette":
+            # Рулетка профессий: бесплатно, без регистрации, в базу ничего не
+            # пишется. Города только из справочника CITIES — не ходим в
+            # Nominatim (публичный endpoint, политика 1 запрос в 1.1 с).
+            if DEMO:
+                return self._error("в демонстрации рулетка не нужна", 400)
+            key = "roulette:" + _visitor_ip(self.headers, self.client_address[0])
+            wait = accounts.hit(key)
+            if wait:
+                return self._json(
+                    {"error": f"слишком часто. Подождите {wait // 60 + 1} мин"},
+                    429)
+            bad = validate(data)
+            if bad:
+                return self._error("; ".join(bad), 400)
+            # Город только из справочника: неизвестный — ошибка, а не
+            # «подставим Москву» (честнее и не бьёт по чужому сервису).
+            place = (data.get("place") or "").strip()
+            if place not in CITIES:
+                return self._error(
+                    "город не найден в справочнике. Выберите из списка.", 400)
+            try:
+                prof = build(data)
+            except Exception as exc:
+                return self._fail(exc, 400, "не удалось выполнить запрос")
+            # Топ-1 + 3 соседние профессии.
+            matches = professions.match(prof, limit=4)
+            if not matches:
+                return self._error("не удалось подобрать профессию", 500)
+            top = matches[0]
+            neighbours = matches[1:4]
+            # 2-3 черты, которые сработали: верхние оси профиля.
+            traits = prof.get("traits") or prof.get("traits_base") or {}
+            axes = traits.get("axes", [])
+            top_traits = [a for a in axes[:3] if a.get("mean", 0) > 60]
+            return self._json({
+                "profession": top["name"],
+                "direction": top["direction_name"],
+                "neighbours": [n["name"] for n in neighbours],
+                "traits": [t["label"] for t in top_traits],
+            })
 
         if path == "/api/track":
             # События с фронта: открыл вкладку, прошёл тест, нажал «купить».

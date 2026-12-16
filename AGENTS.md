@@ -72,6 +72,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Резервные копии | `core/backup.py` |
 | Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html` |
 | Аккаунт, тарифы, оплата (блок входа и тарифы в левой колонке) | `web/account.js` (`window.Account`) |
+| Рулетка профессий (отдельная страница `/roulette`) | `web/roulette.html`, `web/roulette.js`, `web/roulette.css` |
 | CLI-расчёт без сервера | `calc.py` |
 | Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
 | Деплой с Windows одной командой | `deploy/deploy.ps1` |
@@ -147,6 +148,13 @@ run.bat                  # то же через pythonw (без окна кон�
 | Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
+
+`web/roulette.js` — рулетка профессий (отдельная страница `/roulette`):
+
+| Область | Функции |
+|---|---|
+| Загрузка и отправка | `loadCities`, `submit` |
+| Анимация и результат | `spinWheel`, `showResult`, `showError` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 
@@ -272,6 +280,8 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
 .venv\Scripts\python.exe tools\check_admin.py          # консоль в браузере: обзор, комиссия, фильтр взрослых и детей
+.venv\Scripts\python.exe tools\check_roulette.py       # рулетка профессий: страница, API, неизвестный город
+.venv\Scripts\python.exe tools\check_roulette_ui.py    # рулетка в браузере: форма, кольца, результат
 ```
 
 `smoke.py` сверяет карту с кодом (`tools/check_agents.py`): каждое имя функции
