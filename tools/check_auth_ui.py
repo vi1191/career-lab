@@ -207,15 +207,44 @@ def main():
                 "#who option", "els => els.map(e => e.textContent.trim())")
             check(any("Тестовый" in n for n in names),
                   f"новая анкета появилась в списке ({names})")
-            # После сохранения кнопка «Сохранить профиль» прячется: анкета
-            # уже есть, и повторное нажатие сохраняло бы копию формы.
+            # После сохранения анкета не редактируется: кнопка «Сохранить
+            # профиль» спрятана, поля закрыты, видна плашка и «Новая анкета».
             check(page.locator("#profileSubmit").is_hidden(),
                   "после сохранения кнопка «Сохранить профиль» скрыта")
-            # Изменили поле — кнопка вернулась: сохранять есть что.
-            page.fill('#form input[name="name"]', "Тестовый Человек 2")
+            check(page.eval_on_selector('#form input[name="name"]',
+                                        "el => el.disabled"),
+                  "после сохранения поля анкеты заблокированы")
+            check(page.is_visible("#formLockedNote"),
+                  "видна плашка «Анкета сохранена — не редактируется»")
+            check(page.is_visible("#newProfileBtn"),
+                  "видна кнопка «Новая анкета»")
+            # Попытка перезаписать ту же анкету сервером (тот же id) — отказ.
+            # Через page.request, а не fetch из страницы: намеренный 403 не
+            # должен выглядеть ошибкой в консоли браузера.
+            body = page.evaluate("""() => {
+                const f = document.querySelector('#form').elements;
+                return {
+                    name: f.name.value, date: f.date.value,
+                    time: f.time.value || '', place: f.place.value || '',
+                    lat: parseFloat(f.lat.value) || 0,
+                    lon: parseFloat(f.lon.value) || 0,
+                    utc: parseInt(f.utc.value, 10) || 0,
+                    gender: f.gender.value || null,
+                };
+            }""")
+            status = page.request.post(BASE + "/api/profiles", data=body).status
+            check(status == 403,
+                  f"перезапись сохранённой анкеты отклонена сервером ({status})")
+            # «Новая анкета» открывает пустую форму для следующего человека.
+            page.click("#newProfileBtn")
             page.wait_for_timeout(200)
             check(page.locator("#profileSubmit").is_visible(),
-                  "изменение формы возвращает кнопку сохранения")
+                  "«Новая анкета» возвращает кнопку сохранения")
+            check(page.eval_on_selector('#form input[name="name"]',
+                                        "el => !el.disabled"),
+                  "«Новая анкета» разблокирует поля")
+            check(page.input_value('#form input[name="name"]') == "",
+                  "«Новая анкета» очищает форму")
 
             # Выход возвращает к приглашению заполнить анкету.
             page.click("#logoutBtn")

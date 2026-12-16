@@ -71,6 +71,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | CLI-расчёт без сервера | `calc.py` |
 | Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
 | Деплой с Windows одной командой | `deploy/deploy.ps1` |
+| Знак и логотип сайта (PNG/ICO из исходника) | `tools/make_logo.py`, файлы — `web/img/` |
 | Каркас наборов проверок | `tools/_harness.py` (порт, улики), запуск всех — `tools/check_all.py` |
 
 ## Ключевые функции (точки входа)
@@ -94,7 +95,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan` (сбрасывает счётчик анкет), `upgrade_plan` (доплата без продления срока), `slots_used`, `use_slot`, `set_birth_date` (дата рождения фиксируется один раз), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite` (только родитель; ребёнок, подключённый к семье, приглашать не может), `family_accept`, `family_decline`, `family_links_count` (предел `FAMILY_MAX_LINKS`), `family_state`, `family_children`, `family_can_view`, `family_unlink` |
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid` |
-| `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink` |
+| `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
@@ -105,7 +106,7 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Область | Функции |
 |---|---|
-| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit` |
+| Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
 | Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
@@ -298,6 +299,10 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   `accounts.use_slot`): удаление анкеты место не возвращает, иначе
   «создал, удалил, создал следующего» открывает любого за одну оплату.
   Счётчик обнуляется при выдаче/продлении тарифа (`grant_plan`).
+- Сохранённая анкета не редактируется: `POST /api/profiles` с уже существующим
+  `slugify(name, date)` отклоняется 403 (`locked`), а форма в интерфейсе
+  закрывается (`formLocked`/`applyFormLock`) до кнопки «Новая анкета»
+  (`startNewProfile`). Другого человека считают новой анкетой.
 - Приглашение в семью даёт только родитель: аккаунт, подключённый к семье
   как ребёнок, приглашать не может (даже с семейным тарифом). Ребёнку
   вкладка «Семья» не показывается — приглашение ждёт его плашкой в профиле

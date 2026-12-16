@@ -53,6 +53,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   background: var(--accent); box-shadow: 0 0 12px var(--accent);
 }
 
+/* Эмблема логотипа в шапке: фон у картинки прозрачный (tools/make_logo.py),
+   поэтому она вписывается в цвет сайта без рамки. */
+.brandMark {
+  height: 18px; width: auto; display: block;
+  filter: drop-shadow(0 0 6px rgba(255, 212, 121, .35));
+}
+
 .tabs { display: flex; gap: 3px; background: rgba(148, 163, 184, .1);
   border-radius: 10px; padding: 3px; }
 
@@ -122,6 +129,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 /* -------------------------------------------------------- гость и подсказки */
 
 .guestCard h3 { margin-top: 0; }
+
+/* Логотип целиком на первой странице: гость видит, куда пришёл. Фон
+   у картинки прозрачный (tools/make_logo.py) — она вписана в цвет сайта. */
+.guestLogo {
+  display: block; width: min(340px, 78%); height: auto; margin: 2px auto 16px;
+  filter: drop-shadow(0 0 26px rgba(255, 212, 121, .10));
+}
 
 .guestSteps {
   display: flex; gap: 8px; flex-wrap: wrap;
@@ -237,6 +251,14 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
   color: var(--muted); background: rgba(56, 189, 248, .07);
   border: 1px solid rgba(56, 189, 248, .18); border-radius: 10px;
 }
+
+/* Сохранённая анкета закрыта: поля приглушены, под формой — плашка и
+   кнопка «Новая анкета». */
+#form.locked input, #form.locked select {
+  opacity: .55; cursor: default; background: var(--panel);
+}
+.formLockedNote { margin-top: 13px; }
+.newProfileBtn { margin-top: 8px; width: 100%; }
 
 /* ----------------------------------------------------------- content */
 

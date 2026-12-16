@@ -40,7 +40,7 @@
 <body>
 
 <header class="topbar">
-  <div class="brand"><span class="dot"></span> CAREER&nbsp;LAB</div>
+  <div class="brand"><img class="brandMark" src="img/logo-mark.png" alt="" width="39" height="18"> CAREER&nbsp;LAB</div>
 
   <nav class="tabs">
     <button class="tab on" data-view="profile" data-i18n="nav.profile">Профиль</button>
@@ -150,6 +150,16 @@
 
       <button type="submit" class="primary" id="profileSubmit" data-i18n="profile.saveProfile">Сохранить профиль</button>
     </form>
+
+    <!-- Сохранённая анкета не редактируется: поля закрыты, пока не нажата
+         «Новая анкета» — она открывает форму для следующего человека. -->
+    <p class="hint formLockedNote" id="formLockedNote" hidden
+       data-i18n="profile.formLockedNote">
+      Анкета сохранена — данные не редактируются. Чтобы рассчитать другого
+      человека, нажмите «Новая анкета».
+    </p>
+    <button type="button" class="ghost newProfileBtn" id="newProfileBtn" hidden
+            data-i18n="profile.newProfile">＋ Новая анкета</button>
 
     <div class="hint">
       <b>Зачем время рождения.</b> По времени считают асцендент (восходящий
@@ -572,8 +582,8 @@
             <button type="button" class="czBtn" id="czStarNames" title="Показать/скрыть имена звёзд">
               ✧ Имена звёзд
             </button>
-            <button type="button" class="czBtn" id="czFlow" title="Движение Солнца: к созвездию Геркулеса со скоростью 19,7 км/с">
-              ☉ Движение
+            <button type="button" class="czBtn" id="czFlow" title="Движение Солнечной системы: путь Солнца к созвездию Геркулеса и траектории планет">
+              ☉ Движение системы
             </button>
             <button type="button" class="czBtn" id="czHelp" title="Как это читать">
               ? Помощь

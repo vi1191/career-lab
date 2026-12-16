@@ -40,6 +40,31 @@ def _from() -> str:
             or os.environ.get("KL_SMTP_USER") or "noreply@localhost")
 
 
+def _site() -> str:
+    """Адрес сайта для подписи писем (KL_SITE или адрес по умолчанию)."""
+    return (os.environ.get("KL_SITE")
+            or "https://kariernayalab.ru").rstrip("/")
+
+
+def _sign(msg) -> None:
+    """Дописать в конец письма подпись: сервис и адрес сайта.
+
+    Все письма проходят через _send, поэтому подпись живёт здесь один раз.
+    Тела писем заканчиваются пустой строкой — отступаем от неё и ставим
+    свой блок из трёх строк, как в обычной переписке.
+    """
+    try:
+        body = msg.get_content()
+    except Exception:
+        return
+    if not body:
+        return
+    sig = f"\n\n--\nКарьерная лаборатория · {_site()}\n"
+    if "Карьерная лаборатория" in body:
+        return
+    msg.set_content(body.rstrip("\n") + sig)
+
+
 def send_reset(to_email: str, link: str) -> bool:
     """Отправить письмо со ссылкой восстановления. True — отправлено."""
     msg = EmailMessage()
@@ -325,6 +350,7 @@ def send_family_unlink(to_email: str, parent_name: str = "") -> bool:
 
 def _send(msg, fallback_link: str = "") -> bool:
     """Отправить готовое письмо. При неудаче — записать ссылку в файл."""
+    _sign(msg)
     if not configured():
         _log(msg["To"] or "", fallback_link)
         return False

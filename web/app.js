@@ -167,6 +167,9 @@ const state = {
   // профиль» появляется, когда есть что сохранять. Сбрасывается при
   // загрузке анкеты в форму и после успешного сохранения.
   formDirty: false,
+  // Нажата «Новая анкета»: поля открыты, пока следующая анкета не сохранена.
+  // Сохранённую анкету не редактируют (сервер тоже не даёт её перезаписать).
+  newProfile: false,
   // Открыта анкета из семьи (просмотр): своя анкета не показывается,
   // кнопка сохранения скрыта, сверху плашка с возвратом.
   familyView: false,
@@ -1535,19 +1538,66 @@ function fillForm(b) {
   updateProfileSubmit();
 }
 
-// Кнопка «Сохранить профиль» нужна не всегда. Гость и локальный режим —
-// да: они заполняют и сохраняют анкету. Залогиненному кнопка нужна, когда
-// есть что сохранять: анкета ещё не создана или форма изменена (например,
-// второй человек в семейном тарифе). После сохранения и при просмотре
-// чужой анкеты кнопка прячется — иначе человек случайно сохранит копию
-// формы поверх своей анкеты.
+// Сохранённая анкета не редактируется: поля закрыты, пока не выбрана
+// «Новая анкета». Гость заполняет форму для предпросмотра, а просмотр
+// чужой анкеты из семьи закрывает поля — там своя анкета не при чём.
+function formLocked() {
+  if (auth.guest) return false;
+  if (state.familyView) return true;
+  if (state.newProfile) return false;
+  if (!state.profileId) return false;
+  return (state.profiles || []).some((e) => e.id === state.profileId);
+}
+
+// Поля формы, плашка «Анкета сохранена» и кнопка «Новая анкета» — по одному
+// правилу: formLocked(). Кнопка сохранения управляется отдельно, иначе
+// disabled сбрасывался бы посреди «Считаю…».
+function applyFormLock() {
+  const form = $("#form");
+  if (!form) return;
+  const locked = formLocked();
+  form.classList.toggle("locked", locked);
+  for (const el of form.elements) {
+    if (el.id === "profileSubmit") continue;
+    el.disabled = locked;
+  }
+  const show = locked && !state.familyView;
+  const note = $("#formLockedNote");
+  const nb = $("#newProfileBtn");
+  if (note) note.hidden = !show;
+  if (nb) nb.hidden = !show;
+}
+
+// «Новая анкета»: поля открываются для следующего человека. Текущая анкета
+// остаётся сохранённой — выбор её в списке слева снова закроет форму.
+function startNewProfile() {
+  const form = $("#form");
+  if (!form) return;
+  form.reset();
+  const f = form.elements;
+  f.utc.value = "3";
+  if (f.country) {
+    f.country.dataset.code = "";
+    f.country.dataset.loadedCode = "";
+    f.country.value = "";
+  }
+  state.newProfile = true;
+  state.formDirty = false;
+  $("#saved").textContent = "новая анкета — заполните и сохраните";
+  updateProfileSubmit();
+  if (f.name) f.name.focus();
+}
+
+// Кнопка «Сохранить профиль» нужна не всегда. Гость заполняет анкету для
+// предпросмотра, новая (ещё не сохранённая) анкета — для записи. У
+// сохранённой анкеты кнопки нет: её не редактируют, а следующий человек
+// считается новой анкетой.
 function updateProfileSubmit() {
   const btn = $("#profileSubmit");
   if (!btn) return;
-  if (auth.guest || !auth.multiuser || !auth.user) { btn.hidden = false; return; }
-  if (state.familyView) { btn.hidden = true; return; }
-  const dirty = !!state.formDirty || !state.profiles || !state.profiles.length;
-  btn.hidden = !dirty;
+  applyFormLock();
+  if (formLocked()) { btn.hidden = true; return; }
+  btn.hidden = false;
 }
 
 async function loadCities() {
@@ -1756,6 +1806,7 @@ async function submitForm(ev) {
     state.profileId = prof.id;
     state.profile = prof;
     state.familyView = false;
+    state.newProfile = false;
     const bar = $("#familyViewBar");
     if (bar) bar.remove();
     state.formDirty = false;
@@ -1854,6 +1905,7 @@ async function selectProfile(id) {
   state.profile = prof;
   // Это своя анкета: режим просмотра семьи снят, плашка убрана.
   state.familyView = false;
+  state.newProfile = false;
   const bar = $("#familyViewBar");
   if (bar) bar.remove();
   localStorage.setItem("careerlab.profile", id);
@@ -2081,6 +2133,12 @@ async function boot() {
 
 
 $("#form").addEventListener("submit", submitForm);
+
+// «Новая анкета» живёт вне формы: слушатель вешается один раз при загрузке.
+(() => {
+  const nb = $("#newProfileBtn");
+  if (nb) nb.onclick = startNewProfile;
+})();
 
 // Дата рождения не может быть в будущем. Подсказка браузеру — чтобы календарь
 // не давал выбрать завтрашний день; сервер проверяет это сам, потому что

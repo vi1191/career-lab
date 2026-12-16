@@ -2049,7 +2049,19 @@ class Handler(BaseHTTPRequestHandler):
                     "parent": True,
                 }, 403)
 
-            old = self._profile(pid)
+            # Анкета после сохранения не редактируется: повторная запись
+            # того же имени и даты — это правка, а она закрыта. Данные нужны
+            # стабильными: по ним живут кэш расчётов и счётчик анкет тарифа.
+            # Другого человека считают новой анкетой (кнопка «Новая анкета»).
+            # Проверка по самой базе: старая анкета без владельца иначе
+            # перезаписывалась бы первым пришедшим.
+            if storage.load_profile(pid):
+                return self._json({
+                    "error": "анкета уже сохранена и не редактируется. "
+                             "Чтобы рассчитать другого человека, создайте "
+                             "новую анкету.",
+                    "locked": True,
+                }, 403)
 
             # Дата рождения аккаунта задаётся один раз. Для школьного и
             # взрослого тарифа это дата единственного человека: поменять её —
@@ -2067,24 +2079,16 @@ class Handler(BaseHTTPRequestHandler):
                                  "меняется. Если она неверная, напишите на "
                                  "info@kariernayalab.ru.",
                     }, 403)
-            if old:
-                if not data.get("tests") and old.get("tests"):
-                    data["tests"] = old["tests"]
-                if not data.get("bac") and old.get("bac"):
-                    data["bac"] = old["bac"]
-                data["id"] = pid
             try:
                 prof = build(data)
             except Exception as exc:
                 return self._fail(exc, 400, "не удалось выполнить запрос")
-            if old:
-                prof["id"] = pid
             saved = storage.save_profile(prof, owner_id=uid)
             # Новая анкета для аккаунта — место в тарифе израсходовано.
             # Удаление место не возвращает (см. _limit_error): иначе
             # «создал, удалил, создал следующего» открывало бы любого
             # человека за одну оплату.
-            if MULTIUSER and user and uid and old is None:
+            if MULTIUSER and user and uid:
                 accounts.use_slot(uid)
             return self._json(saved)
 
