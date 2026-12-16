@@ -51,6 +51,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
+| Тизер «Темп и сила» под заголовком портрета | `web/app.js` (`renderTypologyTeaser`), стили — `web/style.css` |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Профессии (645, 20 направлений, дерево) | `core/professions.py`, `core/_professions_gen.py` |
@@ -109,7 +110,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `renderPortraitCheck`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `renderPortraitCheck`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `renderTypologyTeaser` (три полоски под заголовком: числа сразу, вердикт остаётся в «Учёбе и профессии»), `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
@@ -258,6 +259,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_kid_tests.py      # наборы по возрасту, карточки 1–4 класса
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
+.venv\Scripts\python.exe tools\check_teaser.py         # тизер «Темп и сила»: полоски наверху, оговорок нет
 ```
 
 `smoke.py` сверяет карту с кодом (`tools/check_agents.py`): каждое имя функции

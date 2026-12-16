@@ -839,6 +839,41 @@ table.sens td:first-child { color: inherit; width: auto; }
   color: var(--muted); max-width: 760px;
 }
 
+/* Тизер «Темп и сила»: числа сразу под заголовком, без вердикта */
+.ptTeaser { padding: 12px 14px; }
+.ptTeaserHead {
+  display: flex; align-items: baseline; gap: 10px;
+  font-size: 12px; margin-bottom: 8px;
+}
+.ptTeaserHead b {
+  font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted);
+}
+.ptTeaserMore {
+  margin-left: auto; font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--accent); background: none; border: 0; padding: 2px 0;
+  cursor: pointer;
+}
+.ptTeaserMore:hover { text-decoration: underline; }
+.ptTeaserMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ptTeaserRows { display: grid; gap: 6px; }
+.ptTeaserRow {
+  display: grid; grid-template-columns: minmax(96px, 150px) 1fr 44px;
+  align-items: center; gap: 10px;
+}
+.ptTeaserName {
+  font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ptTeaserScore {
+  font-size: 12.5px; font-variant-numeric: tabular-nums;
+  text-align: right; color: var(--muted);
+}
+@media (max-width: 560px) {
+  .ptTeaserRow { grid-template-columns: minmax(76px, 1fr) 1fr 40px; gap: 8px; }
+  .ptTeaserName { font-size: 12.5px; }
+}
+
 /* «Что попробовать на этой неделе» */
 .ptActions { border-color: rgba(132, 204, 22, .35); }
 .ptActions .ptSectionTitle::before { background: #84cc16; }

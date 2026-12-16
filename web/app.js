@@ -1037,6 +1037,23 @@ function renderPortrait(pt) {
   head.appendChild(honest);
   c.appendChild(head);
 
+  // --- тизер «Темп и сила» под заголовком ---
+  // Числа интереснее слов, поэтому три полоски видны сразу, ещё до сводки.
+  // Вердикт и оговорку «ни один признак пока не измерен» наверх не берём:
+  // в начале страницы они читаются как приговор. Полный блок остаётся в
+  // «Учёбе и профессии», кнопка ведёт туда.
+  const teaser = document.createElement("section");
+  teaser.className = "card ptTeaser";
+  teaser.id = "typologyTeaser";
+  teaser.hidden = true;
+  teaser.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-jump]")) selectGroup("career", true);
+  });
+  c.appendChild(teaser);
+  // Таблица грузится вместе с портретом, а не только при входе в группу:
+  // иначе тизер был бы пустым. Ответ кэшируется и отдаёт 304.
+  loadTypology();
+
   // --- сводка: 2 коротких абзаца, чтобы понять суть без прокрутки ---
   if (pt.summary && pt.summary.length) {
     const sum = document.createElement("section");
@@ -1427,7 +1444,35 @@ async function loadTypology() {
   }
 }
 
+// Тизер «Темп и сила» под заголовком портрета: три полоски и проценты.
+// Нарочно без вердикта и без оговорки «ни один признак не измерен»: это
+// честные слова, но в начале страницы они читаются как приговор. Полный
+// блок живёт в группе «Учёба и профессия», кнопка ведёт туда.
+function renderTypologyTeaser(t) {
+  const box = $("#typologyTeaser");
+  if (!box) return;
+  const rows = (t.rows || []).slice(0, 3);
+  if (!rows.length) { box.hidden = true; return; }
+  const bar = (v, cls) => `<div class="bar"><i class="${cls}" style="width:${v}%"></i></div>`;
+  const clsOf = (s) => (s >= 80 ? "s90" : s >= 70 ? "s80" : s >= 60 ? "s70" : "s60");
+  box.hidden = false;
+  box.innerHTML =
+    `<div class="ptTeaserHead">
+       <b>Темп и сила</b>
+       <button type="button" class="ptTeaserMore" data-jump="career">
+         подробнее →</button>
+     </div>
+     <div class="ptTeaserRows">${rows.map((r) =>
+       `<div class="ptTeaserRow">
+          <span class="ptTeaserName">${esc(r.name)}</span>
+          ${bar(r.score, clsOf(r.score))}
+          <span class="ptTeaserScore">${r.score}%</span>
+        </div>`).join("")}</div>`;
+}
+
 function renderTypology(t) {
+  // Тизер обновляется вместе с полным блоком: один ответ — два места.
+  renderTypologyTeaser(t);
   const box = $("#typologyBox");
   if (!box) return;
   const kid = t.is_kid;
