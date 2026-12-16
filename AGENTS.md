@@ -82,7 +82,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь) |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа) |
-| `core/traits.py` | `build_traits` (12 осей), `bigfive_to_axes`, `riasec_to_axes` |
+| `core/traits.py` | `build_traits` (12 осей), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC») |
 | `core/portrait.py` | `build` (секции портрета) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила») |

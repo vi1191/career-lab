@@ -14,8 +14,10 @@ JSON-выгрузка остаётся отдельным форматом: он
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from datetime import datetime
+from html import unescape
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
@@ -59,11 +61,23 @@ def _profile_lines(prof: dict) -> list[tuple[str, str]]:
     mat = prof.get("matrix") or {}
     labels = mat.get("labels") or {}
     raw = mat.get("raw") or {}
-    for key in ("center", "comfort", "career", "money", "karma"):
-        if key in raw:
-            lab = labels.get(key) or ""
-            rows.append(("Матрица: " + key,
-                         f"{raw[key]} — {lab}" if lab else str(raw[key])))
+    # labels[key] — словарь аркана ({"value", "name", "meaning"}). Раньше сюда
+    # печатался он целиком: в файле было «7 — {'value': 7, 'name': ...}».
+    for key, ru in (("center", "Центр"), ("comfort", "Комфорт"),
+                    ("career", "Занятость"), ("money", "Деньги"),
+                    ("karma", "Карма")):
+        if key not in raw:
+            continue
+        lab = labels.get(key) or {}
+        if isinstance(lab, dict):
+            name_arc = lab.get("name") or ""
+            meaning = lab.get("meaning") or ""
+        else:
+            name_arc, meaning = str(lab), ""
+        value = f"{raw[key]} — {name_arc}" if name_arc else str(raw[key])
+        if meaning:
+            value += f" ({meaning})"
+        rows.append(("Матрица: " + ru, value))
 
     ch = prof.get("chinese") or {}
     if ch:
@@ -104,68 +118,431 @@ def _top_professions(prof: dict, limit: int = 15) -> list[tuple[str, str, str]]:
 _NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
 
+# Палитра документа: тёмный текст, приглушённый серый, акцент сайта, зелёный
+# «опоры» и цвет линий. Цвета читаются и на экране, и в печати.
+_C_TEXT = "1F2937"
+_C_MUTED = "6B7280"
+_C_ACCENT = "0369A1"
+_C_GREEN = "15803D"
+_C_LINE = "CBD5E1"
+_C_SHADE = "EFF6FF"
+_C_CALL = "F0F9FF"
 
-def _docx_par(text: str, bold: bool = False, size: int = 0,
-              after: int = 100) -> str:
-    props = f'<w:spacing w:after="{after}"/>'
-    run_props = ""
-    if bold:
-        run_props += "<w:b/>"
+_TAG_RE = re.compile(r"<(/?)(b|strong|span)([^>]*)>", re.IGNORECASE)
+
+_MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня",
+           "июля", "августа", "сентября", "октября", "ноября", "декабря")
+
+
+def _ru_date(iso: str) -> str:
+    """1991-04-11 -> 11 апреля 1991."""
+    try:
+        d = datetime.strptime(str(iso or ""), "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return str(iso or "")
+    return f"{d.day} {_MONTHS[d.month - 1]} {d.year}"
+
+
+def _cap(text: str) -> str:
+    """Заглавная первая буква: тексты осей написаны как продолжение фразы."""
+    text = str(text or "")
+    return text[:1].upper() + text[1:] if text else text
+
+
+def _doc_text(text: str, iso: str = "") -> str:
+    """Текст портрета для бумаги: дата по-русски и без ссылок на интерфейс.
+
+    В портрете на сайте есть фразы про элементы управления («в конце, под
+    стрелкой»). В документе стрелки нет, поэтому такие места заменяются на
+    название раздела — иначе читатель ищет на странице то, чего нет.
+    """
+    text = str(text or "")
+    if iso:
+        text = text.replace(str(iso), _ru_date(iso))
+    return text.replace("в конце, под стрелкой",
+                        "в разделе «Откуда данные»")
+
+
+def _run(text: str, style: str = "", size: int = 20) -> str:
+    """Один run Word: стиль — жирный, приглушённый, зелёный или обычный."""
+    props = ""
+    if style == "b":
+        props += "<w:b/>"
+    elif style == "m":
+        props += f'<w:color w:val="{_C_MUTED}"/>'
+    elif style == "g":
+        props += f'<w:color w:val="{_C_GREEN}"/>'
+    elif style == "a":
+        props += f'<w:color w:val="{_C_ACCENT}"/>'
     if size:
-        run_props += f'<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>'
-    rpr = f"<w:rPr>{run_props}</w:rPr>" if run_props else ""
-    return (f"<w:p><w:pPr>{props}</w:pPr><w:r>{rpr}"
-            f'<w:t xml:space="preserve">{_t(text)}</w:t></w:r></w:p>')
+        props += f'<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>'
+    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
+    return (f"<w:r>{rpr}"
+            f'<w:t xml:space="preserve">{_t(unescape(str(text)))}</w:t></w:r>')
 
 
-def _docx_table(rows: list[tuple[str, str]]) -> str:
-    if not rows:
-        return ""
-    out = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>'
-           '<w:tblGrid><w:gridCol w:w="3200"/><w:gridCol w:w="5600"/></w:tblGrid>']
-    for label, value in rows:
-        out.append(
-            "<w:tr>"
-            "<w:tc><w:tcPr><w:tcW w:w=\"3200\" w:type=\"dxa\"/></w:tcPr>"
-            f"{_docx_par(str(label), bold=True, after=20)}</w:tc>"
-            "<w:tc><w:tcPr><w:tcW w:w=\"5600\" w:type=\"dxa\"/></w:tcPr>"
-            f"{_docx_par(str(value), after=20)}</w:tc>"
-            "</w:tr>")
-    out.append("</w:tbl>")
-    out.append(_docx_par("", after=60))
+def _runs(html_text: str) -> str:
+    """HTML портрета -> runs Word.
+
+    В тексте портрета встречаются <b> (жирный), <span class='ptScore'>
+    (приглушённое число), <span class='ptHelp'> (зелёная опора) и
+    <span class='muted'> (подсказка к шкале). На сайте они различаются
+    цветом и позицией, здесь то же самое передается форматированием:
+
+    - число берётся в скобки, иначе «…против них. 55 из 100 Что помогает…»
+      читается как одна фраза;
+    - «Что помогает» и «Вместо этого» начинают новую строку: это вывод
+      из предыдущего предложения, а не его продолжение;
+    - подсказки к шкалам отбрасываются: в предложении они повторяют
+      то, что уже сказано словами.
+    """
+    text = str(html_text or "")
+    out: list[str] = []
+    bold = 0
+    style = ""
+    score = False
+    skip = False
+    pos = 0
+    for m in _TAG_RE.finditer(text):
+        chunk = text[pos:m.start()]
+        closing, tag, attrs = m.group(1), m.group(2).lower(), m.group(3).lower()
+        # Число берётся в скобки; лишний пробел перед ними убираем.
+        if chunk and not closing and "ptscore" in attrs:
+            chunk = chunk.rstrip()
+        if chunk and not skip:
+            out.append(_run(chunk, "b" if bold else style))
+        if tag in ("b", "strong"):
+            bold = max(0, bold - 1) if closing else bold + 1
+        elif tag == "span":
+            if closing:
+                if score:
+                    out.append(_run(")", "m"))
+                    score = False
+                if skip:
+                    skip = False
+                style = ""
+            elif "ptscore" in attrs:
+                style = "m"
+                out.append(_run(" (", "m"))
+                score = True
+            elif "pthelp" in attrs:
+                style = "g"
+                out.append("<w:br/>")
+            elif "muted" in attrs:
+                # Пояснение к шкале теста. На сайте это подсказка рядом
+                # с названием, а в документе она дублирует уже сказанное
+                # («Общение даёт тебе энергию… (насколько ты заряжаешься)»).
+                skip = True
+            else:
+                style = ""
+        pos = m.end()
+    tail = text[pos:]
+    if tail and not skip:
+        out.append(_run(tail, "b" if bold else style))
     return "".join(out)
 
 
+def _p(inner: str, *, after: int = 90, before: int = 0, line: int = 280,
+       rule: str = "", shade: str = "", indent: int = 0, hanging: int = 0,
+       keep: bool = False) -> str:
+    """Абзац с настраиваемым интервалом, линией, рамкой и фоном.
+
+    Порядок элементов в pPr — по схеме OOXML (keepNext, pBdr, shd, spacing,
+    ind): Word строго проверяет его и на другом порядке пишет «нечитаемое
+    содержимое».
+    """
+    props: list[str] = []
+    if keep:
+        props.append("<w:keepNext/>")
+    if rule:
+        props.append(f'<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" '
+                     f'w:color="{rule}"/></w:pBdr>')
+    if shade:
+        props.append(f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>')
+    props.append(f'<w:spacing w:before="{before}" w:after="{after}" '
+                 f'w:line="{line}" w:lineRule="auto"/>')
+    if indent or hanging:
+        props.append(f'<w:ind w:left="{indent}" w:hanging="{hanging}"/>')
+    return f"<w:p><w:pPr>{''.join(props)}</w:pPr>{inner}</w:p>"
+
+
+def _h2(text: str) -> str:
+    """Заголовок раздела: акцентный цвет, тонкая линия под ним."""
+    return _p(_run(text.upper(), "a", 22), before=300, after=130,
+              rule=_C_LINE, keep=True)
+
+
+def _h3(text: str) -> str:
+    return _p(_run(text, "b", 24), before=170, after=80, keep=True)
+
+
+def _first_letter_up(text: str) -> str:
+    """Поднять первую букву текста, пропустив ведущие теги и пробелы."""
+    i, n = 0, len(text)
+    while i < n and text[i] == "<":
+        j = text.find(">", i)
+        if j < 0:
+            return text
+        i = j + 1
+    while i < n and text[i] in " \u00a0":
+        i += 1
+    if i >= n:
+        return text
+    return text[:i] + text[i].upper() + text[i + 1:]
+
+
+def _body(html_text: str, *, muted: bool = False) -> str:
+    # Тексты правил начинаются со строчной буквы («руководитель проекта,
+    # продажи…») — в документе это выглядит как обрыв фразы.
+    text = _first_letter_up(str(html_text or ""))
+    return _p(_runs(text), after=110)
+
+
+def _bullet(html_text: str) -> str:
+    """Маркированный пункт с висячим отступом (без numbering.xml)."""
+    return _p(_run("•  ", "a", 20) + _runs(html_text),
+              indent=360, hanging=240, after=70)
+
+
+def _table(rows: list[tuple[str, str]],
+           header: tuple[str, str] | None = None) -> str:
+    """Двухколоночная таблица с рамками и заголовком на светлом фоне."""
+    if not rows and not header:
+        return ""
+    sides = "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" '
+                    f'w:color="{_C_LINE}"/>'
+                    for s in ("top", "left", "bottom", "right",
+                              "insideH", "insideV"))
+    out = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'
+           f"<w:tblBorders>{sides}</w:tblBorders>"
+           '<w:tblCellMar><w:top w:w="70" w:type="dxa"/>'
+           '<w:bottom w:w="70" w:type="dxa"/>'
+           '<w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/>'
+           "</w:tblCellMar></w:tblPr>"
+           '<w:tblGrid><w:gridCol w:w="3300"/><w:gridCol w:w="5500"/></w:tblGrid>']
+
+    def cell(text: str, width: int, bold: bool = False, shade: str = "") -> str:
+        shd = (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>'
+               if shade else "")
+        return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}</w:tcPr>'
+                + _p(_run(str(text), "b" if bold else "", 19), after=20)
+                + "</w:tc>")
+
+    if header:
+        out.append('<w:tr><w:trPr><w:tblHeader/></w:trPr>'
+                   + cell(header[0], 3300, True, _C_SHADE)
+                   + cell(header[1], 5500, True, _C_SHADE) + "</w:tr>")
+    for label, value in rows:
+        # Строка не должна разрываться между страницами: подпись без
+        # значения читается как ошибка вёрстки.
+        out.append("<w:tr><w:trPr><w:cantSplit/></w:trPr>"
+                   + cell(label, 3300) + cell(value, 5500) + "</w:tr>")
+    out.append("</w:tbl>")
+    out.append(_p("", after=60))
+    return "".join(out)
+
+
+# Группы портрета в порядке чтения: сначала человек, потом практика,
+# и только в конце — метод. Так же расставлены вкладки на сайте.
+_DOC_GROUPS = (
+    ("self", "Кто ты"),
+    ("energy", "Энергия и люди"),
+    ("career", "Учёба и профессия"),
+    ("method", "Откуда данные"),
+)
+
+
 def to_docx(prof: dict) -> bytes:
+    from core import portrait as portrait_mod
+    from core import typology as typology_mod
+
     b = prof.get("birth") or {}
     name = b.get("name") or "Анкета"
-    body: list[str] = [
-        _docx_par(f"Портрет: {name}", bold=True, size=36, after=160),
-        _docx_par(f"{b.get('date') or ''} · {b.get('time') or 'время не указано'} · "
-                  f"{b.get('place') or ''}", after=240),
-        _docx_par(str(prof.get("verdict") or ""), after=240),
-    ]
+    has_tests = bool(prof.get("tests"))
+    # Документ собирается из тех же расчётов, что и вкладка «Портрет» на
+    # сайте: один источник данных — одно и то же содержание.
+    pt = portrait_mod.build(prof, with_tests=has_tests)
+    ty = typology_mod.build(prof)
 
-    body.append(_docx_par("Черты и матрица", bold=True, size=28, after=120))
-    body.append(_docx_table(_profile_lines(prof)))
+    conf = pt.get("confidence") or 0
+    conf_word = ("источники согласны" if conf >= 70
+                 else "есть расхождения" if conf >= 50
+                 else "источники спорят")
+    mode = "с тестами" if pt.get("mode") == "full" else "без тестов"
 
+    body: list[str] = []
+
+    # --- шапка документа
+    body.append(_p(_run("CAREER LAB · ПОРТРЕТ", "m", 16), after=90))
+    body.append(_p(_run(name, "b", 44), after=70))
+    sub = " · ".join(x for x in (
+        _ru_date(b.get("date")), b.get("time") or "время не указано",
+        b.get("place") or "") if x)
+    body.append(_p(_run(sub, "m", 20), after=40))
+    body.append(_p(_run(f"{mode} · {conf_word}", "m", 18),
+                   after=200, rule=_C_LINE))
+
+    # --- главная мысль и сводка
+    body.append(_p(_runs(pt.get("headline") or ""), after=130))
+    for p in pt.get("summary") or []:
+        body.append(_body(_doc_text(p, b.get("date"))))
+
+    # --- сильные стороны: якорь всего документа
+    strengths = pt.get("strengths") or []
+    if strengths:
+        body.append(_h2("В чём ты силён"))
+        for s in strengths:
+            body.append(_p(
+                _run(s.get("label") or "", "b", 21)
+                + _run(f"   {s.get('value')} из 100", "m", 18),
+                before=80, after=20, keep=True))
+            body.append(_p(_runs(_cap(s.get("text") or "")) + _run("."),
+                           after=110, indent=240))
+
+    # --- разделы портрета по группам (метод — в самом конце)
+    sections = pt.get("sections") or []
+    for gid, glabel in _DOC_GROUPS:
+        if gid == "method":
+            continue
+        # Сильные стороны уже напечатаны отдельным блоком выше.
+        group_sections = [s for s in sections
+                          if s.get("group") == gid and s.get("kind") != "strengths"]
+        if not group_sections:
+            continue
+        body.append(_h2(glabel))
+        for s in group_sections:
+            body.append(_h3(s.get("title") or ""))
+            for p in s.get("paragraphs") or []:
+                body.append(_body(_doc_text(p, b.get("date"))))
+            for bl in s.get("bullets") or []:
+                body.append(_bullet(_doc_text(bl, b.get("date"))))
+
+    # --- что попробовать на этой неделе: практический выход документа
+    actions = pt.get("actions") or []
+    if actions:
+        body.append(_h2("Что попробовать на этой неделе"))
+        body.append(_p(_run("Не обязательно всё сразу — выбери один пункт.",
+                            "m", 19), shade=_C_CALL, after=80))
+        for a in actions:
+            body.append(_p(_run("•  ", "a", 20) + _runs(a),
+                           indent=360, hanging=240, after=70, shade=_C_CALL))
+
+    # --- темп и сила: вердикт и три ближайших типа
+    if ty.get("rows"):
+        body.append(_h2("Темп и сила"))
+        body.append(_body(ty["verdict"].get("text") or ""))
+        for r in ty["rows"][:3]:
+            body.append(_p(
+                _run(f"«{r.get('name')}»", "b", 20)
+                + _run(f"   {r.get('score')}%", "m", 18),
+                before=70, after=20, keep=True))
+            body.append(_p(
+                _runs(_cap(r.get("why") or ""))
+                + _run("  ·  " + " · ".join((r.get("roles") or [])[:2]), "m", 18),
+                after=90, indent=240))
+        if ty.get("kid_notes"):
+            n = ty["kid_notes"]
+            body.append(_h3("Что делать прямо сейчас"))
+            body.append(_body(n.get("now") or ""))
+            if n.get("subjects"):
+                body.append(_bullet("Предметы в помощь: "
+                                    + ", ".join(n["subjects"])))
+            if n.get("steps"):
+                body.append(_bullet("Что сделать в этом году: "
+                                    + ", ".join(n["steps"])))
+        body.append(_p(_run(ty.get("honest") or "", "m", 18),
+                       before=60, after=120))
+
+    # --- подходящие профессии
     top = _top_professions(prof)
     if top:
-        body.append(_docx_par("Подходящие профессии", bold=True, size=28, after=120))
-        body.append(_docx_table([(n, f"{s} · {d}") for n, s, d in top]))
+        body.append(_h2("Подходящие профессии"))
+        body.append(_table([(n, f"{s} · {d}") for n, s, d in top],
+                           header=("Профессия", "Совпадение · направление")))
 
-    body.append(_docx_par(
-        "Сформировано Career Lab · kariernayalab.ru · "
-        + datetime.now().strftime("%d.%m.%Y %H:%M"), after=0))
+    # --- откуда данные: метод, подробности и дисклеймер
+    method_sections = [s for s in sections if s.get("group") == "method"]
+    if method_sections or pt.get("details") or pt.get("disclaimer"):
+        body.append(_h2("Откуда данные"))
+        for s in method_sections:
+            body.append(_h3(s.get("title") or ""))
+            for p in s.get("paragraphs") or []:
+                body.append(_body(_doc_text(p, b.get("date"))))
+        if pt.get("details"):
+            body.append(_h3("Откуда это: астрология, знак, календарь, имя"))
+            for d in pt["details"]:
+                body.append(_p(_runs(_doc_text(d, b.get("date"))), after=90))
+        if pt.get("disclaimer"):
+            body.append(_p(_run(pt["disclaimer"], "m", 18),
+                           shade=_C_CALL, after=140))
+
+    # --- приложение: сами числа. Текст читает человек, а цифры нужны
+    # специалисту, которому документ показывают: психологу, методисту.
+    axes_rows = [(str(a.get("label") or a.get("axis") or ""),
+                  f"{_num(a.get('mean'))} / 100")
+                 for a in (prof.get("traits") or prof.get("traits_base")
+                           or {}).get("axes", [])]
+    mat = prof.get("matrix") or {}
+    labels = mat.get("labels") or {}
+    raw = mat.get("raw") or {}
+    arc_rows = []
+    for key, ru in (("center", "Центр"), ("comfort", "Комфорт"),
+                    ("career", "Занятость"), ("money", "Деньги"),
+                    ("karma", "Карма")):
+        if key not in raw:
+            continue
+        lab = labels.get(key) or {}
+        arc = lab.get("name") if isinstance(lab, dict) else str(lab)
+        arc_rows.append((ru, f"{raw[key]} — {arc}" if arc else str(raw[key])))
+    test_rows = []
+    for key, res in (prof.get("tests") or {}).items():
+        dec = (res or {}).get("decode") or {}
+        title = str(dec.get("title") or key)
+        for row in dec.get("rows") or []:
+            test_rows.append((f"{title}: {row.get('name') or ''}",
+                              _num(row.get("score")) + " %"))
+    if axes_rows or arc_rows or test_rows:
+        body.append(_h2("Приложение: цифры профиля"))
+        body.append(_p(_run(f"Согласованность слоёв — {_num(pt.get('confidence'))} из 100"
+                            f" · режим: {mode}.", "m", 18), after=110))
+        if axes_rows:
+            body.append(_h3("12 осей профиля"))
+            body.append(_table(axes_rows, header=("Ось", "Значение")))
+        if arc_rows:
+            body.append(_h3("Матрица судьбы"))
+            body.append(_table(arc_rows, header=("Точка", "Число — аркан")))
+        if test_rows:
+            body.append(_h3("Тесты: шкалы"))
+            body.append(_table(test_rows, header=("Тест и шкала", "Результат")))
+
+    body.append(_p(
+        _run("Сформировано Career Lab · kariernayalab.ru · "
+             + datetime.now().strftime("%d.%m.%Y %H:%M"), "m", 16),
+        before=200, after=0))
 
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<w:document {_NS}><w:body>'
         + "".join(body)
-        + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+        # footerReference обязан идти первым в sectPr — так требует схема.
+        + '<w:sectPr><w:footerReference w:type="default" r:id="rId1"/>'
+          '<w:pgSz w:w="11906" w:h="16838"/>'
           '<w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1134" '
           'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
           "</w:body></w:document>")
+
+    # Колонтитул: документ длинный, без номера страницы его неудобно
+    # распечатать и неудобно обсуждать («на пятой странице»).
+    footer = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="center"/>'
+        '<w:spacing w:before="0" w:after="0"/></w:pPr>'
+        + _run(f"{name} · Career Lab · kariernayalab.ru", "m", 15)
+        + _run("  ·  ", "m", 15)
+        + '<w:fldSimple w:instr=" PAGE "><w:r><w:rPr>'
+          '<w:sz w:val="15"/><w:color w:val="' + _C_MUTED + '"/></w:rPr>'
+          '<w:t>1</w:t></w:r></w:fldSimple>'
+        + "</w:p></w:ftr>")
 
     content_types = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -175,6 +552,8 @@ def to_docx(prof: dict) -> bytes:
         '<Default Extension="xml" ContentType="application/xml"/>'
         '<Override PartName="/word/document.xml" ContentType="application/vnd.'
         'openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.'
+        'openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
         "</Types>")
 
     rels = (
@@ -184,11 +563,20 @@ def to_docx(prof: dict) -> bytes:
         'officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
         "</Relationships>")
 
+    doc_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+        "</Relationships>")
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", content_types)
         z.writestr("_rels/.rels", rels)
         z.writestr("word/document.xml", document)
+        z.writestr("word/_rels/document.xml.rels", doc_rels)
+        z.writestr("word/footer1.xml", footer)
     return buf.getvalue()
 
 
@@ -222,6 +610,14 @@ def to_xlsx(prof: dict) -> bytes:
         rows.append((section, label.strip(), str(value)))
     for n, s, d in _top_professions(prof):
         rows.append(("Профессии", n, f"{s} · {d}"))
+    # Практический выход: те же действия на неделю, что и в Word-версии.
+    try:
+        from core import portrait as portrait_mod
+        pt = portrait_mod.build(prof, with_tests=bool(prof.get("tests")))
+        for i, action in enumerate(pt.get("actions") or [], 1):
+            rows.append(("Советы", f"Действие {i}", str(action)))
+    except Exception:
+        pass
 
     sheet_rows: list[str] = []
     head = ["Раздел", "Показатель", "Значение"]

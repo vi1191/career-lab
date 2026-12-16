@@ -522,6 +522,34 @@ def _personal_mean(axes: dict) -> float:
 
 # --------------------------------------------------------------- helpers
 
+def _layer_name(layer: str) -> str:
+    """Метка слоя для человека: «riasec» -> «интересы RIASEC»."""
+    from core.traits import layer_name
+    return layer_name(layer)
+
+
+def _plural(n: int, one: str, few: str, many: str) -> str:
+    """53 -> «53 пункта», 55 -> «55 пунктов»: иначе текст читается с запинкой."""
+    tail2, tail1 = n % 100, n % 10
+    if 11 <= tail2 <= 14:
+        word = many
+    elif tail1 == 1:
+        word = one
+    elif 2 <= tail1 <= 4:
+        word = few
+    else:
+        word = many
+    return f"{n} {word}"
+
+
+def _points(n: int) -> str:
+    return _plural(n, "пункт", "пункта", "пунктов")
+
+
+def _seconds(n: int) -> str:
+    return _plural(n, "секунду", "секунды", "секунд")
+
+
 def _strengths(axes: dict) -> list:
     out = []
     base = _personal_mean(axes)
@@ -805,7 +833,7 @@ def _how_learns(axes: dict, tests: dict) -> list:
         speed = lr.get("speed", 0)
         lines.append(
             f"В задаче на поиск закономерностей ты решил {lr['correct']} "
-            f"из {lr['total']} за {lr['seconds']} секунд. "
+            f"из {lr['total']} за {_seconds(round(lr['seconds']))}. "
             f"Точность {acc}%, скорость {speed} из 100."
         )
         if acc >= 80 and speed >= 60:
@@ -1208,14 +1236,17 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     #   method — откуда данные и где источники расходятся
     sections = []
 
-    # 1. strengths
+# 1. strengths
     strengths = _strengths(axes)
     if strengths:
         sections.append({
             "title": "В чём ты силён",
             "group": "self",
+            # Метка для выгрузки в Word: этот раздел уже вынесен в начало
+            # документа отдельным блоком, второй раз его печатать не нужно.
+            "kind": "strengths",
             "paragraphs": [
-                f"<b>{s['label']}.</b> {s['text'][0].upper()}{s['text'][1:]}. "
+                f"<b>{s['label']}.</b> {s['text'][0].upper()}{s['text'][1:]} "
                 f"<span class='ptScore'>{s['value']} из 100</span>"
                 for s in strengths
             ],
@@ -1299,16 +1330,17 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         extra = []
         bf = _bigfive_text(tests)
         if bf:
-            parts = []
-            for x in bf:
-                parts.append(
-                    f"<b>{x['name']} — {x['value']}.</b> "
-                    f"{_bigfive_words(x['code'], x['value'])} "
-                    f"<span class='muted'>({x['desc']})</span>")
             extra.append(
                 "<b>Big Five</b> — научный опросник, который измеряет "
                 "пять базовых черт. Это не оценка «хорошо или плохо», "
-                "а описание того, как ты устроен. " + " ".join(parts))
+                "а описание того, как ты устроен.")
+            # По одной черте на абзац: пять факторов в одном абзаце
+            # читаются как стена текста и на сайте, и в выгрузке.
+            for x in bf:
+                extra.append(
+                    f"<b>{x['name']} — {x['value']}.</b> "
+                    f"{_bigfive_words(x['code'], x['value'])} "
+                    f"<span class='muted'>({x['desc']})</span>")
         rs = _riasec_text(tests)
         if rs:
             extra.append(
@@ -1370,9 +1402,11 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         ]
         for c in conflicts:
             conf_lines.append(
-                f"<b>{c['label']}.</b> Один слой ({c['low']['layer']}) "
-                f"говорит {c['low']['value']}, другой ({c['high']['layer']}) — "
-                f"{c['high']['value']}. Разброс {c['spread']} пунктов. "
+                f"<b>{c['label']}.</b> Один слой "
+                f"({_layer_name(c['low']['layer'])}) "
+                f"говорит {c['low']['value']}, другой "
+                f"({_layer_name(c['high']['layer'])}) — "
+                f"{c['high']['value']}. Разброс {_points(c['spread'])}. "
                 f"Возможно, в тебе действительно есть обе стороны, "
                 f"и они включаются в разных ситуациях.")
         sections.append({"title": "Где данные расходятся", "group": "method",
@@ -1390,7 +1424,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
 
     # 13. how it was calculated — simple
     layers_used = traits.get("layers") or []
-    layers_text = ", ".join(layers_used) if layers_used else "дата рождения и имя"
+    layers_text = (", ".join(_layer_name(x) for x in layers_used)
+                   if layers_used else "дата рождения и имя")
     sections.append({
         "title": "Как это посчитано",
         "group": "method",
