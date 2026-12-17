@@ -73,11 +73,14 @@ def register_with_profile(srv: "_harness.Server") -> None:
     return auth_cookie
 
 
-def write_fake_events(srv: "_harness.Server") -> None:
-    """Подложить журнал аналитики: бот, ИИ-краулер и гость-человек с кликом.
+def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
+    """Подложить журнал аналитики: бот, ИИ-краулер, гость-человек с кликом
+    и вход владельца.
 
     Консоль обязана различать их по User-Agent, а не показывать всех
-    «посетителями» подряд. Файл пишется в папку данных сервера набора.
+    «посетителями» подряд: боты и ИИ не входят в статистику людей, а
+    входы владельца (uid) не появляются строками гостей. Файл пишется
+    в папку данных сервера набора.
     """
     now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     month = datetime.now().strftime("%Y-%m")
@@ -98,6 +101,12 @@ def write_fake_events(srv: "_harness.Server") -> None:
          "src": "direct", "tab": "profile", "ip": "9.9.9.3", "ua": human,
          "el": "button#save «Сохранить профиль»", "path": "/"},
     ]
+    if owner_id:
+        # Вход владельца: событие с его uid — в таблицу посетителей
+        # попадать не должно, даже если cookie незнакомое.
+        rows.append({"t": now, "cid": "dddddddddddddddd", "ev": "visit",
+                     "src": "direct", "dev": "desktop", "ip": "9.9.9.4",
+                     "ua": human, "uid": str(owner_id)})
     with open(os.path.join(d, f"events-{month}.jsonl"), "a",
               encoding="utf-8") as f:
         for r in rows:
@@ -212,6 +221,7 @@ def _run(srv: "_harness.Server") -> int:
 
         # ------------------------------------------------------- удаление
         user_cookie = register_with_profile(srv)
+        owner_id = _harness.user_id(srv.db, "vladelec@test.ru")
         # Настоящие визит и клик: сервер обязан записать IP, User-Agent и
         # привязать события к аккаунту по uid, а гостя — к его cid.
         ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -236,7 +246,7 @@ def _run(srv: "_harness.Server") -> int:
              "el": "button#start «Начать тест»", "path": "/"},
             cookie=guest_cookie, forwarded="203.0.113.8",
             headers_extra={"User-Agent": ua})
-        write_fake_events(srv)
+        write_fake_events(srv, owner_id)
 
         page.click('button[data-tab="visitors"]')
         page.wait_for_timeout(1200)
@@ -268,9 +278,20 @@ def _run(srv: "_harness.Server") -> int:
         check(page.locator('#visTable th.sortable').count() >= 6,
               "колонки таблицы сортируемые")
         check("взрослый" in vis, "возрастная группа видна в колонке «Тип»")
-        check("бот" in vis and "ИИ-бот" in vis,
-              "бот и ИИ распознаны по User-Agent")
         check("человек (гость)" in vis, "гость без регистрации виден")
+        # Боты и ИИ не входят в «настоящую статистику»: в списке людей
+        # их нет, но по фильтрам «Боты» и «ИИ» они видны.
+        check("бот" not in vis, "в списке людей ботов и ИИ нет")
+        page.click('#visWho .chip[data-who="bot"]')
+        page.wait_for_timeout(900)
+        check("бот" in page.inner_text("#visTable"),
+              "бот виден по фильтру «Боты»")
+        page.click('#visWho .chip[data-who="ai"]')
+        page.wait_for_timeout(900)
+        check("ИИ-бот" in page.inner_text("#visTable"),
+              "ИИ виден по фильтру «ИИ»")
+        page.click('#visWho .chip[data-who=""]')
+        page.wait_for_timeout(900)
         # Сортировка: клик по заголовку помечает колонку и не ломает таблицу.
         page.click('#visTable th[data-sort="visits"]')
         page.wait_for_timeout(400)
@@ -310,6 +331,10 @@ def _run(srv: "_harness.Server") -> int:
                       and x.get("ip") == "203.0.113.8"), {})
         check(guest.get("kind") == "human" and guest.get("clicks") == 1,
               "гость без регистрации записан с IP, кликом и типом «человек»")
+        check(not any(x.get("cid") == "dddddddddddddddd"
+                      or "9.9.9.4" in (x.get("ips") or [])
+                      for x in items),
+              "входы владельца не попадают в таблицу")
 
         page.click(f'button.visDel[data-email="{EMAIL}"]')
         page.wait_for_timeout(1200)

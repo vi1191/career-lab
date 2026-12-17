@@ -188,7 +188,13 @@ _RE_BOT = re.compile(
     r"headlesschrome|phantomjs|selenium|puppeteer|playwright|lighthouse|"
     r"pagespeed|facebookexternalhit|telegrambot|whatsapp|discordbot|"
     r"twitterbot|linkedinbot|pinterestbot|redditbot|embedly|quora|monitor|"
-    r"checker|scanner|nikto|nmap|masscan|zgrab|sqlmap|nessus|acunetix)", re.I)
+    r"checker|scanner|nikto|nmap|masscan|zgrab|sqlmap|nessus|acunetix|"
+    # Скрипты и мониторинг: проверки деплоя (PowerShell/curl), uptimerobot
+    # и подобные. У них нет «Mozilla», но браузером их не назовёшь.
+    r"powershell|invoke-webrequest|winhttp|node-fetch|axios|undici|got/|"
+    r"reqwest|httpx|aiohttp|httpie|postman|insomnia|rest-client|scrapy|"
+    r"mechanize|httpunit|symfony|deno|uptimerobot|pingdom|site24x7|"
+    r"statuscake|hetorix|betterstack|check_http|nagios|zabbix|netdata)", re.I)
 _RE_BROWSER = re.compile(
     r"(mozilla|chrome|safari|firefox|edg/|opera|android|iphone|ipad|"
     r"yabrowser)", re.I)
@@ -219,8 +225,14 @@ def _device(w: str) -> str:
 
 
 def summary(days: int = 30) -> dict:
-    """Готовые цифры для консоли: без сырых событий."""
-    rows = read_range(days)
+    """Готовые цифры для консоли: без сырых событий.
+
+    Боты и ИИ в цифры не входят: их заходы — не люди. События без
+    User-Agent остаются: это серверные шаги (например, «оплатил» приходит
+    из вебхука, где браузера нет) и старые записи до введения UA.
+    """
+    rows = [r for r in read_range(days)
+            if ua_kind(r.get("ua") or "") not in ("bot", "ai")]
     today = date.today()
     today_iso = today.isoformat()
 

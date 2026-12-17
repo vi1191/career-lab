@@ -21,6 +21,12 @@ from datetime import datetime
 
 from core import accounts, analytics, billing
 
+# Кого считать «настоящей статистикой»: зарегистрированные люди разных
+# возрастов и гости-люди. Боты, ИИ и скрипты (проверки деплоя, мониторинг)
+# в неё не входят — они видны по отдельным фильтрам и в счётчики людей
+# не попадают.
+HUMAN_KINDS = ("child", "teen", "adult", "unknown_age", "human")
+
 # Подписи для колонки «тип». Ключи короткие — их понимает и интерфейс.
 KIND_LABELS = {
     "child": "ребёнок (до 14)",
@@ -149,7 +155,12 @@ def _kind_account(account: dict) -> str:
 
 
 def _kind_guest(ua: str) -> str:
-    """Кто гость: человек, бот, ИИ или неизвестно."""
+    """Кто гость: человек, бот, ИИ или неизвестно.
+
+    Пустой UA — старые события, записанные до того, как журнал начал
+    хранить User-Agent. Это отладочные заходы периода настройки: в люди
+    их не засчитываем, но и не выбрасываем — фильтр «Прочие» их покажет.
+    """
     k = analytics.ua_kind(ua)
     return {"human": "human", "bot": "bot", "ai": "ai"}.get(k, "other")
 
@@ -187,7 +198,9 @@ def _order_money(orders: list[dict]) -> dict:
 
 def _match_who(kind: str, registered: bool, who: str) -> bool:
     if not who:
-        return True
+        # «Все» — только люди: боты, ИИ и скрипты в настоящую статистику
+        # не входят, но остаются по фильтрам «Боты», «ИИ», «Прочие».
+        return kind in HUMAN_KINDS
     if who == "adult":
         return kind in ("adult", "unknown_age")
     if who == "child":
@@ -200,10 +213,12 @@ def _match_who(kind: str, registered: bool, who: str) -> bool:
         return kind == "bot"
     if who == "ai":
         return kind == "ai"
+    if who == "other":
+        return kind == "other"
     if who == "guest":
-        return not registered
+        return not registered and kind in HUMAN_KINDS
     if who == "human":
-        return kind in ("human", "adult", "child", "teen", "unknown_age")
+        return kind in HUMAN_KINDS
     return True
 
 
@@ -212,7 +227,10 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
 
     since/until — границы периода активности или регистрации («ГГГГ-ММ-ДД»,
     включительно). who — фильтр по типу: adult | child | under14 | teen |
-    bot | ai | guest | human. Пустое значение — все.
+    bot | ai | other | guest | human. Пустое значение — только люди:
+    боты, ИИ и скрипты в «настоящую статистику» не входят, но видны по
+    фильтрам. Входы владельца не учитываются никогда: его cookie связываются
+    с аккаунтом по uid, и такие cid не появляются гостями.
     """
     frm = (since or "").strip()[:10]
     till = (until or "").strip()[:10]
@@ -235,14 +253,26 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         if s["uid"]:
             uid_cids[s["uid"]].add(cid)
 
+    # Входы владельца — не статистика: его cid не должны появляться гостями,
+    # а его заказы — строками посетителей.
+    owner_ids = {int(o["id"]) for o in accounts.owners()
+                 if o.get("id") is not None}
+    owner_cids: set[str] = set()
+    for uid, cids in uid_cids.items():
+        if uid.isdigit() and int(uid) in owner_ids:
+            owner_cids |= cids
+
     orders_by_key: dict[str, list[dict]] = defaultdict(list)
     for o in state.values():
         acct = None
         if o.get("user_id"):
             try:
-                acct = by_id.get(int(o["user_id"]))
+                uid_o = int(o["user_id"])
             except (TypeError, ValueError):
-                acct = None
+                uid_o = None
+            if uid_o is not None and uid_o in owner_ids:
+                continue
+            acct = by_id.get(uid_o) if uid_o is not None else None
         if not acct and o.get("email"):
             acct = by_email.get(str(o["email"]).lower())
         cid = str(o.get("cid") or "")
@@ -335,8 +365,11 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         for cid in cids:
             cid_key[cid] = key
 
-    # Гости без аккаунта — по номеру в cookie.
-    for cid in sorted(set(stats) - used_cids):
+    # Гости без аккаунта — по номеру в cookie. Счётчики ботов и ИИ считаются
+    # по всем гостям периода, независимо от фильтра: карточка «Боты и ИИ»
+    # должна показывать правду и в списке людей.
+    guest_all: list[dict] = []
+    for cid in sorted(set(stats) - used_cids - owner_cids):
         agg = stats[cid]
         dates = set(agg["dates"])
         if frm and (not dates or max(dates) < frm):
@@ -344,14 +377,12 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         if till and (not dates or min(dates) > till):
             continue
         kind = _kind_guest(agg["ua"])
-        if not _match_who(kind, False, who):
-            continue
         key = f"c{cid}"
         order_list = sorted(orders_by_key.get(key, []),
                             key=lambda o: o["t"], reverse=True)
         money = _order_money(order_list)
         days = len(agg["dates"])
-        rows.append({
+        row = {
             "key": key,
             "id": None,
             "cid": cid,
@@ -395,8 +426,11 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
             "orders": order_list[:20],
             "child": False,
             **money,
-        })
-        cid_key[cid] = key
+        }
+        guest_all.append(row)
+        if _match_who(kind, False, who):
+            rows.append(row)
+            cid_key[cid] = key
 
     rows.sort(key=lambda r: (r.get("last_seen") or "",
                              r.get("created_at") or ""), reverse=True)
@@ -410,8 +444,9 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         "free": len(rows) - paid_n,
         "accounts": accounts_n,
         "guests": len(rows) - accounts_n,
-        "bots": sum(1 for r in rows if r["kind"] == "bot"),
-        "ai": sum(1 for r in rows if r["kind"] == "ai"),
+        "bots": sum(1 for r in guest_all if r["kind"] == "bot"),
+        "ai": sum(1 for r in guest_all if r["kind"] == "ai"),
+        "other": sum(1 for r in guest_all if r["kind"] == "other"),
         "visits": sum(r["visits"] for r in rows),
         "visits_today": sum(r["visits_today"] for r in rows),
         "clicks": sum(r["clicks"] for r in rows),
