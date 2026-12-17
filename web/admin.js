@@ -143,7 +143,7 @@ function cards(el, list) {
 // ---------------------------------------------------------------- данные
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
               visitors: { period: "all", from: "", to: "", who: "",
-                          q: "", sort: "first_visit", dir: "desc",
+                          q: "", sort: "last_seen", dir: "desc",
                           open: new Set(), data: null } };
 
 async function load() {
@@ -662,7 +662,6 @@ const VIS_COLS = [
   { key: "per_day", label: "В день", num: true },
   { key: "clicks", label: "Кликов", num: true },
   { key: "created_at", label: "Регистрация" },
-  { key: "first_visit", label: "Первый" },
   { key: "last_seen", label: "Был" },
   { key: "paid_sum", label: "Сумма", num: true },
   { key: "last_payment_at", label: "Оплачено" },
@@ -685,14 +684,24 @@ const fmtDate = (s) => {
 };
 
 // Короткая дата для таблицы: в этом году — «17.12», иначе «17.12.25».
-// Полная дата остаётся в подсказке. Пятнадцать столбцов влезают на
-// 1024 px только за счёт таких мелочей, а год в каждой ячейке — шум.
+// Полная дата остаётся в подсказке. Столбцов много, и 1024 px влезают
+// только за счёт таких мелочей, а год в каждой ячейке — шум.
 const fmtShort = (s) => {
   const d = String(s || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return s || "";
   const [y, m, day] = d.split("-");
   const thisYear = y === String(new Date().getFullYear());
   return thisYear ? `${day}.${m}` : `${day}.${m}.${y.slice(2)}`;
+};
+
+// Дата и время одним столбцом: «17.12 16:57». Раньше первый и последний
+// вход были двумя столбцами — это занимало место, а человек смотрит на
+// «когда был в последний раз» с точностью до минут.
+const fmtShortDT = (s) => {
+  const t = String(s || "");
+  const m = t.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+  if (!m) return t ? fmtShort(t) : "";
+  return `${fmtShort(m[1])} ${m[2]}`;
 };
 
 const kv = (label, val) =>
@@ -719,7 +728,7 @@ function visSortValue(u, key) {
 }
 
 function sortVisitors(items) {
-  const key = state.visitors.sort || "first_visit";
+  const key = state.visitors.sort || "last_seen";
   const dir = state.visitors.dir === "asc" ? 1 : -1;
   return items.slice().sort((a, b) => {
     const av = visSortValue(a, key), bv = visSortValue(b, key);
@@ -749,9 +758,9 @@ function kindPill(u) {
 function visTh(c) {
   const on = state.visitors.sort === c.key;
   const arrow = on ? (state.visitors.dir === "asc" ? "▲" : "▼") : "";
-  // Полное название столбца — в подсказке: «Первый» и «Был» в таблице
-  // короткие, чтобы 15 столбцов влезали на 1024 px без прокрутки.
-  const full = { first_visit: "первый вход", last_seen: "был в сети" }[c.key];
+  // Полное название столбца — в подсказке: «Был» в таблице короткий,
+  // чтобы столбцы влезали на 1024 px без прокрутки.
+  const full = { last_seen: "последний вход" }[c.key];
   return `<th class="sortable${on ? " on" : ""}${c.num ? " num" : ""}"
     data-sort="${c.key}"${full ? ` title="${full}"` : ""}>${esc(c.label)}${arrow
     ? `<span class="arr">${arrow}</span>` : ""}</th>`;
@@ -890,10 +899,9 @@ const top = (u.click_targets && u.click_targets[0])
     <td class="num">${u.per_day ? String(u.per_day).replace(".", ",") : "0"}</td>
     <td class="num">${fmt(u.clicks)}${top}</td>
     <td class="muted">${reg}</td>
-    <td class="muted" title="первый вход: ${esc(fmtDate(u.first_visit))}">${
-      esc(fmtShort(u.first_visit) || "—")}</td>
-    <td class="muted" title="был в сети: ${esc(fmtDate(u.last_seen))}">${
-      esc(fmtShort(u.last_seen) || "—")}</td>
+    <td class="muted" title="первый вход: ${esc(fmtDate(u.first_visit))} ·
+        был в сети: ${esc(fmtDate(u.last_seen))}">${
+      esc(fmtShortDT(u.last_seen) || "—")}</td>
     <td class="num">${money} ${pill}</td>
     <td class="muted" title="оплачено: ${esc(fmtDate(u.last_payment_at))}">${u.last_payment_at
       ? esc(fmtShort(u.last_payment_at)) : "—"}</td>
