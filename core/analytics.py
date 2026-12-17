@@ -194,7 +194,12 @@ _RE_BOT = re.compile(
     r"powershell|invoke-webrequest|winhttp|node-fetch|axios|undici|got/|"
     r"reqwest|httpx|aiohttp|httpie|postman|insomnia|rest-client|scrapy|"
     r"mechanize|httpunit|symfony|deno|uptimerobot|pingdom|site24x7|"
-    r"statuscake|hetorix|betterstack|check_http|nagios|zabbix|netdata)", re.I)
+    r"statuscake|hetorix|betterstack|check_http|nagios|zabbix|netdata|"
+    # Сканеры, которые присылают «настоящий» браузерный UA и всё равно
+    # видны по названию: Censys (скан интернета), мониторинг хостинга Beget,
+    # университетские сканеры favicon, Morado.
+    r"censys|uptimecheck|beget-status|morado|deckris|internet-scanner|"
+    r"shodan|binaryedge|onyphe|c99|leakix|zoomeye|greynoise)", re.I)
 _RE_BROWSER = re.compile(
     r"(mozilla|chrome|safari|firefox|edg/|opera|android|iphone|ipad|"
     r"yabrowser)", re.I)

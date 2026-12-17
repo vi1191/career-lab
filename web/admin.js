@@ -143,7 +143,7 @@ function cards(el, list) {
 // ---------------------------------------------------------------- данные
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
               visitors: { period: "all", from: "", to: "", who: "",
-                          q: "", sort: "last_seen", dir: "desc",
+                          q: "", sort: "first_visit", dir: "desc",
                           open: new Set(), data: null } };
 
 async function load() {
@@ -662,7 +662,8 @@ const VIS_COLS = [
   { key: "per_day", label: "В день", num: true },
   { key: "clicks", label: "Кликов", num: true },
   { key: "created_at", label: "Регистрация" },
-  { key: "last_seen", label: "Был в сети" },
+  { key: "first_visit", label: "Первый" },
+  { key: "last_seen", label: "Был" },
   { key: "paid_sum", label: "Сумма", num: true },
   { key: "last_payment_at", label: "Оплачено" },
   { key: "plan", label: "Тариф" },
@@ -674,13 +675,24 @@ const VIS_COLS = [
 const KIND_SHORT = {
   child: "до 14", teen: "14–18", adult: "взрослый",
   unknown_age: "человек", human: "гость",
-  bot: "бот", ai: "ИИ", other: "?",
+  bot: "бот", ai: "ИИ", scanner: "сканер", other: "?",
 };
 
 const fmtDate = (s) => {
   const d = String(s || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return s || "";
   return d.split("-").reverse().join(".");
+};
+
+// Короткая дата для таблицы: в этом году — «17.12», иначе «17.12.25».
+// Полная дата остаётся в подсказке. Пятнадцать столбцов влезают на
+// 1024 px только за счёт таких мелочей, а год в каждой ячейке — шум.
+const fmtShort = (s) => {
+  const d = String(s || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return s || "";
+  const [y, m, day] = d.split("-");
+  const thisYear = y === String(new Date().getFullYear());
+  return thisYear ? `${day}.${m}` : `${day}.${m}.${y.slice(2)}`;
 };
 
 const kv = (label, val) =>
@@ -707,7 +719,7 @@ function visSortValue(u, key) {
 }
 
 function sortVisitors(items) {
-  const key = state.visitors.sort || "last_seen";
+  const key = state.visitors.sort || "first_visit";
   const dir = state.visitors.dir === "asc" ? 1 : -1;
   return items.slice().sort((a, b) => {
     const av = visSortValue(a, key), bv = visSortValue(b, key);
@@ -727,7 +739,7 @@ function kindPill(u) {
   const cls = {
     child: "child", teen: "teen", adult: "adult",
     unknown_age: "human", human: "human",
-    bot: "bot", ai: "ai",
+    bot: "bot", ai: "ai", scanner: "bot",
   }[u.kind] || "unknown";
   const short = KIND_SHORT[u.kind] || u.kind_label || u.kind || "—";
   return `<span class="pill ${cls}" title="${esc(u.kind_label || u.kind)}">` +
@@ -737,8 +749,11 @@ function kindPill(u) {
 function visTh(c) {
   const on = state.visitors.sort === c.key;
   const arrow = on ? (state.visitors.dir === "asc" ? "▲" : "▼") : "";
+  // Полное название столбца — в подсказке: «Первый» и «Был» в таблице
+  // короткие, чтобы 15 столбцов влезали на 1024 px без прокрутки.
+  const full = { first_visit: "первый вход", last_seen: "был в сети" }[c.key];
   return `<th class="sortable${on ? " on" : ""}${c.num ? " num" : ""}"
-    data-sort="${c.key}">${esc(c.label)}${arrow
+    data-sort="${c.key}"${full ? ` title="${full}"` : ""}>${esc(c.label)}${arrow
     ? `<span class="arr">${arrow}</span>` : ""}</th>`;
 }
 
@@ -774,8 +789,10 @@ function renderVisitors() {
     { k: "Визитов", v: fmt(data.visits || 0),
       d: `сегодня ${fmt(data.visits_today || 0)} · кликов ${fmt(data.clicks || 0)}` },
     { k: "Оплатили", v: fmt(data.paid), d: rub(data.money || 0), cls: "good" },
-    { k: "Боты и ИИ", v: fmt((data.bots || 0) + (data.ai || 0)),
-      d: `ботов ${fmt(data.bots || 0)} · ИИ ${fmt(data.ai || 0)}` },
+    { k: "Боты и ИИ", v: fmt((data.bots || 0) + (data.ai || 0) +
+        (data.scanners || 0)),
+      d: `ботов ${fmt(data.bots || 0)} · ИИ ${fmt(data.ai || 0)} · ` +
+         `сканеров ${fmt(data.scanners || 0)}` },
   ]);
 
   if (!all.length) {
@@ -809,12 +826,12 @@ function renderVisitors() {
     `Всего ${fmt(data.total)} (аккаунтов ${fmt(data.accounts || 0)}, ` +
     `гостей ${fmt(data.guests || 0)}) · оплатили ${fmt(data.paid)} на ` +
     `${rub(data.money || 0)} · ботов ${fmt(data.bots || 0)}, ИИ ` +
-    `${fmt(data.ai || 0)}.` +
+    `${fmt(data.ai || 0)}, сканеров ${fmt(data.scanners || 0)}.` +
     (query ? ` Поиск: показано ${fmt(items.length)}.` : "") +
     (who ? " Фильтр: " + ({
       adult: "взрослые", child: "дети (<18)", under14: "до 14 лет",
-      teen: "14–18 лет", bot: "боты", ai: "ИИ", other: "прочие",
-      guest: "гости",
+      teen: "14–18 лет", bot: "боты", ai: "ИИ", scanner: "сканеры",
+      other: "прочие", guest: "гости",
     }[who] || who) + "." : "") +
     " Кликните по строке — подробная аналитика; по заголовку — сортировка.";
 }
@@ -827,7 +844,8 @@ function rowVisitor(u, open) {
     ? (email ? `<div class="muted">${email}</div>` : "")
     : `<div class="muted">без регистрации</div>`;
   const reg = u.created_at
-    ? esc(fmtDate(u.created_at))
+    ? `<span title="${esc(fmtDate(u.created_at))}">${
+        esc(fmtShort(u.created_at))}</span>`
     : `<span class="muted">—</span>`;
   const plan = u.registered ? esc(u.plan_name || u.plan || "—") : "—";
   let pill;
@@ -872,10 +890,13 @@ const top = (u.click_targets && u.click_targets[0])
     <td class="num">${u.per_day ? String(u.per_day).replace(".", ",") : "0"}</td>
     <td class="num">${fmt(u.clicks)}${top}</td>
     <td class="muted">${reg}</td>
-    <td class="muted">${esc(fmtDate(u.last_seen) || "—")}</td>
+    <td class="muted" title="первый вход: ${esc(fmtDate(u.first_visit))}">${
+      esc(fmtShort(u.first_visit) || "—")}</td>
+    <td class="muted" title="был в сети: ${esc(fmtDate(u.last_seen))}">${
+      esc(fmtShort(u.last_seen) || "—")}</td>
     <td class="num">${money} ${pill}</td>
-    <td class="muted">${u.last_payment_at
-      ? esc(fmtDate(u.last_payment_at)) : "—"}</td>
+    <td class="muted" title="оплачено: ${esc(fmtDate(u.last_payment_at))}">${u.last_payment_at
+      ? esc(fmtShort(u.last_payment_at)) : "—"}</td>
     <td class="muted" title="${esc(until ? "до " + fmtDate(u.plan_until) : "")}">${plan}</td>
     <td>${del}</td>
   </tr>`;

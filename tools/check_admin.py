@@ -74,13 +74,15 @@ def register_with_profile(srv: "_harness.Server") -> None:
 
 
 def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
-    """Подложить журнал аналитики: бот, ИИ-краулер, гость-человек с кликом
-    и вход владельца.
+    """Подложить журнал аналитики: бот, ИИ-краулер, сканер, гость-человек
+    с кликом и вход владельца.
 
     Консоль обязана различать их по User-Agent, а не показывать всех
-    «посетителями» подряд: боты и ИИ не входят в статистику людей, а
-    входы владельца (uid) не появляются строками гостей. Файл пишется
-    в папку данных сервера набора.
+    «посетителями» подряд: боты, ИИ и сканеры не входят в статистику людей,
+    а входы владельца (uid) не появляются строками гостей. Сканер подан
+    двумя способами — с «настоящим» браузерным UA с одной /24 (их много)
+    и с поддельной старой iOS (её в 2026 не бывает). Файл пишется в папку
+    данных сервера набора.
     """
     now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     month = datetime.now().strftime("%Y-%m")
@@ -100,6 +102,33 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
         {"t": now, "cid": "cccccccccccccccc", "ev": "click",
          "src": "direct", "tab": "profile", "ip": "9.9.9.3", "ua": human,
          "el": "button#save «Сохранить профиль»", "path": "/"},
+        # Сканер №1: браузерный UA, но четыре разных модели с одной /24 —
+        # так ходит один сканер, а не четыре человека.
+        {"t": now, "cid": "eeeeeeeeeeeeeeee", "ev": "visit",
+         "src": "direct", "dev": "phone", "ip": "9.9.8.11",
+         "ua": "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 "
+               "Chrome/131.0.0.0 Mobile Safari/537.36"},
+        {"t": now, "cid": "ffffffffffffffff", "ev": "visit",
+         "src": "direct", "dev": "phone", "ip": "9.9.8.12",
+         "ua": "Mozilla/5.0 (Linux; Android 13; SM-A546E) AppleWebKit/537.36 "
+               "Chrome/130.0.0.0 Mobile Safari/537.36"},
+        {"t": now, "cid": "1111111111111111", "ev": "visit",
+         "src": "direct", "dev": "phone", "ip": "9.9.8.13",
+         "ua": "Mozilla/5.0 (Linux; Android 12; Redmi Note 9) "
+               "AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36"},
+        {"t": now, "cid": "2222222222222222", "ev": "visit",
+         "src": "direct", "dev": "phone", "ip": "9.9.8.14",
+         "ua": "Mozilla/5.0 (Linux; Android 11; M2006C3LG) AppleWebKit/537.36 "
+               "Chrome/128.0.0.0 Mobile Safari/537.36"},
+        # Сканер №2: Censys под «настоящим» UA — узнаётся по названию.
+        {"t": now, "cid": "3333333333333333", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.7.1",
+         "ua": "Mozilla/5.0 (compatible; CensysInspect/1.1)"},
+        # Сканер №3: поддельная iOS 13.2.3 — в 2026 году её не бывает.
+        {"t": now, "cid": "4444444444444444", "ev": "visit",
+         "src": "direct", "dev": "phone", "ip": "9.9.6.1",
+         "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) "
+               "AppleWebKit/605.1.15 Version/13.0.3 Mobile/15E148 Safari/604.1"},
     ]
     if owner_id:
         # Вход владельца: событие с его uid — в таблицу посетителей
@@ -278,7 +307,7 @@ def _run(srv: "_harness.Server") -> int:
         check(page.locator('#visTable th.sortable').count() >= 6,
               "колонки таблицы сортируемые")
         check("взрослый" in vis, "возрастная группа видна в колонке «Тип»")
-        # Ширина: все 13 столбцов должны влезать без горизонтальной полосы.
+        # Ширина: все столбцы должны влезать без горизонтальной полосы.
         # Раньше это ловили руками через scrollWidth; теперь проверка держит
         # уплотнение таблицы на каждом прогоне (и на узком экране тоже).
         for width in (1024, 1280, 1440, 1920):
@@ -288,7 +317,7 @@ def _run(srv: "_harness.Server") -> int:
                 "#visTable",
                 "el => ({sw: el.scrollWidth, cw: el.clientWidth,"
                 " cols: el.querySelectorAll('thead th').length})")
-            check(box["cols"] >= 13 and box["sw"] <= box["cw"] + 1,
+            check(box["cols"] >= 14 and box["sw"] <= box["cw"] + 1,
                   f"таблица на {width} px без прокрутки "
                   f"({box['sw']}/{box['cw']}, столбцов {box['cols']})")
         page.set_viewport_size({"width": 1280, "height": 900})
@@ -302,14 +331,25 @@ def _run(srv: "_harness.Server") -> int:
         check("бот" not in vis, "в списке людей ботов и ИИ нет")
         page.click('#visWho .chip[data-who="bot"]')
         page.wait_for_timeout(900)
-        check(page.locator('#visTable .pill.bot').count() == 1,
-              "бот виден по фильтру «Боты»")
+        check(page.locator('#visTable .pill.bot').count() == 2,
+              "боты видны по фильтру «Боты»")
         page.click('#visWho .chip[data-who="ai"]')
         page.wait_for_timeout(900)
         check(page.locator('#visTable .pill.ai').count() == 1,
               "ИИ виден по фильтру «ИИ»")
+        # Сканеры: поддельная iOS 13.2.3 и «один сканер с одной /24 под
+        # четырьмя разными Android» — в люди не попадают, но видны.
+        page.click('#visWho .chip[data-who="scanner"]')
+        page.wait_for_timeout(900)
+        scanned = page.locator('#visTable tr.visRow').count()
+        check(scanned == 5, f"сканеры видны по своему фильтру ({scanned})")
+        check("сканер" in page.inner_text("#visTable"),
+              "тип «сканер» подписан в колонке «Тип»")
         page.click('#visWho .chip[data-who=""]')
         page.wait_for_timeout(900)
+        check(page.locator('#visTable .pill.bot').count() == 0
+              and "сканер" not in page.inner_text("#visTable"),
+              "в списке людей сканеров нет")
         # Сортировка: клик по заголовку помечает колонку и не ломает таблицу.
         page.click('#visTable th[data-sort="visits"]')
         page.wait_for_timeout(400)

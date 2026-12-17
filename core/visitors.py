@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from datetime import datetime
 
@@ -36,8 +37,30 @@ KIND_LABELS = {
     "human": "человек (гость)",
     "bot": "бот",
     "ai": "ИИ-бот",
+    "scanner": "сканер",
     "other": "неизвестно",
 }
+
+# Сканер, который ходит под разными User-Agent, — всё равно не человек.
+# Признаки собраны на живых данных консоли: Censys, мониторинг хостинга
+# Beget, один сканер с одной /24 под шестью разными Android-версиями,
+# «iPhone OS 13_2_3» из 2019 года у трёх разных адресов.
+_RE_SCANNER = re.compile(
+    r"(censys|zgrab|nmap|nikto|masscan|sqlmap|nessus|acunetix|shodan|"
+    r"binaryedge|onyphe|leakix|c99|morado|deckris|research-scanner|"
+    r"internet-scanner|uptimecheck|beget-status|scrapy|python-requests|"
+    r"go-http-client|curl|wget|httpie|postman|insomnia|node-fetch|"
+    r"powershell|winhttp|axios|undici|reqwest|aiohttp|httpx/|libwww|"
+    r"httpclient|java/|okhttp|phantomjs|selenium|headlesschrome)", re.I)
+
+# Версии iOS и Android, которых в 2026 году не бывает у живого человека:
+# сканеры берут готовые старые строки из справочника.
+_RE_OLD_OS = re.compile(
+    r"(iphone os (?:[0-9]|1[0-5])[_ ]|ipad;?[) ]*os (?:[0-9]|1[0-5])[_ ]|"
+    r"android (?:[1-6][.;)]|7\.[01]))", re.I)
+
+# Сколько разных User-Agent с одного /24 выдаёт «человека» — это сканер.
+_UA_PER_NET_MAX = 3
 
 
 def _empty_stats() -> dict:
@@ -154,16 +177,44 @@ def _kind_account(account: dict) -> str:
     return "adult"
 
 
-def _kind_guest(ua: str) -> str:
-    """Кто гость: человек, бот, ИИ или неизвестно.
+def _net(ip: str) -> str:
+    """Первые три octета IPv4 — «подсеть» для группировки сканеров.
 
-    Пустой UA — старые события, записанные до того, как журнал начал
-    хранить User-Agent. Это отладочные заходы периода настройки: в люди
-    их не засчитываем, но и не выбрасываем — фильтр «Прочие» их покажет.
+    Сканер ходит с одного адреса и подставляет разные User-Agent. Живой
+    человек меняет сеть редко, поэтому много разных UA с одной /24 —
+    признак сканера, а не толпы людей. Для IPv6 (/24 не claro) берём
+    первые 4 символа — грубо, но достаточно, чтобы не смешать сети.
+    """
+    s = (ip or "").strip()
+    if ":" in s:
+        return s[:4]
+    parts = s.split(".")
+    return ".".join(parts[:3]) if len(parts) == 4 else s
+
+
+def _kind_guest(ua: str, ip: str = "", ua_per_net: dict | None = None) -> str:
+    """Кто гость: человек, бот, ИИ, сканер или неизвестно.
+
+    Пустой UA — старые события без User-Agent: в люди не засчитываем,
+    но и не выбрасываем — фильтр «Прочие» их покажет. Отдельно отсеиваем
+    сканеры: те, что присылают «настоящий» браузерный UA (Censys,
+    мониторинг, поддельные iPhone/Android), но узнаются по названию,
+    по нереалистично старой ОС или по тому, что с их подсети ходит
+    слишком много разных User-Agent.
     """
     k = analytics.ua_kind(ua)
-    return {"human": "human", "bot": "bot", "ai": "ai"}.get(k, "other")
-
+    if k in ("bot", "ai"):
+        return k
+    if k == "other":
+        return "other"
+    # k == "human": браузерный UA — проверим, не сканер ли он на самом деле.
+    if _RE_SCANNER.search(ua) or _RE_OLD_OS.search(ua):
+        return "scanner"
+    if ua_per_net:
+        net = _net(ip)
+        if net and ua_per_net.get(net, 0) > _UA_PER_NET_MAX:
+            return "scanner"
+    return "human"
 
 def _order_view(o: dict) -> dict:
     plan = o.get("plan") or ""
@@ -213,6 +264,8 @@ def _match_who(kind: str, registered: bool, who: str) -> bool:
         return kind == "bot"
     if who == "ai":
         return kind == "ai"
+    if who == "scanner":
+        return kind == "scanner"
     if who == "other":
         return kind == "other"
     if who == "guest":
@@ -227,10 +280,10 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
 
     since/until — границы периода активности или регистрации («ГГГГ-ММ-ДД»,
     включительно). who — фильтр по типу: adult | child | under14 | teen |
-    bot | ai | other | guest | human. Пустое значение — только люди:
-    боты, ИИ и скрипты в «настоящую статистику» не входят, но видны по
-    фильтрам. Входы владельца не учитываются никогда: его cookie связываются
-    с аккаунтом по uid, и такие cid не появляются гостями.
+    bot | ai | scanner | other | guest | human. Пустое значение — только
+    люди: боты, ИИ, сканеры и скрипты в «настоящую статистику» не входят,
+    но видны по фильтрам. Входы владельца не учитываются никогда: его
+    cookie связываются с аккаунтом по uid, и такие cid не появляются гостями.
     """
     frm = (since or "").strip()[:10]
     till = (until or "").strip()[:10]
@@ -365,6 +418,19 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         for cid in cids:
             cid_key[cid] = key
 
+    # Сканер ходит с одной подсети и подставляет разные User-Agent:
+    # считаем, сколько «браузерных» UA пришло с каждой /24. Дальше строка
+    # с подсети, где их больше трёх, помечается сканером — даже если UA
+    # выглядит как настоящий Chrome.
+    ua_by_net: dict[str, set[str]] = defaultdict(set)
+    for s in stats.values():
+        if analytics.ua_kind(s["ua"]) == "human":
+            for ip in s["ips"]:
+                net = _net(ip)
+                if net and s["ua"]:
+                    ua_by_net[net].add(s["ua"])
+    ua_per_net = {net: len(uas) for net, uas in ua_by_net.items()}
+
     # Гости без аккаунта — по номеру в cookie. Счётчики ботов и ИИ считаются
     # по всем гостям периода, независимо от фильтра: карточка «Боты и ИИ»
     # должна показывать правду и в списке людей.
@@ -376,7 +442,8 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
             continue
         if till and (not dates or min(dates) > till):
             continue
-        kind = _kind_guest(agg["ua"])
+        last_ip = agg["ips"][-1] if agg["ips"] else ""
+        kind = _kind_guest(agg["ua"], last_ip, ua_per_net)
         key = f"c{cid}"
         order_list = sorted(orders_by_key.get(key, []),
                             key=lambda o: o["t"], reverse=True)
@@ -446,6 +513,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         "guests": len(rows) - accounts_n,
         "bots": sum(1 for r in guest_all if r["kind"] == "bot"),
         "ai": sum(1 for r in guest_all if r["kind"] == "ai"),
+        "scanners": sum(1 for r in guest_all if r["kind"] == "scanner"),
         "other": sum(1 for r in guest_all if r["kind"] == "other"),
         "visits": sum(r["visits"] for r in rows),
         "visits_today": sum(r["visits_today"] for r in rows),
