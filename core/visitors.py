@@ -59,7 +59,21 @@ _RE_OLD_OS = re.compile(
     r"(iphone os (?:[0-9]|1[0-5])[_ ]|ipad;?[) ]*os (?:[0-9]|1[0-5])[_ ]|"
     r"android (?:[1-6][.;)]|7\.[01]))", re.I)
 
-# Сколько разных User-Agent с одного /24 выдаёт «человека» — это сканер.
+# Битый User-Agent — сканер, который не стал притворяться браузером.
+# «Mozilla/5.0 (compatible)» без названия браузера, «Mozilla / 5.0» с
+# пробелом в токене, «Windows NT 7_1_2» — такой версии Windows не бывает.
+# Настоящий браузер так не выглядит никогда.
+_RE_BAD_UA = re.compile(
+    r"(mozilla\s+/\s*5|windows nt [0-9]+_[0-9]|"
+    r"^mozilla/5\.0 \(compatible\)$)", re.I)
+
+# Сколько разных User-Agent с одного IP выдаёт «человека» — это сканер.
+# Живой человек с одного адреса ходит под одним браузером; сканер крутит
+# список UA, и каждый заход получает новый cid — строки дублируются.
+_UA_PER_IP_MAX = 1
+
+# Сколько разных User-Agent с одной /24 — запасной признак сканера:
+# когда IP за период менялся, а браузеры крутились те же.
 _UA_PER_NET_MAX = 3
 
 
@@ -182,7 +196,7 @@ def _net(ip: str) -> str:
 
     Сканер ходит с одного адреса и подставляет разные User-Agent. Живой
     человек меняет сеть редко, поэтому много разных UA с одной /24 —
-    признак сканера, а не толпы людей. Для IPv6 (/24 не claro) берём
+    признак сканера, а не толпы людей. Для IPv6 (/24 не работает) берём
     первые 4 символа — грубо, но достаточно, чтобы не смешать сети.
     """
     s = (ip or "").strip()
@@ -192,28 +206,47 @@ def _net(ip: str) -> str:
     return ".".join(parts[:3]) if len(parts) == 4 else s
 
 
-def _kind_guest(ua: str, ip: str = "", ua_per_net: dict | None = None) -> str:
+def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
+                ip: str = "", clicks: int = 0, visits: int = 0) -> str:
     """Кто гость: человек, бот, ИИ, сканер или неизвестно.
 
-    Пустой UA — старые события без User-Agent: в люди не засчитываем,
-    но и не выбрасываем — фильтр «Прочие» их покажет. Отдельно отсеиваем
-    сканеры: те, что присылают «настоящий» браузерный UA (Censys,
-    мониторинг, поддельные iPhone/Android), но узнаются по названию,
-    по нереалистично старой ОС или по тому, что с их подсети ходит
-    слишком много разных User-Agent.
+    У одного IP может быть несколько User-Agent (сканер крутит список,
+    каждый заход — новый cid). Пустой UA — старые события без
+    User-Agent: в люди не засчитываем, но и не выбрасываем — фильтр
+    «Прочие» их покажет. Отдельно отсеиваем сканеры: те, что присылают
+    «настоящий» браузерный UA (Censys, мониторинг, поддельные iPhone/
+    Android), но узнаются по названию, по битой строке («Mozilla/5.0
+    (compatible)», «Windows NT 7_1_2»), по нереалистично старой ОС, по
+    тому, что с одного IP ходит больше одного браузера, или по поведению:
+    сканер зашёл и ушёл — ни одного клика. Живой человек тыкает.
     """
-    k = analytics.ua_kind(ua)
-    if k in ("bot", "ai"):
-        return k
-    if k == "other":
+    kinds = {analytics.ua_kind(u) for u in uas}
+    # Известный бот или ИИ важнее всего остального: строка узнаётся.
+    if "bot" in kinds:
+        return "bot"
+    if "ai" in kinds:
+        return "ai"
+    # «Прочие»: ни одного распознанного браузера (пустой UA, обрывки).
+    if kinds == {"other"}:
         return "other"
-    # k == "human": браузерный UA — проверим, не сканер ли он на самом деле.
-    if _RE_SCANNER.search(ua) or _RE_OLD_OS.search(ua):
+    # Остальное — браузерные строки. Проверяем каждую на сканер.
+    for u in uas:
+        if _RE_SCANNER.search(u) or _RE_OLD_OS.search(u) or _RE_BAD_UA.search(u):
+            return "scanner"
+    # Один IP — один браузер. Больше одного «человеческого» UA с одного
+    # адреса — сканер, который крутит список строк.
+    if len(set(uas)) > _UA_PER_IP_MAX:
         return "scanner"
     if ua_per_net:
         net = _net(ip)
         if net and ua_per_net.get(net, 0) > _UA_PER_NET_MAX:
             return "scanner"
+    # Зашёл и не нажал ничего — не человек. Настоящий посетитель хоть раз
+    # нажимает: заполняет форму, открывает вкладку, проходит тест. Сканер
+    # открывает страницу и уходит. Заходы повторные (2+) не считаем: живой
+    # человек мог вернуться и просто почитать, а не тыкать.
+    if clicks == 0 and visits <= 1:
+        return "scanner"
     return "human"
 
 def _order_view(o: dict) -> dict:
@@ -431,34 +464,48 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
                     ua_by_net[net].add(s["ua"])
     ua_per_net = {net: len(uas) for net, uas in ua_by_net.items()}
 
-    # Гости без аккаунта — по номеру в cookie. Счётчики ботов и ИИ считаются
-    # по всем гостям периода, независимо от фильтра: карточка «Боты и ИИ»
-    # должна показывать правду и в списке людей.
-    guest_all: list[dict] = []
-    for cid in sorted(set(stats) - used_cids - owner_cids):
+    # Гости без аккаунта. Один IP — один посетитель, а не один cid:
+    # сканер не хранит cookie, и каждый его заход — новый cid с тем же
+    # адресом. По cid такие строки дублировались (один IP — три строки),
+    # поэтому группируем по последнему IP и сливаем все cid группы.
+    guest_cids = sorted(set(stats) - used_cids - owner_cids)
+    by_ip: dict[str, list[str]] = defaultdict(list)
+    for cid in guest_cids:
         agg = stats[cid]
+        ip = agg["ips"][-1] if agg["ips"] else ""
+        by_ip[ip or f"cid:{cid}"].append(cid)
+
+    guest_all: list[dict] = []
+    for gkey in sorted(by_ip):
+        cids = by_ip[gkey]
+        agg = _merge(stats, set(cids))
+        # Все UA группы: сканер крутит список строк, и «человеческий»
+        # вывод делается по ним всем, а не по последнему.
+        uas = sorted({stats[c]["ua"] for c in cids if stats[c]["ua"]})
+        last_ip = agg["ips"][-1] if agg["ips"] else ""
+        kind = _kind_guest(uas, ua_per_net, last_ip,
+                           clicks=agg["clicks"], visits=agg["visits"])
         dates = set(agg["dates"])
         if frm and (not dates or max(dates) < frm):
             continue
         if till and (not dates or min(dates) > till):
             continue
-        last_ip = agg["ips"][-1] if agg["ips"] else ""
-        kind = _kind_guest(agg["ua"], last_ip, ua_per_net)
-        key = f"c{cid}"
-        order_list = sorted(orders_by_key.get(key, []),
-                            key=lambda o: o["t"], reverse=True)
+        key = f"c{agg['last_cid'] or cids[0]}"
+        order_list = sorted(
+            [o for cid in cids for o in orders_by_key.get(f"c{cid}", [])],
+            key=lambda o: o["t"], reverse=True)
         money = _order_money(order_list)
         days = len(agg["dates"])
         row = {
             "key": key,
             "id": None,
-            "cid": cid,
-            "cids": 1,
+            "cid": agg["last_cid"] or cids[0],
+            "cids": len(cids),
             "name": "",
             "email": "",
             "registered": False,
             "role": "",
-            "ip": agg["ips"][-1] if agg["ips"] else "",
+            "ip": last_ip,
             "ips": agg["ips"][:10],
             "ua": agg["ua"],
             "kind": kind,
@@ -497,7 +544,8 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         guest_all.append(row)
         if _match_who(kind, False, who):
             rows.append(row)
-            cid_key[cid] = key
+            for cid in cids:
+                cid_key[cid] = key
 
     rows.sort(key=lambda r: (r.get("last_seen") or "",
                              r.get("created_at") or ""), reverse=True)

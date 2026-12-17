@@ -74,15 +74,16 @@ def register_with_profile(srv: "_harness.Server") -> None:
 
 
 def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
-    """Подложить журнал аналитики: бот, ИИ-краулер, сканер, гость-человек
+    """Подложить журнал аналитики: бот, ИИ-краулер, сканеры, гость-человек
     с кликом и вход владельца.
 
-    Консоль обязана различать их по User-Agent, а не показывать всех
-    «посетителями» подряд: боты, ИИ и сканеры не входят в статистику людей,
-    а входы владельца (uid) не появляются строками гостей. Сканер подан
-    двумя способами — с «настоящим» браузерным UA с одной /24 (их много)
-    и с поддельной старой iOS (её в 2026 не бывает). Файл пишется в папку
-    данных сервера набора.
+    Консоль обязана различать их, а не показывать всех «посетителями»
+    подряд: боты, ИИ и сканеры не входят в статистику людей, а входы
+    владельца (uid) не появляются строками гостей. Сканеры поданы всеми
+    способами, которые бывают в живых логах: «настоящий» браузерный UA
+    с одной /24 (их много), поддельная старая iOS, битая строка
+    («Mozilla/5.0 (compatible)»), один IP под двумя разными браузерами
+    и заход без единого клика. Файл пишется в папку данных сервера набора.
     """
     now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     month = datetime.now().strftime("%Y-%m")
@@ -102,24 +103,6 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
         {"t": now, "cid": "cccccccccccccccc", "ev": "click",
          "src": "direct", "tab": "profile", "ip": "9.9.9.3", "ua": human,
          "el": "button#save «Сохранить профиль»", "path": "/"},
-        # Сканер №1: браузерный UA, но четыре разных модели с одной /24 —
-        # так ходит один сканер, а не четыре человека.
-        {"t": now, "cid": "eeeeeeeeeeeeeeee", "ev": "visit",
-         "src": "direct", "dev": "phone", "ip": "9.9.8.11",
-         "ua": "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 "
-               "Chrome/131.0.0.0 Mobile Safari/537.36"},
-        {"t": now, "cid": "ffffffffffffffff", "ev": "visit",
-         "src": "direct", "dev": "phone", "ip": "9.9.8.12",
-         "ua": "Mozilla/5.0 (Linux; Android 13; SM-A546E) AppleWebKit/537.36 "
-               "Chrome/130.0.0.0 Mobile Safari/537.36"},
-        {"t": now, "cid": "1111111111111111", "ev": "visit",
-         "src": "direct", "dev": "phone", "ip": "9.9.8.13",
-         "ua": "Mozilla/5.0 (Linux; Android 12; Redmi Note 9) "
-               "AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36"},
-        {"t": now, "cid": "2222222222222222", "ev": "visit",
-         "src": "direct", "dev": "phone", "ip": "9.9.8.14",
-         "ua": "Mozilla/5.0 (Linux; Android 11; M2006C3LG) AppleWebKit/537.36 "
-               "Chrome/128.0.0.0 Mobile Safari/537.36"},
         # Сканер №2: Censys под «настоящим» UA — узнаётся по названию.
         {"t": now, "cid": "3333333333333333", "ev": "visit",
          "src": "direct", "dev": "desktop", "ip": "9.9.7.1",
@@ -129,7 +112,38 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
          "src": "direct", "dev": "phone", "ip": "9.9.6.1",
          "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) "
                "AppleWebKit/605.1.15 Version/13.0.3 Mobile/15E148 Safari/604.1"},
+        # Сканер №4: битая строка — «Mozilla/5.0 (compatible)» без имени
+        # браузера. Такой браузер не бывает.
+        {"t": now, "cid": "5555555555555555", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.5.1",
+         "ua": "Mozilla/5.0 (compatible)"},
+        # Сканер №5: один IP под двумя разными браузерами. Живой человек
+        # с одного адреса не переключается между Chrome и Firefox — это
+        # сканер крутит список UA, и строки должны слиться в одну.
+        {"t": now, "cid": "6666666666666666", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.4.1",
+         "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+               "AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+        {"t": now, "cid": "7777777777777777", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.4.1",
+         "ua": "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) "
+               "Gecko/20100101 Firefox/131.0"},
+        # Сканер №6: заход без единого клика — открыл и ушёл. В люди не
+        # входит: настоящий посетитель хоть раз нажимает.
+        {"t": now, "cid": "8888888888888888", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.3.1", "ua": human},
     ]
+    # Сканер №1: один IP под четырьмя разными Android-моделями. Сканер не
+    # хранит cookie — каждый заход новый cid с тем же адресом, и строки
+    # обязаны слиться в одну.
+    for i, (model, chrome) in enumerate([
+            ("SM-S928B", "131.0.0.0"), ("SM-A546E", "130.0.0.0"),
+            ("Redmi Note 9", "129.0.0.0"), ("M2006C3LG", "128.0.0.0")]):
+        rows.append({"t": now, "cid": f"a{i+1}" + "0" * 15, "ev": "visit",
+                     "src": "direct", "dev": "phone", "ip": "9.9.8.11",
+                     "ua": f"Mozilla/5.0 (Linux; Android 14; {model}) "
+                           f"AppleWebKit/537.36 Chrome/{chrome} "
+                           f"Mobile Safari/537.36"})
     if owner_id:
         # Вход владельца: событие с его uid — в таблицу посетителей
         # попадать не должно, даже если cookie незнакомое.
@@ -337,14 +351,19 @@ def _run(srv: "_harness.Server") -> int:
         page.wait_for_timeout(900)
         check(page.locator('#visTable .pill.ai').count() == 1,
               "ИИ виден по фильтру «ИИ»")
-        # Сканеры: поддельная iOS 13.2.3 и «один сканер с одной /24 под
-        # четырьмя разными Android» — в люди не попадают, но видны.
+        # Сканеры: поддельная iOS 13.2.3, «один IP под четырьмя разными
+        # Android» (сливаются в одну строку), битая строка
+        # «Mozilla/5.0 (compatible)», один IP под двумя браузерами (тоже
+        # одна строка) и заход без клика — в люди не попадают, но видны
+        # по своему фильтру. Censys — это бот, он в фильтре «Боты».
         page.click('#visWho .chip[data-who="scanner"]')
         page.wait_for_timeout(900)
         scanned = page.locator('#visTable tr.visRow').count()
         check(scanned == 5, f"сканеры видны по своему фильтру ({scanned})")
         check("сканер" in page.inner_text("#visTable"),
               "тип «сканер» подписан в колонке «Тип»")
+        # Один IP под двумя браузерами — одна строка, а не две: сканер
+        # не хранит cookie, и каждый заход — новый cid с тем же адресом.
         page.click('#visWho .chip[data-who=""]')
         page.wait_for_timeout(900)
         check(page.locator('#visTable .pill.bot').count() == 0
