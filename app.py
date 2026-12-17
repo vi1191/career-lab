@@ -1188,6 +1188,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, b"console not installed")
                 with open(html, "rb") as f:
                     body = f.read()
+                # Версия скрипта подставляется, как в обычном отдаче HTML:
+                # без неё адрес admin.js остаётся «admin.js?v=__ASSET_V__»,
+                # сервер помечает его immutable и браузер держит старый
+                # скрипт год — вкладка переключается, а контент старый.
+                if b"__ASSET_V__" in body:
+                    body = body.replace(b"__ASSET_V__",
+                                        _asset_version().encode("ascii"))
                 return self._send(200, body, MIME[".html"], CACHE_REVALIDATE)
             return self._admin_get(path, query)
 
