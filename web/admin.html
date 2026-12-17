@@ -137,16 +137,26 @@ td.money{color:var(--warn);font-weight:600}
 .visRange{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .visRange label{display:flex;flex-direction:column;gap:4px;font-size:11px;
   text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-.visRange input[type=date]{width:auto;padding:7px 10px;font-size:13.5px;
+.visRange input[type=date]{width:auto;padding:7px 8px;font-size:13px;
   border-radius:8px;background:var(--panel2);border:1px solid var(--line);
   color:var(--text);color-scheme:dark}
-.visRange button{padding:8px 12px;font-size:13px}
-/* Таблица посетителей: колонка оплаты выделяется цветом. */
+.visRange button{padding:8px 10px;font-size:13px}
+/* Таблица посетителей: колонка оплаты выделяется цветом.
+   Столбцов много, но строк мало — важнее увидеть все сразу, чем прокручивать.
+   Поэтому ячейки уплотнены, а подписи столбцов короткие; полоса прокрутки
+   остаётся только как запас на телефоне (overflow-x ниже). */
 #visTable{overflow-x:auto}
-#visTable table{min-width:1180px}
-#visTable td.name{font-weight:600}
+#visTable table{font-size:12.5px;min-width:0}
+#visTable th{padding:0 5px 7px;font-size:10.5px;letter-spacing:.03em}
+#visTable td{padding:7px 5px}
+#visTable .pill{font-size:10.5px;padding:2px 6px;white-space:nowrap}
+/* Имя и почта — единственные длинные поля: они переносятся, остальное нет. */
+#visTable td.name{font-weight:600;max-width:210px;overflow-wrap:anywhere}
+#visTable td.name .muted{font-weight:400;font-size:11.5px;
+  overflow-wrap:anywhere}
 #visTable td.muted{color:var(--muted)}
-#visTable td.num, #visTable th.num{text-align:right}
+#visTable td.num, #visTable th.num{text-align:right;white-space:nowrap}
+#visTable .visDel{font-size:11px;padding:2px 4px}
 #visTable th.sortable{cursor:pointer;user-select:none}
 #visTable th.sortable:hover{color:var(--text)}
 #visTable th.sortable.on{color:var(--accent)}

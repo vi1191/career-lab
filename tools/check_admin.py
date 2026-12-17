@@ -278,17 +278,20 @@ def _run(srv: "_harness.Server") -> int:
         check(page.locator('#visTable th.sortable').count() >= 6,
               "колонки таблицы сортируемые")
         check("взрослый" in vis, "возрастная группа видна в колонке «Тип»")
-        check("человек (гость)" in vis, "гость без регистрации виден")
+        # Подписи в таблице короткие (полные — в подробностях строки),
+        # поэтому тип проверяем по классу пилюли, а не по тексту.
+        check(page.locator('#visTable .pill.human').count() >= 1,
+              "гость без регистрации виден")
         # Боты и ИИ не входят в «настоящую статистику»: в списке людей
         # их нет, но по фильтрам «Боты» и «ИИ» они видны.
         check("бот" not in vis, "в списке людей ботов и ИИ нет")
         page.click('#visWho .chip[data-who="bot"]')
         page.wait_for_timeout(900)
-        check("бот" in page.inner_text("#visTable"),
+        check(page.locator('#visTable .pill.bot').count() == 1,
               "бот виден по фильтру «Боты»")
         page.click('#visWho .chip[data-who="ai"]')
         page.wait_for_timeout(900)
-        check("ИИ-бот" in page.inner_text("#visTable"),
+        check(page.locator('#visTable .pill.ai').count() == 1,
               "ИИ виден по фильтру «ИИ»")
         page.click('#visWho .chip[data-who=""]')
         page.wait_for_timeout(900)
@@ -309,7 +312,8 @@ def _run(srv: "_harness.Server") -> int:
         page.fill('#visSearch', "cccccccccccccccc")
         page.wait_for_timeout(400)
         searched = page.inner_text('#visTable')
-        check("человек (гость)" in searched and EMAIL not in searched,
+        check(page.locator('#visTable tr.visRow').count() == 1
+              and EMAIL not in searched,
               "поиск сужает таблицу до найденного")
         page.fill('#visSearch', "")
         page.wait_for_timeout(300)

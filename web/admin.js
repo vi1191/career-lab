@@ -656,17 +656,26 @@ const VIS_COLS = [
   { key: "kind", label: "Тип" },
   { key: "visitor", label: "Посетитель" },
   { key: "ip", label: "IP" },
-  { key: "visits_today", label: "Сегодня", num: true },
+  { key: "visits_today", label: "Сег.", num: true },
   { key: "visits", label: "Входов", num: true },
   { key: "days", label: "Дней", num: true },
   { key: "per_day", label: "В день", num: true },
   { key: "clicks", label: "Кликов", num: true },
   { key: "created_at", label: "Регистрация" },
   { key: "last_seen", label: "Был в сети" },
-  { key: "paid_sum", label: "Оплата", num: true },
-  { key: "last_payment_at", label: "Дата оплаты" },
+  { key: "paid_sum", label: "Сумма", num: true },
+  { key: "last_payment_at", label: "Оплачено" },
   { key: "plan", label: "Тариф" },
 ];
+
+// Короткие подписи типов для таблицы: полные («человек (возраст не
+// указан)») растягивают колонку на всю ширину, а столбцов много.
+// Полная подпись остаётся в подробностях строки.
+const KIND_SHORT = {
+  child: "до 14", teen: "14–18", adult: "взрослый",
+  unknown_age: "человек", human: "гость",
+  bot: "бот", ai: "ИИ", other: "?",
+};
 
 const fmtDate = (s) => {
   const d = String(s || "").slice(0, 10);
@@ -720,7 +729,9 @@ function kindPill(u) {
     unknown_age: "human", human: "human",
     bot: "bot", ai: "ai",
   }[u.kind] || "unknown";
-  return `<span class="pill ${cls}">${esc(u.kind_label || u.kind || "—")}</span>`;
+  const short = KIND_SHORT[u.kind] || u.kind_label || u.kind || "—";
+  return `<span class="pill ${cls}" title="${esc(u.kind_label || u.kind)}">` +
+    `${esc(short)}</span>`;
 }
 
 function visTh(c) {
@@ -829,15 +840,15 @@ function rowVisitor(u, open) {
   } else {
     pill = "";
   }
-  const until = u.plan_until
-    ? ` · до ${esc(fmtDate(u.plan_until))}` : "";
+  const until = u.plan_until ? ` · до ${esc(fmtDate(u.plan_until))}` : "";
   const ips = (u.ips && u.ips.length) ? u.ips : (u.ip ? [u.ip] : []);
   const ipCell = ips.length
     ? `${esc(u.ip || ips[0])}` +
       (ips.length > 1 ? ` <span class="muted">+${ips.length - 1}</span>` : "")
     : "—";
-  const top = (u.click_targets && u.click_targets[0])
-    ? `<div class="muted" style="font-size:11px"
+const top = (u.click_targets && u.click_targets[0])
+    ? `<div class="muted" style="font-size:10.5px;max-width:88px;
+        overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
         title="${esc(u.click_targets.slice(0, 5)
           .map((t) => t.el + " ×" + t.n).join("\n"))}">${
         esc(u.click_targets[0].el)} ×${fmt(u.click_targets[0].n)}</div>`
@@ -853,7 +864,7 @@ function rowVisitor(u, open) {
     : "";
   return `<tr class="visRow${open ? " open" : ""}" data-key="${key}">
     <td>${kindPill(u)}</td>
-    <td class="name">${name}${u.registered ? "" : ` <span class="pill guest">гость</span>`}${who}</td>
+    <td class="name">${name}${who}</td>
     <td class="muted">${ipCell}</td>
     <td class="num">${fmt(u.visits_today)}</td>
     <td class="num">${fmt(u.visits)}</td>
@@ -865,7 +876,7 @@ function rowVisitor(u, open) {
     <td class="num">${money} ${pill}</td>
     <td class="muted">${u.last_payment_at
       ? esc(fmtDate(u.last_payment_at)) : "—"}</td>
-    <td>${plan}${until}</td>
+    <td class="muted" title="${esc(until ? "до " + fmtDate(u.plan_until) : "")}">${plan}</td>
     <td>${del}</td>
   </tr>`;
 }
