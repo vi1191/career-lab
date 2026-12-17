@@ -92,7 +92,10 @@ def _register(host, data: dict):
     # иначе в аналитике не видно, сколько людей дошло до аккаунта.
     cid = host._cookie("kl_cid")
     if analytics.valid_cid(cid):
-        analytics.record("signup", cid, src="")
+        analytics.record("signup", cid, src="",
+                         uid=user.get("id") or "",
+                         ip=host._ip(),
+                         ua=host.headers.get("User-Agent") or "")
     # Письма сразу после регистрации. Порядок важен: сначала то, без чего
     # регистрация не завершена — коды ребёнку и родителю (младше 14) или код
     # подтверждения почты (14+) — и только потом благодарность, чтобы письмо

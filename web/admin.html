@@ -143,15 +143,51 @@ td.money{color:var(--warn);font-weight:600}
 .visRange button{padding:8px 12px;font-size:13px}
 /* Таблица посетителей: колонка оплаты выделяется цветом. */
 #visTable{overflow-x:auto}
-#visTable table{min-width:640px}
+#visTable table{min-width:1180px}
 #visTable td.name{font-weight:600}
 #visTable td.muted{color:var(--muted)}
+#visTable td.num, #visTable th.num{text-align:right}
+#visTable th.sortable{cursor:pointer;user-select:none}
+#visTable th.sortable:hover{color:var(--text)}
+#visTable th.sortable.on{color:var(--accent)}
+#visTable th.sortable .arr{margin-left:4px;font-size:10px}
+#visTable tr.visRow{cursor:pointer}
+#visTable tr.visRow:hover td{background:#0f1a2e}
+#visTable tr.visDetail td{padding:0 10px 14px;background:var(--panel2);
+  border-bottom:1px solid var(--line)}
+.visDet{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:14px;padding:14px 12px 4px}
+.visDet h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;
+  letter-spacing:.05em;color:var(--muted);font-weight:600}
+.visDet .kv{display:flex;justify-content:space-between;gap:10px;
+  font-size:12.5px;padding:2px 0}
+.visDet .kv span:last-child{color:var(--text);text-align:right}
+.visDet .chips{display:flex;flex-wrap:wrap;gap:4px}
+.visDet .tag{display:inline-block;padding:2px 7px;border-radius:6px;
+  background:#0b1424;border:1px solid var(--line);font-size:11.5px;
+  color:var(--muted)}
+.visDet .tag b{color:var(--text);font-weight:600}
+.visDet ul{margin:0;padding-left:16px;font-size:12.5px;color:var(--muted)}
+.visDet li{padding:1px 0}
+.visDet li b{color:var(--text);font-weight:600}
+.visDet .ua{font-size:11.5px;color:var(--muted);word-break:break-all}
+#visSearch{width:auto;max-width:240px;padding:7px 10px;font-size:13.5px;
+  border-radius:8px;background:var(--panel2);border:1px solid var(--line);
+  color:var(--text)}
 .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;
   font-weight:600;white-space:nowrap}
 .pill.paid{background:#14351f;color:var(--ok)}
 .pill.free{background:#1b2740;color:var(--muted)}
 .pill.expired{background:#3a1616;color:var(--bad)}
 .pill.owner{background:#241a3a;color:var(--violet)}
+.pill.child{background:#1d2c4a;color:#93c5fd}
+.pill.teen{background:#2a2545;color:#c4b5fd}
+.pill.adult{background:#14351f;color:var(--ok)}
+.pill.human{background:#1b2740;color:var(--muted)}
+.pill.bot{background:#3a2a10;color:var(--warn)}
+.pill.ai{background:#3a1a3a;color:#f0abfc}
+.pill.unknown{background:#222c3f;color:var(--muted)}
+.pill.guest{background:#1b2740;color:var(--muted)}
 .sub{color:var(--muted);font-size:13px}
 
 /* ------------------------------------------------------------- нагрузка */
@@ -521,10 +557,12 @@ td.money{color:var(--warn);font-weight:600}
   <!-- ------------------------------------------------- посетители -->
   <section id="tab-visitors" class="hide">
     <div class="panel">
-      <h2>Аккаунты и оплата</h2>
-      <p class="sub" id="visitorsSub">Кто зарегистрирован и кто платил.</p>
+      <h2>Посетители и полная аналитика</h2>
+      <p class="sub" id="visitorsSub">Все посетители — аккаунты и гости:
+        IP, почта, визиты по дням, клики, тип (человек / бот / ИИ),
+        регистрация, оплата и тариф. Нажмите на строку — подробности.</p>
 
-      <!-- Фильтр по периоду регистрации: пресеты + свой диапазон дат. -->
+      <!-- Фильтр по периоду активности/регистрации: пресеты + свой диапазон. -->
       <div class="visFilter">
         <div class="chips" id="visChips">
           <button type="button" class="chip" data-period="week">Неделя</button>
@@ -536,8 +574,15 @@ td.money{color:var(--warn);font-weight:600}
           <button type="button" class="chip on" data-who="">Все</button>
           <button type="button" class="chip" data-who="adult">Взрослые</button>
           <button type="button" class="chip" data-who="child">Дети</button>
+          <button type="button" class="chip" data-who="under14">До 14</button>
+          <button type="button" class="chip" data-who="teen">14–18</button>
+          <button type="button" class="chip" data-who="bot">Боты</button>
+          <button type="button" class="chip" data-who="ai">ИИ</button>
+          <button type="button" class="chip" data-who="guest">Гости</button>
         </div>
         <div class="visRange">
+          <input type="search" id="visSearch"
+                 placeholder="Поиск: почта, имя, IP, cid">
           <label>с <input type="date" id="visFrom"></label>
           <label>по <input type="date" id="visTo"></label>
           <button type="button" class="ghost" id="visApply">Показать</button>

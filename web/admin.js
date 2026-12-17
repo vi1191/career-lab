@@ -142,7 +142,9 @@ function cards(el, list) {
 
 // ---------------------------------------------------------------- данные
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
-              visitors: { period: "all", from: "", to: "", who: "", data: null } };
+              visitors: { period: "all", from: "", to: "", who: "",
+                          q: "", sort: "last_seen", dir: "desc",
+                          open: new Set(), data: null } };
 
 async function load() {
   const [stats, orders, backups, audit] = await Promise.all([
@@ -645,8 +647,89 @@ function renderAudit() {
 }
 
 // ------------------------------------------------------- посетители
-// Таблица аккаунтов: имя, почта, дата регистрации, оплата. Фильтр по
-// периоду регистрации. Данные приходят с /api/admin/visitors.
+// Полная таблица: аккаунты и гости, IP, почта, визиты по дням, клики,
+// тип (человек/бот/ИИ), регистрация, оплата и тариф. Данные приходят
+// с /api/admin/visitors (core/visitors.py). Сортировка — по клику на
+// заголовок, подробности — по клику на строку.
+
+const VIS_COLS = [
+  { key: "kind", label: "Тип" },
+  { key: "visitor", label: "Посетитель" },
+  { key: "ip", label: "IP" },
+  { key: "visits_today", label: "Сегодня", num: true },
+  { key: "visits", label: "Входов", num: true },
+  { key: "days", label: "Дней", num: true },
+  { key: "per_day", label: "В день", num: true },
+  { key: "clicks", label: "Кликов", num: true },
+  { key: "created_at", label: "Регистрация" },
+  { key: "last_seen", label: "Был в сети" },
+  { key: "paid_sum", label: "Оплата", num: true },
+  { key: "last_payment_at", label: "Дата оплаты" },
+  { key: "plan", label: "Тариф" },
+];
+
+const fmtDate = (s) => {
+  const d = String(s || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return s || "";
+  return d.split("-").reverse().join(".");
+};
+
+const kv = (label, val) =>
+  `<div class="kv"><span>${esc(label)}</span><span>${esc(val)}</span></div>`;
+
+function visitorKey(u) {
+  return u.key || (u.id != null ? "u" + u.id : "c" + (u.cid || u.email || ""));
+}
+
+function visitorMatches(u, q) {
+  return [u.name, u.email, u.ip, u.cid, u.kind_label, u.plan_name]
+    .some((x) => String(x || "").toLowerCase().includes(q));
+}
+
+function visSortValue(u, key) {
+  if (key === "visitor") {
+    return ((u.name || "") + " " + (u.email || "") + " " + (u.ip || ""))
+      .toLowerCase();
+  }
+  if (key === "kind") return String(u.kind_label || u.kind || "").toLowerCase();
+  if (key === "plan") return String(u.plan_name || u.plan || "").toLowerCase();
+  const v = u[key];
+  return v === undefined || v === null ? "" : v;
+}
+
+function sortVisitors(items) {
+  const key = state.visitors.sort || "last_seen";
+  const dir = state.visitors.dir === "asc" ? 1 : -1;
+  return items.slice().sort((a, b) => {
+    const av = visSortValue(a, key), bv = visSortValue(b, key);
+    const an = typeof av === "number", bn = typeof bv === "number";
+    if (an && bn) return (av - bv) * dir;
+    if (an) return -1;
+    if (bn) return 1;
+    const as = String(av), bs = String(bv);
+    if (as === bs) return 0;
+    if (!as) return 1;
+    if (!bs) return -1;
+    return as.localeCompare(bs, "ru") * dir;
+  });
+}
+
+function kindPill(u) {
+  const cls = {
+    child: "child", teen: "teen", adult: "adult",
+    unknown_age: "human", human: "human",
+    bot: "bot", ai: "ai",
+  }[u.kind] || "unknown";
+  return `<span class="pill ${cls}">${esc(u.kind_label || u.kind || "—")}</span>`;
+}
+
+function visTh(c) {
+  const on = state.visitors.sort === c.key;
+  const arrow = on ? (state.visitors.dir === "asc" ? "▲" : "▼") : "";
+  return `<th class="sortable${on ? " on" : ""}${c.num ? " num" : ""}"
+    data-sort="${c.key}">${esc(c.label)}${arrow
+    ? `<span class="arr">${arrow}</span>` : ""}</th>`;
+}
 
 async function loadVisitors() {
   const q = new URLSearchParams();
@@ -670,74 +753,262 @@ async function loadVisitors() {
 function renderVisitors() {
   const data = state.visitors.data;
   if (!data) return;
-  const items = data.items || [];
+  const all = data.items || [];
+  const query = (state.visitors.q || "").trim().toLowerCase();
+  const items = query ? all.filter((u) => visitorMatches(u, query)) : all.slice();
 
   cards($("#visCards"), [
-    { k: "Аккаунтов", v: fmt(data.total), d: "в выбранном периоде" },
-    { k: "Оплатили", v: fmt(data.paid), d: "платный тариф", cls: "good" },
-    { k: "Бесплатно", v: fmt(data.free), d: "школьный или без тарифа" },
+    { k: "Посетителей", v: fmt(data.total),
+      d: `аккаунтов ${fmt(data.accounts || 0)} · гостей ${fmt(data.guests || 0)}` },
+    { k: "Визитов", v: fmt(data.visits || 0),
+      d: `сегодня ${fmt(data.visits_today || 0)} · кликов ${fmt(data.clicks || 0)}` },
+    { k: "Оплатили", v: fmt(data.paid), d: rub(data.money || 0), cls: "good" },
+    { k: "Боты и ИИ", v: fmt((data.bots || 0) + (data.ai || 0)),
+      d: `ботов ${fmt(data.bots || 0)} · ИИ ${fmt(data.ai || 0)}` },
   ]);
 
-  if (!items.length) {
+  if (!all.length) {
     $("#visTable").innerHTML =
-      `<div class="empty">За этот период аккаунтов нет</div>`;
+      `<div class="empty">За этот период посетителей нет</div>`;
     $("#visHint").textContent = "";
     return;
   }
+  if (!items.length) {
+    $("#visTable").innerHTML =
+      `<div class="empty">По поиску «${esc(query)}» никого нет</div>`;
+    $("#visHint").textContent =
+      `Всего ${fmt(all.length)} посетителей, поиск ничего не нашёл.`;
+    return;
+  }
 
+  const sorted = sortVisitors(items);
+  const head = VIS_COLS.map(visTh).join("") + "<th></th>";
+  const body = sorted.map((u) => {
+    const key = visitorKey(u);
+    const open = state.visitors.open.has(key);
+    return rowVisitor(u, open) + (open ? rowVisitorDetail(u) : "");
+  }).join("");
   $("#visTable").innerHTML = `
     <table>
-      <thead><tr>
-        <th>Имя</th><th>Почта</th><th>Регистрация</th>
-        <th>Тариф</th><th>Оплата</th><th></th>
-      </tr></thead>
-      <tbody>${items.map(rowVisitor).join("")}</tbody>
+      <thead><tr>${head}</tr></thead>
+      <tbody>${body}</tbody>
     </table>`;
   const who = state.visitors.who;
   $("#visHint").textContent =
-    `Всего ${fmt(data.total)} · оплачено ${fmt(data.paid)} · ` +
-    `бесплатно ${fmt(data.free)}. Цветом выделено: зелёный — оплачен, ` +
-    `красный — срок истёк, серый — бесплатно.` +
-    (who ? " Показаны только " + (who === "child" ? "детские" : "взрослые")
-         : " Детям (до 18 лет) пометка «ребёнок» в строке.");
+    `Всего ${fmt(data.total)} (аккаунтов ${fmt(data.accounts || 0)}, ` +
+    `гостей ${fmt(data.guests || 0)}) · оплатили ${fmt(data.paid)} на ` +
+    `${rub(data.money || 0)} · ботов ${fmt(data.bots || 0)}, ИИ ` +
+    `${fmt(data.ai || 0)}.` +
+    (query ? ` Поиск: показано ${fmt(items.length)}.` : "") +
+    (who ? " Фильтр: " + ({
+      adult: "взрослые", child: "дети (<18)", under14: "до 14 лет",
+      teen: "14–18 лет", bot: "боты", ai: "ИИ", guest: "гости",
+    }[who] || who) + "." : "") +
+    " Кликните по строке — подробная аналитика; по заголовку — сортировка.";
 }
 
-function rowVisitor(u) {
-  const name = esc(u.name || "—");
-  const email = esc(u.email);
-  const reg = esc((u.created_at || "").slice(0, 10).split("-").reverse().join("."));
-  const plan = esc(u.plan_name || u.plan);
-  // Аккаунт владельца сервер не присылает (он не посетитель), поэтому
-  // ветки «владелец» здесь нет — только реальные тарифы.
+function rowVisitor(u, open) {
+  const rawName = u.name || (u.registered ? "—" : "гость");
+  const name = esc(rawName);
+  const email = esc(u.email || "");
+  const who = u.registered
+    ? (email ? `<div class="muted">${email}</div>` : "")
+    : `<div class="muted">без регистрации</div>`;
+  const reg = u.created_at
+    ? esc(fmtDate(u.created_at))
+    : `<span class="muted">—</span>`;
+  const plan = u.registered ? esc(u.plan_name || u.plan || "—") : "—";
   let pill;
   if (u.paid && u.active) {
     pill = `<span class="pill paid">оплачен</span>`;
   } else if (u.paid && !u.active) {
     pill = `<span class="pill expired">истёк</span>`;
-  } else {
+  } else if (u.registered) {
     pill = `<span class="pill free">бесплатно</span>`;
+  } else {
+    pill = "";
   }
   const until = u.plan_until
-    ? ` · до ${esc(u.plan_until.split("-").reverse().join("."))}` : "";
-  // Ребёнок — по дате рождения аккаунта: детские аккаунты бесплатны, и в
-  // строке видно, кто из них школьник, а кто взрослый клиент.
-  const kid = u.child ? ` <span class="pill free">ребёнок</span>` : "";
+    ? ` · до ${esc(fmtDate(u.plan_until))}` : "";
+  const ips = (u.ips && u.ips.length) ? u.ips : (u.ip ? [u.ip] : []);
+  const ipCell = ips.length
+    ? `${esc(u.ip || ips[0])}` +
+      (ips.length > 1 ? ` <span class="muted">+${ips.length - 1}</span>` : "")
+    : "—";
+  const top = (u.click_targets && u.click_targets[0])
+    ? `<div class="muted" style="font-size:11px"
+        title="${esc(u.click_targets.slice(0, 5)
+          .map((t) => t.el + " ×" + t.n).join("\n"))}">${
+        esc(u.click_targets[0].el)} ×${fmt(u.click_targets[0].n)}</div>`
+    : "";
+  const money = `<span class="${u.paid_sum ? "money" : "muted"}">${
+    rub(u.paid_sum || 0)}</span>`;
+  const key = esc(visitorKey(u));
   // Удаление: человек просит стереть аккаунт, а сам войти уже не может.
   // Кнопка в строке — чтобы не искать почту в другом поле и не промахнуться.
-  return `<tr>
-    <td class="name">${name}${kid}</td>
-    <td class="muted">${email}</td>
+  const del = u.email
+    ? `<button class="ghost visDel" type="button"
+        data-email="${email}" data-name="${name}">удалить</button>`
+    : "";
+  return `<tr class="visRow${open ? " open" : ""}" data-key="${key}">
+    <td>${kindPill(u)}</td>
+    <td class="name">${name}${u.registered ? "" : ` <span class="pill guest">гость</span>`}${who}</td>
+    <td class="muted">${ipCell}</td>
+    <td class="num">${fmt(u.visits_today)}</td>
+    <td class="num">${fmt(u.visits)}</td>
+    <td class="num">${fmt(u.days)}</td>
+    <td class="num">${u.per_day ? String(u.per_day).replace(".", ",") : "0"}</td>
+    <td class="num">${fmt(u.clicks)}${top}</td>
     <td class="muted">${reg}</td>
+    <td class="muted">${esc(fmtDate(u.last_seen) || "—")}</td>
+    <td class="num">${money} ${pill}</td>
+    <td class="muted">${u.last_payment_at
+      ? esc(fmtDate(u.last_payment_at)) : "—"}</td>
     <td>${plan}${until}</td>
-    <td>${pill}</td>
-    <td><button class="ghost visDel" type="button"
-        data-email="${email}" data-name="${name}">удалить</button></td>
+    <td>${del}</td>
   </tr>`;
 }
 
+function rowVisitorDetail(u) {
+  const accRows = [
+    kv("Тип", u.kind_label || u.kind || "—"),
+    kv("Регистрация", u.registered ? "да" : "нет"),
+  ];
+  if (u.registered) {
+    accRows.push(kv("Имя", u.name || "—"));
+    accRows.push(kv("Почта", u.email || "—"));
+    accRows.push(kv("Возраст", u.age != null ? `${u.age} лет` : "не указан"));
+    accRows.push(kv("Почта подтверждена", u.email_confirmed ? "да" : "нет"));
+    accRows.push(kv("Тариф", (u.plan_name || u.plan || "—") +
+      (u.plan_until ? " до " + fmtDate(u.plan_until) : "")));
+  }
+  accRows.push(kv("cid", (u.cid || "—") +
+    (u.cids > 1 ? ` (+${u.cids - 1})` : "")));
+  const ips = (u.ips && u.ips.length) ? u.ips.join(", ") : (u.ip || "—");
+  accRows.push(kv("IP", ips));
+
+  const visitRows = [
+    kv("Первый визит", u.first_visit ? fmtDate(u.first_visit) : "—"),
+    kv("Последний визит", u.last_visit ? fmtDate(u.last_visit) : "—"),
+    kv("Входов всего", fmt(u.visits)),
+    kv("Входов сегодня", fmt(u.visits_today)),
+    kv("Дней с визитами", fmt(u.days)),
+    kv("В среднем в день", u.per_day
+      ? String(u.per_day).replace(".", ",") : "0"),
+  ];
+  const daily = Object.entries(u.daily || {})
+    .sort((a, b) => b[0].localeCompare(a[0])).slice(0, 30);
+  const dailyHtml = daily.length
+    ? `<div class="chips">${daily.map(([d, n]) =>
+        `<span class="tag">${esc(fmtDate(d))} <b>${fmt(n)}</b></span>`
+      ).join("")}</div>`
+    : `<span class="muted">визитов не было</span>`;
+  const evNames = {
+    visit: "визит", tab: "вкладка", test: "тест",
+    buy_click: "клик «купить»", pay: "оплата", signup: "регистрация",
+    export: "экспорт", click: "клик",
+  };
+  const evs = Object.entries(u.events || {}).sort((a, b) => b[1] - a[1]);
+  const evHtml = evs.length
+    ? `<div class="chips">${evs.map(([k, n]) =>
+        `<span class="tag">${esc(evNames[k] || k)} <b>${fmt(n)}</b></span>`
+      ).join("")}</div>`
+    : `<span class="muted">—</span>`;
+
+  const clicks = u.click_targets || [];
+  const clicksHtml = clicks.length
+    ? `<ul>${clicks.slice(0, 15).map((t) =>
+        `<li><b>${esc(t.el)}</b> ×${fmt(t.n)}${
+          t.tab ? ` <span>· ${esc(TAB_NAMES[t.tab] || t.tab)}</span>` : ""
+        }</li>`).join("")}</ul>`
+    : `<span class="muted">кликов не было</span>`;
+  const tabs = u.tabs || [];
+  const tabsHtml = tabs.length
+    ? `<ul>${tabs.map((t) =>
+        `<li>${esc(TAB_NAMES[t.tab] || t.tab)} — <b>${fmt(t.n)}</b></li>`
+      ).join("")}</ul>`
+    : `<span class="muted">—</span>`;
+
+  const srcHtml = (u.sources || []).length
+    ? `<div class="chips">${u.sources.map((s) =>
+        `<span class="tag">${esc(SRC_NAMES[s.src] || s.src)} <b>${
+          fmt(s.n)}</b></span>`).join("")}</div>`
+    : `<span class="muted">—</span>`;
+  const devNames = { phone: "телефон", tablet: "планшет", desktop: "компьютер" };
+  const devHtml = (u.devices || []).length
+    ? `<div class="chips">${u.devices.map((d) =>
+        `<span class="tag">${esc(devNames[d.dev] || d.dev)} <b>${
+          fmt(d.n)}</b></span>`).join("")}</div>`
+    : `<span class="muted">—</span>`;
+
+  const moneyRows = [
+    kv("Оплачено", rub(u.paid_sum || 0) +
+      (u.paid_count ? ` (${u.paid_count})` : "")),
+    kv("Последняя оплата", u.last_payment_at
+      ? fmtDate(u.last_payment_at) : "—"),
+  ];
+  if (u.test_sum) moneyRows.push(kv("Тестовые оплаты", rub(u.test_sum)));
+  const orders = u.orders || [];
+  const ordersHtml = orders.length
+    ? `<ul>${orders.map((o) =>
+        `<li><b>${esc(fmtDate(o.t))}</b> · ${esc(o.plan_name || o.plan || "—")}` +
+        ` · <b>${rub(o.price)}</b> · ${esc(o.status)}` +
+        `${o.test ? " (тест)" : ""}${o.upgrade ? " (доплата)" : ""}</li>`
+      ).join("")}</ul>`
+    : `<span class="muted">оплат не было</span>`;
+
+  return `<tr class="visDetail"><td colspan="${VIS_COLS.length + 1}">
+    <div class="visDet">
+      <div>
+        <h4>Аккаунт и клиент</h4>
+        ${accRows.join("")}
+        <div class="ua">${esc(u.ua || "User-Agent не записан")}</div>
+      </div>
+      <div>
+        <h4>Визиты по дням</h4>
+        ${visitRows.join("")}
+        <div style="margin-top:8px">${dailyHtml}</div>
+        <h4 style="margin-top:12px">События</h4>
+        ${evHtml}
+      </div>
+      <div>
+        <h4>Клики (${fmt(u.clicks || 0)})</h4>
+        ${clicksHtml}
+        <h4 style="margin-top:12px">Вкладки</h4>
+        ${tabsHtml}
+      </div>
+      <div>
+        <h4>Источники и устройства</h4>
+        ${srcHtml}
+        <div style="margin-top:8px">${devHtml}</div>
+        <h4 style="margin-top:12px">Оплаты</h4>
+        ${moneyRows.join("")}
+        ${ordersHtml}
+      </div>
+    </div>
+  </td></tr>`;
+}
+
 // Делегирование: таблица перерисовывается целиком, поэтому слушатель — на
-// контейнере, а не на кнопках.
+// контейнере, а не на кнопках. Здесь же сортировка по заголовку и открытие
+// подробностей по клику на строку.
 $("#visTable").addEventListener("click", async (e) => {
+  const th = e.target.closest("th.sortable");
+  if (th) {
+    const key = th.dataset.sort;
+    if (state.visitors.sort === key) {
+      state.visitors.dir = state.visitors.dir === "asc" ? "desc" : "asc";
+    } else {
+      state.visitors.sort = key;
+      // Числа и даты обычно смотрят сверху вниз: «кто больше» или
+      // «кто свежее». Текст — по алфавиту.
+      const num = ["visits_today", "visits", "days", "per_day", "clicks",
+                   "paid_sum"];
+      state.visitors.dir = num.includes(key) ? "desc" : "asc";
+    }
+    renderVisitors();
+    return;
+  }
   const btn = e.target.closest(".visDel");
   if (!btn) return;
   const email = btn.dataset.email;
@@ -759,6 +1030,18 @@ $("#visTable").addEventListener("click", async (e) => {
   }
 });
 
+// Клик по строке — подробности. Отдельный слушатель, потому что удаление
+// выше обрабатывает свою кнопку и прерывает обработку.
+$("#visTable").addEventListener("click", (e) => {
+  if (e.target.closest(".visDel") || e.target.closest("th.sortable")) return;
+  const row = e.target.closest("tr.visRow");
+  if (!row) return;
+  const key = row.dataset.key;
+  if (state.visitors.open.has(key)) state.visitors.open.delete(key);
+  else state.visitors.open.add(key);
+  renderVisitors();
+});
+
 // Пресеты периода и свой диапазон дат.
 document.querySelectorAll("#visChips .chip").forEach((b) => {
   b.addEventListener("click", () => {
@@ -772,9 +1055,8 @@ document.querySelectorAll("#visChips .chip").forEach((b) => {
     loadVisitors();
   });
 });
-// Взрослые и дети: фильтр по группе аккаунтов. В таблице колонка «возраст»
-// есть, но группы всё равно разделяются — школьный класс даёт всплеск
-// регистраций детей, и в одной таблице они прячут взрослых.
+// Тип посетителя: взрослые, дети, боты, ИИ, гости. Фильтр идёт на сервер,
+// поэтому счётчики карточек пересчитываются вместе с таблицей.
 $("#visWho").addEventListener("click", (e) => {
   const b = e.target.closest(".chip");
   if (!b) return;
@@ -782,6 +1064,11 @@ $("#visWho").addEventListener("click", (e) => {
     x.classList.toggle("on", x === b));
   state.visitors.who = b.dataset.who;
   loadVisitors();
+});
+// Поиск по уже загруженной таблице: почта, имя, IP, cid.
+$("#visSearch").addEventListener("input", (e) => {
+  state.visitors.q = e.target.value;
+  renderVisitors();
 });
 $("#visApply").addEventListener("click", () => {
   state.visitors.from = $("#visFrom").value;
@@ -795,8 +1082,10 @@ $("#visReset").addEventListener("click", () => {
   state.visitors.period = "all";
   state.visitors.from = "";
   state.visitors.to = "";
+  state.visitors.q = "";
   $("#visFrom").value = "";
   $("#visTo").value = "";
+  $("#visSearch").value = "";
   document.querySelectorAll("#visChips .chip").forEach((x) =>
     x.classList.toggle("on", x.dataset.period === "all"));
   loadVisitors();

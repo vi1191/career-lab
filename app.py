@@ -32,6 +32,7 @@ from core import countries                                          # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
 from core import analytics, adminauth, billing                     # noqa: E402
 from core import accounts                                          # noqa: E402
+from core import visitors                                          # noqa: E402
 from core import mailer                                            # noqa: E402
 from core import payments                                          # noqa: E402
 from core import exporter                                          # noqa: E402
@@ -828,7 +829,8 @@ class Handler(BaseHTTPRequestHandler):
             # браузера — иначе воронка всегда пустая.
             cid = str(order.get("cid") or "")
             if analytics.valid_cid(cid):
-                analytics.record("pay", cid, src="")
+                analytics.record("pay", cid, src="",
+                                 uid=order.get("user_id") or "")
             return out
 
     def _order_status(self, order_id: str) -> tuple[int, dict] | None:
@@ -966,8 +968,12 @@ class Handler(BaseHTTPRequestHandler):
             # Визиты владельца не считаем в статистику: консоль должна
             # показывать реальных посетителей, а не заходы администратора
             # и отладки. Проверяем по роли в сессии, а не по флагу фронта.
-            if not accounts.is_owner(self._user()):
-                analytics.record("visit", cid, src=src, dev=dev)
+            user = self._user()
+            if not accounts.is_owner(user):
+                analytics.record("visit", cid, src=src, dev=dev,
+                                 ip=self._ip(),
+                                 ua=self.headers.get("User-Agent") or "",
+                                 uid=(user or {}).get("id") or "")
         self._cid = cid
         return cid, cookie
 
@@ -1573,9 +1579,10 @@ class Handler(BaseHTTPRequestHandler):
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(billing.revenue(days))
         if path == "/api/admin/visitors":
-            # Таблица посетителей: имя, почта, дата регистрации, оплата.
-            # Фильтр по дате регистрации: from/to («ГГГГ-ММ-ДД», включительно)
-            # или period=week|month|year|all. Пустой период — все аккаунты.
+            # Полная таблица посетителей: аккаунты и гости, IP, почта,
+            # визиты по дням, клики, тип (человек/бот/ИИ), оплата и тариф.
+            # Фильтр по периоду активности или регистрации: from/to
+            # («ГГГГ-ММ-ДД», включительно) или period=week|month|year|all.
             frm = str(query.get("from", [""])[0]).strip()
             to = str(query.get("to", [""])[0]).strip()
             period = str(query.get("period", ["all"])[0]).strip().lower()
@@ -1585,27 +1592,10 @@ class Handler(BaseHTTPRequestHandler):
                 back = {"week": 7, "month": 30, "year": 365}[period]
                 frm = (today - timedelta(days=back - 1)).isoformat()
             try:
-                items = accounts.visitors(since=frm, until=to)
+                return self._json(visitors.build(since=frm, until=to,
+                                                 who=who))
             except Exception as exc:
                 return self._fail(exc)
-            # Аккаунт владельца — не посетитель, а администратор. В списке
-            # его не показываем и в счёт не берём: консоль нужна, чтобы
-            # видеть реальных пользователей, а не себя. Иначе владелец
-            # видит собственную строку среди чужих и не может отделить
-            # настоящие регистрации от своей.
-            items = [u for u in items
-                     if (u.get("role") or "user") != "owner"]
-            # Взрослые и дети отдельно: детские аккаунты бесплатны, и в одной
-            # таблице с взрослыми они прячут главную цифру — платят ли
-            # взрослые. Фильтр who=adult|child, счётчики — по всем.
-            if who in ("adult", "child"):
-                items = [u for u in items
-                         if bool(u.get("child")) == (who == "child")]
-            paid = sum(1 for u in items if u["paid"])
-            return self._json({"items": items, "total": len(items),
-                               "paid": paid, "free": len(items) - paid,
-                               "who": who,
-                               "from": frm, "to": to})
         if path == "/api/admin/backups":
             # Только имена и размеры: путь на сервере наружу не нужен.
             items = [{k: v for k, v in it.items() if k != "path"}
@@ -1931,14 +1921,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"profile": prof, "saved": False})
 
         if path == "/api/track":
-            # События с фронта: открыл вкладку, прошёл тест, нажал «купить».
-            # Владельца не считаем — та же причина, что и у визитов: чистая
-            # статистика без админских и отладочных заходов.
+            # События с фронта: открыл вкладку, прошёл тест, нажал «купить»,
+            # кликнул по кнопке. Владельца не считаем — та же причина, что и
+            # у визитов: чистая статистика без админских и отладочных заходов.
             cid = _cookie(self.headers, "kl_cid")
-            if cid and analytics.valid_cid(cid) and not accounts.is_owner(self._user()):
+            user = self._user()
+            if cid and analytics.valid_cid(cid) and not accounts.is_owner(user):
                 analytics.record(str(data.get("ev") or ""), cid,
                                  src=data.get("src"), tab=data.get("tab"),
-                                 id=data.get("id"))
+                                 id=data.get("id"), el=data.get("el"),
+                                 path=data.get("path"),
+                                 ip=self._ip(),
+                                 ua=self.headers.get("User-Agent") or "",
+                                 uid=(user or {}).get("id") or "")
             return self._json({"ok": True})
 
         if DEMO:
@@ -2125,7 +2120,10 @@ class Handler(BaseHTTPRequestHandler):
             # Шаг воронки «нажали купить»: без него конверсия в «Оплатили»
             # всегда 0 % — событие шло только с фронта, а фронт его не писал.
             if analytics.valid_cid(cid) and row["price"] > 0:
-                analytics.record("buy_click", cid, src="")
+                analytics.record("buy_click", cid, src="",
+                                 uid=(user or {}).get("id") or "",
+                                 ip=self._ip(),
+                                 ua=self.headers.get("User-Agent") or "")
 
             url = None
             # Пока ключей ЮKassa нет, честно говорим, что оплатить нечем, и

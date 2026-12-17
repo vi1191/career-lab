@@ -63,6 +63,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | Письма (коды, приглашения, напоминания) | `core/mailer.py` |
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
+| Полная таблица посетителей консоли (аккаунты, гости, боты, клики, оплаты) | `core/visitors.py` (`build`); интерфейс — `web/admin.js` |
+| Журнал событий посещений (визиты, клики, источники) | `core/analytics.py` (`record`, `read_all`, `ua_kind`) |
 | Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
 | Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` — `list_payments`, `snapshot` |
@@ -98,7 +100,9 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/db.py` | `init`, `close_thread` (закрыть соединение этого потока), `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша), `slots_used` / `use_slot` / `reset_slots` (счётчик созданных анкет: удаление место не возвращает) |
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan` (сбрасывает счётчик анкет), `upgrade_plan` (доплата без продления срока), `slots_used`, `use_slot`, `set_birth_date` (дата рождения фиксируется один раз), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite` (только родитель; ребёнок, подключённый к семье, приглашать не может), `family_accept`, `family_decline`, `family_links_count` (предел `FAMILY_MAX_LINKS`), `family_state`, `family_children`, `family_can_view`, `family_unlink` |
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
-| `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`, пометка тестового заказа при `KL_TEST_PRICE`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid`; комиссия: `fee_rate` (ставка из файла `fees.json` в папке данных), `set_fee_rate`, `fee_of` (округление вверх до рубля), `net_of` («на руки») |
+| `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`, пометка тестового заказа при `KL_TEST_PRICE`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid`, `read_all` (все заказы за всё время); комиссия: `fee_rate` (ставка из файла `fees.json` в папке данных), `set_fee_rate`, `fee_of` (округление вверх до рубля), `net_of` («на руки») |
+| `core/visitors.py` | `build` (сводная таблица посетителей: аккаунты + гости, клики, оплаты, тип человек/бот/ИИ), `KIND_LABELS` |
+| `core/analytics.py` | `record` (событие visit/tab/test/click/buy_click/pay/signup/export с ip, ua, uid), `read_all` (все события), `ua_kind` (бот/ИИ/человек), `summary` |
 | `core/audience.py` | `summary` (взрослые и дети раздельно, регистрации по дням, взрослые без оплаты), `LOW_CONVERSION` (порог тревоги) |
 | `core/alerts.py` | `expiring`, `abandoned`, `alerts` (включая тревогу «взрослые приходят, но не платят»), `feed`, `overview` (деньги с комиссией, `audience`) |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
@@ -125,7 +129,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
-| Утилиты | `apiFail`, `notify`, `download`, `track`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight` |
+| Утилиты | `apiFail`, `notify`, `download`, `track`, `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight` |
 
 `web/account.js` (~1430 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 
@@ -144,7 +148,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Загрузка и вход | `trySession`, `load`, `render` |
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `renderAlerts`, `renderAudience`, `renderExpiring`, `renderAbandoned`, `renderFeed` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
-| Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rows`, `cards`, `barRows`, `chart` |
+| Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
 

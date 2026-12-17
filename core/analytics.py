@@ -1,15 +1,22 @@
 """Анонимная статистика: кто заходил, что смотрел, где остановился.
 
-Принцип: персональных данных нет. Ни IP, ни имени, ни точного браузера —
-только случайный номер в cookie, который нельзя связать с человеком.
-Поэтому журнал не подпадает под 152-ФЗ и его можно вести без согласия.
+Принцип: у посетителя нет имени — только случайный номер в cookie.
+Для консоли владельца дополнительно пишутся IP и User-Agent: без них
+нельзя отличить бота от человека и увидеть, откуда пришёл гость.
+Персональных данных в журнале нет (ни имени, ни почты), поэтому он
+не подпадает под 152-ФЗ; IP и UA видит только владелец в консоли.
 
 Формат: одна строка — одно событие, файл на месяц.
 
     data/analytics/events-2026-12.jsonl
 
     {"t": "2026-12-07T14:03:11", "cid": "a1b2c3", "ev": "visit",
-     "src": "vk", "dev": "phone", "tab": ""}
+     "src": "vk", "dev": "phone", "tab": "", "ip": "1.2.3.4",
+     "ua": "Mozilla/5.0 …", "uid": "7"}
+
+`uid` — номер аккаунта, если человек вошёл: по нему события гостя
+связываются с его строкой в таблице посетителей. `el` и `path` —
+куда кликнули (событие `click`).
 
 Append-only: строки только дописываются, никогда не перезаписываются.
 Это делает запись безопасной при параллельных запросах — в отличие от
@@ -34,13 +41,14 @@ ANALYTICS = os.path.join(DATA, "analytics")
 
 # События, которые мы понимаем. Всё остальное отбрасываем: иначе через
 # /api/track можно набить журнал мусором.
-EVENTS = {"visit", "tab", "test", "buy_click", "pay", "signup", "export"}
+EVENTS = {"visit", "tab", "test", "buy_click", "pay", "signup", "export",
+          "click"}
 
 # Метки источников: короткие, чтобы не раздувать журнал.
 SOURCES = {"vk", "tg", "yandex", "google", "direct", "other", "school"}
 
 TABS = {"profile", "tests", "portrait", "professions", "people",
-        "matrix", "cosmos"}
+        "matrix", "cosmos", "plans"}
 
 _LOCK = threading.Lock()
 
@@ -80,16 +88,26 @@ def _append(line: str, when: datetime | None = None):
             os.close(fd)
 
 
+# Поля события и их предел длины. IP короткий, User-Agent длинный, а
+# «куда кликнули» — среднее: всё обрезается, чтобы одна строка журнала
+# не раздувалась. uid — номер аккаунта (строкой, чтобы не терять ведущие
+# нули и не завязываться на тип).
+_FIELDS = {
+    "src": 40, "dev": 40, "tab": 40, "id": 40, "from": 40, "to": 40,
+    "days": 40, "ip": 45, "ua": 200, "uid": 12, "path": 100, "el": 80,
+}
+
+
 def record(ev: str, cid: str, **props):
     """Записать событие. Лишние поля отбрасываются, значения укорачиваются."""
     if ev not in EVENTS or not valid_cid(cid):
         return False
     row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "cid": cid, "ev": ev}
-    for key in ("src", "dev", "tab", "id", "from", "to", "days"):
+    for key, limit in _FIELDS.items():
         val = props.get(key)
         if val in (None, ""):
             continue
-        row[key] = str(val)[:40]
+        row[key] = str(val)[:limit]
     if row.get("src") and row["src"] not in SOURCES:
         row["src"] = "other"
     if row.get("tab") and row["tab"] not in TABS:
@@ -136,6 +154,62 @@ def read_range(days: int = 30) -> list[dict]:
             year += 1
     cut = first.isoformat()
     return [r for r in rows if r["t"][:10] >= cut]
+
+
+def read_all() -> list[dict]:
+    """Все события из всех месячных журналов, от старых к новым.
+
+    Нужно таблице посетителей: она показывает гостей за всё время, а не
+    только за последний месяц. Файлы читаются по порядку имён, поэтому
+    события идут хронологически.
+    """
+    if not os.path.isdir(ANALYTICS):
+        return []
+    rows: list[dict] = []
+    for name in sorted(os.listdir(ANALYTICS)):
+        m = re.match(r"^events-(\d{4})-(\d{2})\.jsonl$", name)
+        if not m:
+            continue
+        rows.extend(_read_month(int(m.group(1)), int(m.group(2))))
+    return rows
+
+
+# Кто перед нами: человек, поисковый бот, ИИ-краулер или непонятно кто.
+# Списки короткие и узнаваемые: цель — пометить в консоли, а не дать
+# стопроцентную классификацию.
+_RE_AI = re.compile(
+    r"(gptbot|chatgpt|oai-searchbot|openai|claudebot|claude-web|anthropic|"
+    r"perplexity|ccbot|commoncrawl|google-extended|googleother|bytespider|"
+    r"bytedance|yandexgpt|copilot|gemini|meta-externalagent|amazonbot|"
+    r"applebot-extended|mistral|cohere|ai2bot|deepseek|qwen)", re.I)
+_RE_BOT = re.compile(
+    r"(bot|spider|crawl|slurp|scrape|curl|wget|python-requests|python-urllib|"
+    r"go-http-client|okhttp|apache-httpclient|libwww|java/|httpclient|"
+    r"headlesschrome|phantomjs|selenium|puppeteer|playwright|lighthouse|"
+    r"pagespeed|facebookexternalhit|telegrambot|whatsapp|discordbot|"
+    r"twitterbot|linkedinbot|pinterestbot|redditbot|embedly|quora|monitor|"
+    r"checker|scanner|nikto|nmap|masscan|zgrab|sqlmap|nessus|acunetix)", re.I)
+_RE_BROWSER = re.compile(
+    r"(mozilla|chrome|safari|firefox|edg/|opera|android|iphone|ipad|"
+    r"yabrowser)", re.I)
+
+
+def ua_kind(ua: str) -> str:
+    """Тип клиента по User-Agent: ai | bot | human | other.
+
+    Пустой UA — «other»: старые события писались без него, и называть
+    такого гостя человеком было бы враньём.
+    """
+    u = (ua or "").strip()
+    if not u:
+        return "other"
+    if _RE_AI.search(u):
+        return "ai"
+    if _RE_BOT.search(u):
+        return "bot"
+    if _RE_BROWSER.search(u):
+        return "human"
+    return "other"
 
 
 # ------------------------------------------------------------------ сводка

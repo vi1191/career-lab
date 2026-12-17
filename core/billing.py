@@ -324,6 +324,23 @@ def read_range(days: int = 90) -> list[dict]:
     return rows
 
 
+def read_all() -> list[dict]:
+    """Все заказы из всех месячных журналов, от старых к новым.
+
+    Нужно таблице посетителей: оплата за всё время, а не только за
+    последние месяцы. Файлы читаются по порядку имён — хронологически.
+    """
+    if not os.path.isdir(ORDERS):
+        return []
+    rows: list[dict] = []
+    for name in sorted(os.listdir(ORDERS)):
+        m = re.match(r"^orders-(\d{4})-(\d{2})\.jsonl$", name)
+        if not m:
+            continue
+        rows.extend(_read_month(int(m.group(1)), int(m.group(2))))
+    return rows
+
+
 def latest_state(rows: list[dict]) -> dict[str, dict]:
     """Последнее состояние каждого заказа: журнал говорит только «что было»."""
     state: dict[str, dict] = {}

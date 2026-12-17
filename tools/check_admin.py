@@ -11,9 +11,11 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 
 from playwright.sync_api import sync_playwright
 
@@ -54,7 +56,7 @@ def register_with_profile(srv: "_harness.Server") -> None:
     check(code == 200 and j.get("user", {}).get("role") == "owner",
           "первый аккаунт — владелец")
 
-    code, j, cookie = _harness.call(
+    code, j, auth_cookie = _harness.call(
         "/api/auth/register",
         {"email": EMAIL, "password": PASSWORD, "name": "Прося",
          "birth_date": "1995-05-05", "consent_data": 1})
@@ -63,11 +65,43 @@ def register_with_profile(srv: "_harness.Server") -> None:
     # До подтверждения почты анкета не сохраняется — а проверять удаление
     # нужно на аккаунте, где есть что удалять.
     _harness.activate(srv.db, EMAIL, plan="adult", days=30)
-    code, j, _ = _harness.call(
+    code, j, cookie = _harness.call(
         "/api/profiles",
         {"name": "Прося", "date": "1995-05-05", "time": "14:00",
-         "place": "Москва", "lat": 55.75, "lon": 37.62}, cookie=cookie)
+         "place": "Москва", "lat": 55.75, "lon": 37.62}, cookie=auth_cookie)
     check(code == 200, f"анкета сохранена (удаляем не пустой аккаунт; код {code})")
+    return auth_cookie
+
+
+def write_fake_events(srv: "_harness.Server") -> None:
+    """Подложить журнал аналитики: бот, ИИ-краулер и гость-человек с кликом.
+
+    Консоль обязана различать их по User-Agent, а не показывать всех
+    «посетителями» подряд. Файл пишется в папку данных сервера набора.
+    """
+    now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    month = datetime.now().strftime("%Y-%m")
+    d = os.path.join(srv.dir, "analytics")
+    os.makedirs(d, exist_ok=True)
+    human = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+             "AppleWebKit/537.36 Chrome/120.0 Safari/537.36")
+    rows = [
+        {"t": now, "cid": "aaaaaaaaaaaaaaaa", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.9.1",
+         "ua": "Mozilla/5.0 (compatible; YandexBot/3.0)"},
+        {"t": now, "cid": "bbbbbbbbbbbbbbbb", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.9.2",
+         "ua": "Mozilla/5.0 (compatible; GPTBot/1.0)"},
+        {"t": now, "cid": "cccccccccccccccc", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.9.3", "ua": human},
+        {"t": now, "cid": "cccccccccccccccc", "ev": "click",
+         "src": "direct", "tab": "profile", "ip": "9.9.9.3", "ua": human,
+         "el": "button#save «Сохранить профиль»", "path": "/"},
+    ]
+    with open(os.path.join(d, f"events-{month}.jsonl"), "a",
+              encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
 def main() -> int:
@@ -177,7 +211,32 @@ def _run(srv: "_harness.Server") -> int:
               "блок резервных копий не пустой")
 
         # ------------------------------------------------------- удаление
-        register_with_profile(srv)
+        user_cookie = register_with_profile(srv)
+        # Настоящие визит и клик: сервер обязан записать IP, User-Agent и
+        # привязать события к аккаунту по uid, а гостя — к его cid.
+        ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+              "AppleWebKit/537.36 Chrome/120.0 Safari/537.36")
+        code, _, cid_cookie, _ = _harness.call(
+            "/", cookie=user_cookie, forwarded="203.0.113.7",
+            headers_extra={"User-Agent": ua}, raw=True)
+        check(code == 200 and "kl_cid=" in cid_cookie,
+              "главная выдала cookie посетителя")
+        _harness.call(
+            "/api/track",
+            {"ev": "click", "tab": "profile",
+             "el": "button#save «Сохранить профиль»", "path": "/"},
+            cookie=user_cookie + "; " + cid_cookie,
+            forwarded="203.0.113.7", headers_extra={"User-Agent": ua})
+        _, _, guest_cookie, _ = _harness.call(
+            "/", forwarded="203.0.113.8",
+            headers_extra={"User-Agent": ua}, raw=True)
+        _harness.call(
+            "/api/track",
+            {"ev": "click", "tab": "tests",
+             "el": "button#start «Начать тест»", "path": "/"},
+            cookie=guest_cookie, forwarded="203.0.113.8",
+            headers_extra={"User-Agent": ua})
+        write_fake_events(srv)
 
         page.click('button[data-tab="visitors"]')
         page.wait_for_timeout(1200)
@@ -201,6 +260,56 @@ def _run(srv: "_harness.Server") -> int:
               "взрослый не попадает в список детей")
         page.click('#visWho .chip[data-who=""]')
         page.wait_for_timeout(1000)
+
+        # --------------------------------------------- полная аналитика
+        # Таблица показывает не только аккаунты: бот и ИИ-краулер
+        # помечаются по User-Agent, гость виден без регистрации.
+        vis = page.inner_text("#visTable")
+        check(page.locator('#visTable th.sortable').count() >= 6,
+              "колонки таблицы сортируемые")
+        check("взрослый" in vis, "возрастная группа видна в колонке «Тип»")
+        check("бот" in vis and "ИИ-бот" in vis,
+              "бот и ИИ распознаны по User-Agent")
+        check("человек (гость)" in vis, "гость без регистрации виден")
+        # Сортировка: клик по заголовку помечает колонку и не ломает таблицу.
+        page.click('#visTable th[data-sort="visits"]')
+        page.wait_for_timeout(400)
+        check(page.locator('#visTable th[data-sort="visits"].on').count() == 1,
+              "сортировка по визитам включилась")
+        # Подробности: клик по строке раскрывает визиты, клики и заказы.
+        page.click('#visTable tr.visRow')
+        page.wait_for_timeout(400)
+        det = (page.inner_text('#visTable tr.visDetail')
+               if page.locator('#visTable tr.visDetail').count() else "")
+        det_up = det.upper()
+        check("ВИЗИТЫ ПО ДНЯМ" in det_up and "КЛИКИ" in det_up,
+              f"строка раскрывает подробности ({det[:60]})")
+        # Поиск по cid гостя оставляет только его строку.
+        page.fill('#visSearch', "cccccccccccccccc")
+        page.wait_for_timeout(400)
+        searched = page.inner_text('#visTable')
+        check("человек (гость)" in searched and EMAIL not in searched,
+              "поиск сужает таблицу до найденного")
+        page.fill('#visSearch', "")
+        page.wait_for_timeout(300)
+
+        # API-сверка: визит и клик дошли с IP/UA, аккаунт связан по uid,
+        # гость — по cid. Это то, что таблица не покажет текстом строки.
+        code, j, _ = _harness.call("/api/admin/visitors",
+                                   cookie=admin_cookie(page))
+        items = j.get("items", [])
+        acc = next((x for x in items if x.get("email") == EMAIL), {})
+        check(acc.get("ip") == "203.0.113.7" and acc.get("visits") == 1,
+              f"визит аккаунта записал IP и привязался к uid "
+              f"({acc.get('ip')}, {acc.get('visits')})")
+        tgts = acc.get("click_targets") or []
+        check(acc.get("clicks") == 1 and tgts
+              and "button#save" in tgts[0].get("el", ""),
+              "клик записался с целью и привязался к аккаунту")
+        guest = next((x for x in items if not x.get("registered")
+                      and x.get("ip") == "203.0.113.8"), {})
+        check(guest.get("kind") == "human" and guest.get("clicks") == 1,
+              "гость без регистрации записан с IP, кликом и типом «человек»")
 
         page.click(f'button.visDel[data-email="{EMAIL}"]')
         page.wait_for_timeout(1200)

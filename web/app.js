@@ -138,12 +138,14 @@ function download(url) {
   window.location.href = url;
 }
 
-// Аналитика: анонимный номер посетителя в cookie, ни имени, ни IP.
-// Отправляем через sendBeacon: он переживает переход на другую страницу
-// и не оставляет в журнале оборванных запросов. Если браузер старый —
-// обычный fetch, тоже молча.
-function track(ev, tab) {
-  const payload = JSON.stringify({ ev, tab });
+// Аналитика: анонимный номер посетителя в cookie; IP и User-Agent
+// сервер добавляет сам. Отправляем через sendBeacon: он переживает переход
+// на другую страницу и не оставляет в журнале оборванных запросов. Если
+// браузер старый — обычный fetch, тоже молча. props — дополнительные поля
+// события (например, куда кликнули: el).
+function track(ev, tab, props) {
+  const body = Object.assign({ ev, tab, path: location.pathname }, props || {});
+  const payload = JSON.stringify(body);
   try {
     if (navigator.sendBeacon) {
       const blob = new Blob([payload], { type: "application/json" });
@@ -158,6 +160,42 @@ function track(ev, tab) {
     }).catch(() => {});
   } catch (_) { /* старый браузер */ }
 }
+
+// Подпись клика для журнала: кнопка, ссылка, вкладка, чип. Текст обрезаем,
+// чтобы журнал не раздувался, а у ссылки оставляем адрес.
+const clickLabel = (target) => {
+  if (!target || typeof target.closest !== "function") return "";
+  const el = target.closest(
+    "button, a, [role='button'], .tab, .chip, .dirRow, summary");
+  if (!el) return "";
+  const tag = el.tagName.toLowerCase();
+  const id = el.id ? "#" + el.id : "";
+  const text = String(el.innerText || el.getAttribute("aria-label")
+    || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 40);
+  let href = "";
+  if (tag === "a" && el.getAttribute("href")) {
+    href = " → " + el.getAttribute("href").slice(0, 40);
+  }
+  return (tag + id + (text ? " «" + text + "»" : "") + href).slice(0, 80);
+};
+
+// Клики: сколько и куда нажимают посетители. Один слушатель на документ в
+// фазе перехвата — не мешает обработчикам кнопок и не теряет клики.
+function bindClickTracking() {
+  if (window.__klClicksBound) return;
+  window.__klClicksBound = true;
+  document.addEventListener("click", (e) => {
+    const label = clickLabel(e.target);
+    if (!label) return;
+    const hit = e.target.closest(
+      "button, a, [role='button'], .tab, .chip, .dirRow, summary");
+    const cur = document.querySelector(".tab.on");
+    const tab = (hit && hit.dataset && hit.dataset.view)
+      || (cur && cur.dataset && cur.dataset.view) || "";
+    track("click", tab, { el: label, path: location.pathname.slice(0, 80) });
+  }, true);
+}
+bindClickTracking();
 
 const state = {
   profileId: localStorage.getItem("careerlab.profile") || null,
