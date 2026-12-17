@@ -228,6 +228,10 @@ button {
 }
 
 button.primary { background: var(--accent); color: #04121f; margin-top: 3px; }
+/* «Компактная» главная кнопка — по размеру подписи, а не во всю ширину:
+   во вкладке «Семья» кнопка «Добавить человека» во всю ширину блока
+   перетягивала внимание с приглашения ребёнка. */
+button.primary.compact { width: auto; padding: 9px 15px; font-size: 13.5px; }
 button.primary:hover { filter: brightness(1.08); }
 button.primary:disabled { opacity: .55; cursor: default; }
 
@@ -559,6 +563,22 @@ table.sens td:first-child { color: inherit; width: auto; }
 
 /* ------------------------------------------------------------ tests */
 
+/* «Зачем проходить»: три коротких ответа до карточек с наборами. */
+.testsWhy {
+  display: grid; gap: 8px; margin: 0 0 14px;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+}
+.testsWhy .whyItem {
+  padding: 9px 12px; border-radius: 0 10px 10px 0;
+  border-left: 3px solid var(--accent);
+  background: rgba(56, 189, 248, .06);
+  font-size: 11.5px; color: var(--muted); line-height: 1.55;
+}
+.testsWhy .whyItem b {
+  display: block; margin-bottom: 3px;
+  font-size: 12px; color: var(--text);
+}
+
 .testCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 11px; }
 
 .testCard {
@@ -750,6 +770,25 @@ table.sens td:first-child { color: inherit; width: auto; }
   background: rgba(10, 15, 28, .82); backdrop-filter: blur(10px);
   border: 1px solid var(--line); border-radius: 14px;
 }
+/* Обёртка нужна только чтобы поставить стрелку «ещё» поверх навигации. */
+.ptNavWrap { position: relative; }
+/* На телефоне навигация прокручивается вбок, и без подсказки человек не
+   знает, что справа ещё есть группы. Вместо значка поверх вкладки — плавное
+   затемнение правого края: текст вкладки под ним гаснет, а стрелка остаётся
+   читаемой. Элемент исчезает, когда до конца докрутили. */
+.ptNavMore {
+  display: none; position: absolute; right: 0; top: 0; bottom: 0;
+  /* Навигация липкая с z-index 5 — без своего z-index затемнение уходит
+     под неё и подсказки не видно. */
+  z-index: 6;
+  width: 52px; align-items: center; justify-content: flex-end;
+  padding-right: 11px; box-sizing: border-box;
+  border-radius: 0 14px 14px 0;
+  background: linear-gradient(90deg, rgba(10, 15, 28, 0),
+              rgba(10, 15, 28, .96) 62%);
+  color: var(--accent); font-size: 16px; font-weight: 700;
+  pointer-events: none;
+}
 
 .ptTab {
   display: flex; align-items: center; gap: 9px;
@@ -917,6 +956,7 @@ table.sens td:first-child { color: inherit; width: auto; }
   .ptTab { flex: none; white-space: nowrap; padding: 8px 10px; gap: 6px; }
   .ptTabLabel { font-size: 12px; }
   .ptTabCount { margin-left: 2px; }
+  .ptNavMore { display: flex; }
 }
 
 .disclaimer {

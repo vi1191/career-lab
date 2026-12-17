@@ -219,7 +219,9 @@ const state = {
   countries: [],
   countryIndex: {},   // название (нижний регистр) -> ISO-код
   countryCities: {},
-  glossary: {},
+  // null, а не {}: пустой объект «правдив», и проверка `if (!state.glossary)`
+  // не грузила подсказки вовсе — все тексты из справочника молча пропадали.
+  glossary: null,
   tests: {},
   testList: null,
   // Анкета гостя: то, что он заполнил до регистрации. Сохраняем исходные
@@ -371,7 +373,7 @@ function renderHero(p) {
   gauge.className = "gauge";
   gauge.innerHTML =
     `<div class="gauge-ring has-tip" style="--p:${p.confidence}"` +
-    `${tip("Согласованность", g("misc", "consistency"))}>` +
+    `${tip("Согласованность слоёв", g("misc", "consistency"))}>` +
     `<span>${p.confidence}</span></div>
      <div class="gauge-cap">согласованность<br>слоёв данных</div>`;
 
@@ -1123,6 +1125,13 @@ function renderPortrait(pt) {
   nav.className = "ptNav";
   nav.setAttribute("role", "tablist");
   nav.setAttribute("aria-label", "Разделы портрета");
+  // На телефоне навигация прокручивается вбок, и без подсказки человек
+  // не знает, что справа ещё есть группы. Стрелка живёт рядом с навигацией
+  // и исчезает, когда до конца докрутили.
+  const more = document.createElement("div");
+  more.className = "ptNavMore";
+  more.setAttribute("aria-hidden", "true");
+  more.textContent = "›";
   const panel = document.createElement("div");
   panel.className = "ptPanel";
   panel.id = "ptPanel";
@@ -1166,7 +1175,24 @@ function renderPortrait(pt) {
     buttons.push(b);
   });
   c.appendChild(nav);
+  // Стрелка «ещё» кладётся после навигации и наезжает на её правый край
+  // (см. .ptNavMore): это не вкладка, а подсказка, что вбок есть продолжение.
+  const navWrap = document.createElement("div");
+  navWrap.className = "ptNavWrap";
+  navWrap.appendChild(nav);
+  navWrap.appendChild(more);
+  c.appendChild(navWrap);
   c.appendChild(panel);
+
+  const paintMore = () => {
+    const overflow = nav.scrollWidth - nav.clientWidth;
+    const left = nav.scrollLeft;
+    more.hidden = overflow <= 2 || left >= overflow - 4;
+  };
+  nav.addEventListener("scroll", paintMore, { passive: true });
+  window.addEventListener("resize", paintMore);
+  // Показываем после того, как вкладки получили свою ширину.
+  requestAnimationFrame(paintMore);
 
   // Выбранную группу запоминаем: возврат на вкладку не должен сбрасывать
   // человека в начало, если он читал, например, «Учёбу и профессию».
@@ -1383,12 +1409,34 @@ function renderPortraitCheck(pt) {
       b.setAttribute("aria-pressed", nowOn ? "true" : "false");
       try { localStorage.setItem(key, JSON.stringify(picked)); } catch (_) {}
       paint();
+      // Кнопка сброса создаётся ниже — ищем её в момент клика, а не в замыкании.
+      const rst = el.querySelector(".ptCheckReset");
+      if (rst) rst.hidden = !picked.length;
     };
     wrap.appendChild(b);
   });
   el.appendChild(wrap);
   paint();
   el.appendChild(status);
+
+  // Сброс: отметки живут только в этом браузере, и стереть их больше
+  // негде — без кнопки человек остаётся с чужим «отмечено» навсегда.
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "ghost ptCheckReset";
+  reset.textContent = "сбросить отметки";
+  reset.hidden = !picked.length;
+  reset.onclick = () => {
+    picked = [];
+    try { localStorage.removeItem(key); } catch (_) {}
+    el.querySelectorAll(".ptCheckChip").forEach((b) => {
+      b.classList.remove("on");
+      b.setAttribute("aria-pressed", "false");
+    });
+    reset.hidden = true;
+    paint();
+  };
+  el.appendChild(reset);
   return el;
 }
 
@@ -1414,6 +1462,9 @@ function renderPortraitSection(s) {
   if (s.paragraphs && s.paragraphs.length) {
     body.innerHTML += s.paragraphs.map((x, i) => {
       const cls = pCls(i);
+      // Сервер вставляет сюда <b> и <span class='ptScore'> намеренно,
+      // поэтому текст берётся как есть: экранирование клиентски ломало
+      // вёрстку. Пользовательские поля (имя, город) сервер экранирует сам.
       return `<p${cls ? ` class="${cls}"` : ""}>${x}</p>`;
     }).join("");
   }

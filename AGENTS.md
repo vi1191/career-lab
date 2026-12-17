@@ -129,7 +129,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
-| Утилиты | `apiFail`, `notify`, `download`, `track`, `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight` |
+| Утилиты | `apiFail`, `notify`, `download`, `track`, `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight`, `esc` (полное экранирование текста) |
 
 `web/account.js` (~1430 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 
@@ -273,6 +273,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_teaser.py         # тизер «Темп и сила»: полоски наверху, оговорок нет
+.venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, сброс отметок, стрелка «ещё»
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
 .venv\Scripts\python.exe tools\check_admin.py          # консоль в браузере: обзор, комиссия, фильтр взрослых и детей

@@ -1,0 +1,154 @@
+"""Понятность интерфейса: подсказки, описания, отметки портрета.
+
+Зачем. Три места, где человек спотыкается молча:
+  * цифра в кружке на вкладке «Профиль» — что она значит, было видно
+    только из глоссария, а подсказка на кольце не работала вовсе:
+    `state.glossary` лежал пустым объектом, и `if (!state.glossary)`
+    никогда не срабатывал;
+  * вкладка «Тесты» рассказывала, сколько в наборах утверждений, но не
+    зачем их проходить и что это даст;
+  * отметки самопроверки в портрете нельзя было стереть, а на телефоне
+    не было видно, что групп больше, чем влезает в навигацию.
+
+Запуск:
+    .venv\\Scripts\\python.exe tools\\check_ux.py
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _harness import Server, call, check, set_base, summary  # noqa: E402
+
+
+def main() -> int:
+    # Локальный режим: аккаунты не нужны, проверяем только вёрстку.
+    with Server("ux", multiuser=False) as srv:
+        set_base(srv.base)
+        code, prof, _ = call("/api/profiles", {
+            "name": "Подсказки", "date": "1991-04-11", "time": "12:00",
+            "place": "Москва", "lat": 55.75, "lon": 37.62, "utc": 3})
+        pid = (prof or {}).get("id")
+        check(code == 200 and pid, f"анкета создана (код {code})")
+        if not pid:
+            return summary("понятность интерфейса")
+
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900},
+                                      locale="ru-RU")
+            ctx.add_init_script(
+                "localStorage.setItem('careerlab.profile', %s);"
+                % json.dumps(pid))
+            page = ctx.new_page()
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            # --------------------------------------- цифра в кружке
+            page.goto(srv.base + "/?show=profile", wait_until="networkidle")
+            page.wait_for_selector(".gauge-ring", timeout=20000)
+            ring = page.eval_on_selector(
+                ".gauge-ring", "el => ({tip: el.dataset.tip || '',"
+                " h: el.dataset.tipH || ''})")
+            check(len(ring["tip"]) > 40,
+                  f"у цифры есть описание ({ring['tip'][:40]}…)")
+            check(ring["h"] == "Согласованность слоёв",
+                  f"заголовок подсказки называет цифру ({ring['h']})")
+            page.hover(".gauge-ring")
+            page.wait_for_selector("#tip.on", timeout=5000)
+            shown = page.inner_text("#tip")
+            check("одна и то же" in shown or "расходятся" in shown,
+                  "при наведении описание действительно показывается")
+            page.mouse.move(5, 5)
+            page.wait_for_timeout(200)
+
+            # Кнопка «Добавить человека» — компактная: во всю ширину блока
+            # она читалась как главное действие вкладки «Семья» и спорила
+            # с приглашением ребёнка. Вкладка в локальном режиме скрыта,
+            # поэтому показываем её только чтобы измерить вёрстку.
+            nb = page.evaluate("""() => {
+                const v = document.getElementById('view-people');
+                const was = v.className;
+                v.className = 'view';
+                const el = document.getElementById('newProfileBtn');
+                const r = el.getBoundingClientRect();
+                const out = {w: r.width, full: el.parentElement.clientWidth};
+                v.className = was;
+                return out;
+            }""")
+            check(nb["w"] < nb["full"] * 0.6,
+                  f"«Добавить человека» не на всю ширину "
+                  f"({nb['w']:.0f} из {nb['full']})")
+
+            # --------------------------------------- вкладка «Тесты»
+            page.goto(srv.base + "/?show=tests", wait_until="networkidle")
+            page.wait_for_selector(".testsWhy", timeout=20000)
+            items = page.locator(".testsWhy .whyItem")
+            check(items.count() == 3,
+                  f"блок «зачем» из трёх пунктов (получено {items.count()})")
+            text = page.inner_text(".testsWhy")
+            for word in ("Зачем", "Что даст", "Как проходить"):
+                check(word in text, f"в блоке есть «{word}»")
+            check(len(text) < 900, f"блок короткий, не простыня ({len(text)} зн.)")
+
+            # --------------------------------------- портрет: отметки
+            page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
+            page.wait_for_selector("#ptPanel .ptCheckChip", timeout=20000)
+            # Сервер сам вкладывает в абзацы <b> и <span class='ptScore'>.
+            # Если клиент начнёт экранировать абзацы целиком, теги проступят
+            # в текст — это видно по буквальному «<b>» в панели.
+            body = page.inner_text("#ptPanel")
+            check("<b>" not in body and "<span" not in body,
+                  "разметка портрета не проступает текстом")
+            check(page.locator("#ptPanel b").count() > 0,
+                  "жирные акценты в абзацах отрисованы как разметка")
+            chip = page.locator("#ptPanel .ptCheckChip").first
+            chip.click()
+            page.wait_for_timeout(200)
+            check(chip.get_attribute("aria-pressed") == "true",
+                  "отметка самопроверки ставится")
+            reset = page.locator("#ptPanel .ptCheckReset")
+            check(reset.count() == 1 and reset.is_visible(),
+                  "появился способ сбросить отметки")
+            reset.click()
+            page.wait_for_timeout(200)
+            check(page.locator("#ptPanel .ptCheckChip.on").count() == 0,
+                  "сброс снимает отметки")
+            check(page.eval_on_selector(
+                "#ptPanel .ptCheckReset", "el => el.hidden"),
+                "после сброса кнопка убирается")
+            saved = page.evaluate(
+                "id => localStorage.getItem('careerlab.ptCheck.' + id)", pid)
+            check(saved in ("", "[]", None),
+                  f"в браузере не осталось отметок ({saved})")
+
+            # --------------------------------------- телефон: стрелка «ещё»
+            page.set_viewport_size({"width": 380, "height": 780})
+            page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
+            page.wait_for_selector(".ptNav", timeout=20000)
+            page.wait_for_timeout(300)
+            more = page.locator(".ptNavMore")
+            check(more.count() == 1 and more.is_visible(),
+                  "на телефоне видно, что группы продолжаются вбок")
+            # На широком экране навигация влезает целиком — стрелка не нужна.
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
+            page.wait_for_selector(".ptNav", timeout=20000)
+            page.wait_for_timeout(300)
+            check(not page.eval_on_selector(
+                ".ptNavMore", "el => getComputedStyle(el).display !== 'none'"),
+                "на широком экране стрелка «ещё» не показывается")
+
+            check(not errors, f"ошибок страницы нет: {errors[:2]}")
+            browser.close()
+
+    return summary("понятность интерфейса")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

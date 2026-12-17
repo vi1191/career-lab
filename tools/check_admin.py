@@ -278,6 +278,21 @@ def _run(srv: "_harness.Server") -> int:
         check(page.locator('#visTable th.sortable').count() >= 6,
               "колонки таблицы сортируемые")
         check("взрослый" in vis, "возрастная группа видна в колонке «Тип»")
+        # Ширина: все 13 столбцов должны влезать без горизонтальной полосы.
+        # Раньше это ловили руками через scrollWidth; теперь проверка держит
+        # уплотнение таблицы на каждом прогоне (и на узком экране тоже).
+        for width in (1024, 1280, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(250)
+            box = page.eval_on_selector(
+                "#visTable",
+                "el => ({sw: el.scrollWidth, cw: el.clientWidth,"
+                " cols: el.querySelectorAll('thead th').length})")
+            check(box["cols"] >= 13 and box["sw"] <= box["cw"] + 1,
+                  f"таблица на {width} px без прокрутки "
+                  f"({box['sw']}/{box['cw']}, столбцов {box['cols']})")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.wait_for_timeout(250)
         # Подписи в таблице короткие (полные — в подробностях строки),
         # поэтому тип проверяем по классу пилюли, а не по тексту.
         check(page.locator('#visTable .pill.human').count() >= 1,

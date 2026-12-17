@@ -1127,10 +1127,17 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     name = prof.get("name", {})
 
     # Имя и город приходят из ввода человека: в HTML-полях (summary, details)
-    # они экранируются, чтобы «<» не ломал вёрстку. В headline имя уходит
-    # через textContent — там всё в безопасности.
+    # они экранируются, чтобы «<» не ломал вёрстку. Клиент вставляет эти
+    # строки как HTML намеренно — сервер сам вложил там <b> и
+    # <span class='ptScore'>, поэтому экранировать на клиенте нельзя:
+    # защита ровно здесь, у каждого пользовательского поля.
+    # headline имя уходит через textContent — там всё в безопасности.
     name_html = html.escape(str(birth.get("name", "")))
     place_html = html.escape(str(birth.get("place", "")))
+    # Время и дата проходят через валидацию (ЧЧ:ММ, ГГГГ-ММ-ДД), но
+    # экранируем их же: цена мала, а «поле, которое однажды станет
+    # свободным текстом» не сломает вёрстку молча.
+    time_html = html.escape(str(birth.get("time", "")))
     conf = traits.get("confidence") or prof.get("confidence") or 0
 
     sun_sign = sky.get("sun", {}).get("sign", "—")
@@ -1174,7 +1181,7 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     details = []
 
     details.append(
-        f"<b>Откуда числа.</b> Ты родился {birth['date']} в {birth['time']} "
+        f"<b>Откуда числа.</b> Ты родился {birth['date']} в {time_html} "
         f"в городе {place_html}. По системе «матрица судьбы» (метод, где "
         f"числа считаются по дате рождения) твоё центральное число — "
         f"<b>{mat.get('center', '—')}</b>, "
