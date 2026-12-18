@@ -2391,16 +2391,40 @@ function shareApp() {
     text: "Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.",
     url,
   };
-  if (navigator.share) {
-    navigator.share(data).catch(() => {});
+  const copy = () => {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      ta.remove();
+      notify(ok ? "Ссылка на приложение скопирована" : url);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url)
+        .then(() => notify("Ссылка на приложение скопирована"))
+        .catch(fallback);
+    } else {
+      fallback();
+    }
+  };
+  // Системное окно — только на сенсорных устройствах: на компьютере Chrome
+  // тоже объявляет navigator.share, но окно не открывается или отклоняется,
+  // и кнопка выглядит сломанной. На компьютере ссылку копируем в буфер.
+  const touch = (navigator.maxTouchPoints || 0) > 0
+    || (window.matchMedia && matchMedia("(pointer: coarse)").matches);
+  if (touch && navigator.share) {
+    navigator.share(data).catch((err) => {
+      if (!err || err.name !== "AbortError") copy();
+    });
     return;
   }
-  const done = () => notify("Ссылка на приложение скопирована");
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(url).then(done).catch(() => notify(url));
-  } else {
-    notify(url);
-  }
+  copy();
 }
 
 async function boot() {
