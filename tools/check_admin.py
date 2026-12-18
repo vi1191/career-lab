@@ -245,14 +245,14 @@ def _run(srv: "_harness.Server") -> int:
         page.click("#feeSave")
         page.wait_for_timeout(1200)
 
-        page.click('button[data-tab="payments"]')
+        # Кабинет ЮKassa объединён с деньгами: блок «Платежи в ЮKassa»
+        # живёт на той же вкладке «Деньги». Ключей ЮKassa в проверке нет:
+        # блок обязан честно сказать об этом, а не показывать пустой экран
+        # или вечную загрузку.
         page.wait_for_timeout(600)
-        check(page.is_visible("#tab-payments"), "вкладка «Платежи» открывается")
-        # Ключей ЮKassa в проверке нет: вкладка обязана честно сказать об
-        # этом, а не показывать пустой экран или вечную загрузку.
         pay_title = page.inner_text("#paySyncTitle").strip()
         check(pay_title not in ("", "Загружаю…"),
-              f"вкладка «Платежи» ответила ({pay_title})")
+              f"блок «Платежи в ЮKassa» на вкладке «Деньги» ответил ({pay_title})")
         check("не настроена" in (pay_title + page.inner_text("#paySyncHint")),
               "без ключей сказано, что кабинет не настроен")
 

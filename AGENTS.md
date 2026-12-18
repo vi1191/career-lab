@@ -156,7 +156,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
-| Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
+| Журнал действий | `renderAudit` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 

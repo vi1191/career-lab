@@ -220,23 +220,12 @@ td.money{color:var(--warn);font-weight:600}
 #loadCards .bar{flex:none;height:5px;margin:6px 0 2px}
 #loadCards .card .d{margin-top:0}
 
-/* --------------------------------------------------------------- оплата */
-/* Форма оплаты стоит в одну строку с подписями над полями: в консоли её
-   открывают редко и на 10 секунд, поэтому она не должна занимать пол-экрана. */
+/* --------------------------------------------------- формы в одну строку */
+/* Форма стоит в одну строку с подписями над полями: в консоли её открывают
+   редко и на 10 секунд, поэтому она не должна занимать пол-экрана. */
 .payRow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:14px}
 .payRow label{display:flex;flex-direction:column;gap:4px;font-size:11px;
   text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
-#payPanel input,#payPanel select{width:auto;min-width:120px;padding:7px 10px;
-  font-size:13.5px;border-radius:8px;background:var(--panel2);
-  border:1px solid var(--line);color:var(--text)}
-#payPanel select{min-width:190px}
-#payPanel input[type=date]{color-scheme:dark}
-#payPanel button.primary{width:auto;margin-top:0;padding:8px 16px}
-#payPanel button.ghost{padding:8px 10px;font-size:13px;border:1px solid var(--line)}
-#payCards .card{display:flex;flex-direction:column;gap:2px}
-#payCards .card .v{line-height:1.15;word-break:break-word}
-#payPanel .hint{margin-top:8px}
-#payPlansHint{font-size:11.5px}
 .hide{display:none!important}
 
 /* ----------------------------------------------------------- обзор */
@@ -299,7 +288,6 @@ td.money{color:var(--warn);font-weight:600}
     <button class="on" data-tab="overview">Обзор</button>
     <button data-tab="now">Сейчас</button>
     <button data-tab="money">Деньги</button>
-    <button data-tab="payments">Платежи</button>
     <button data-tab="people">Люди</button>
     <button data-tab="visitors">Посетители</button>
   </div>
@@ -361,31 +349,6 @@ td.money{color:var(--warn);font-weight:600}
 
   <!-- ---------------------------------------------------------- сейчас -->
   <section id="tab-now">
-    <div class="panel" id="payPanel">
-      <h2>Сервер и оплата</h2>
-      <div class="loadTop">
-        <span class="dot" id="payDot"></span>
-        <b id="payTitle">Собираю данные…</b>
-        <span class="sub" id="payAt"></span>
-      </div>
-      <div class="cards" id="payCards"></div>
-      <p class="hint" id="payHint"></p>
-      <div class="payRow">
-        <label>Тариф
-          <select id="payPlan"></select>
-        </label>
-        <label>Цена, ₽/мес
-          <input type="number" id="payPrice" min="0" step="10" inputmode="numeric">
-        </label>
-        <label>Оплачено
-          <input type="date" id="payDate">
-        </label>
-        <button class="primary" id="paySave">Сохранить</button>
-        <button class="ghost" id="payPaid">Оплатил сегодня</button>
-      </div>
-      <p class="hint" id="payPlansHint"></p>
-    </div>
-
     <!-- Кабинет провайдера сервера: то, что обычно смотрят по ссылке в
          личном кабинете Beget. Данные снимает фоновый поток, поэтому здесь
          только отрисовка; «Обновить» ставит флаг потоку. -->
@@ -403,7 +366,21 @@ td.money{color:var(--warn);font-weight:600}
       <p class="hint" id="bgHint"></p>
     </div>
 
-    <!-- Выдать тариф вручную: пока оплата не подключена, или когда человек
+    <!-- Показания сервера — сразу под кабинетом Beget: что о сервере говорит
+         провайдер и что на нём происходит, смотрят вместе. -->
+    <div class="panel" id="loadPanel">
+      <h2>Нагрузка сервера</h2>
+      <div class="loadTop">
+        <span class="dot" id="loadDot"></span>
+        <b id="loadTitle">Собираю показания…</b>
+        <span class="sub" id="loadAt"></span>
+      </div>
+      <ul class="loadWhy" id="loadWhy"></ul>
+      <div class="cards" id="loadCards"></div>
+      <p class="hint" id="loadHint"></p>
+    </div>
+
+    <!-- Выдать тариф человеку: пока оплата не подключена, или когда человек
          заплатил переводом. Это действие владельца и попадает в журнал. -->
     <div class="panel" id="grantPanel">
       <h2>Выдать тариф человеку</h2>
@@ -426,18 +403,6 @@ td.money{color:var(--warn);font-weight:600}
     </div>
 
     <div class="cards" id="cardsNow"></div>
-
-    <div class="panel" id="loadPanel">
-      <h2>Нагрузка сервера</h2>
-      <div class="loadTop">
-        <span class="dot" id="loadDot"></span>
-        <b id="loadTitle">Собираю показания…</b>
-        <span class="sub" id="loadAt"></span>
-      </div>
-      <ul class="loadWhy" id="loadWhy"></ul>
-      <div class="cards" id="loadCards"></div>
-      <p class="hint" id="loadHint"></p>
-    </div>
 
     <div class="panel">
       <h2>Посещения по дням</h2>
@@ -469,8 +434,47 @@ td.money{color:var(--warn);font-weight:600}
   </section>
 
   <!-- ---------------------------------------------------------- деньги -->
+  <!-- Выручка сайта и кабинет ЮKassa — два взгляда на одни и те же оплаты,
+       поэтому на одной вкладке: сначала сводка и журнал заказов, ниже —
+       снимок кабинета, в самом низу — тарифы и ставка комиссии. -->
   <section id="tab-money" class="hide">
     <div class="cards" id="cardsMoney"></div>
+    <div class="panel">
+      <h2>Выручка по дням</h2>
+      <div class="chart" id="chartMoney"></div>
+    </div>
+    <div class="panel">
+      <h2>Последние платежи</h2>
+      <div id="ordersBox"></div>
+    </div>
+    <!-- Кабинет ЮKassa: что видел бы владелец в личном кабинете. Снимок
+         обновляет фоновый поток (core/ext.py): страница не ждёт чужой API,
+         а при его недоступности показывает последнее известное состояние
+         с пометкой, когда оно снято. -->
+    <div class="panel">
+      <h2>Платежи в ЮKassa</h2>
+      <div class="loadTop">
+        <span class="dot" id="paySyncDot"></span>
+        <b id="paySyncTitle">Загружаю…</b>
+        <span class="sub" id="paySyncAt"></span>
+        <button type="button" class="ghost" id="paySyncBtn" style="margin-left:auto">
+          Обновить
+        </button>
+      </div>
+      <p class="hint" id="paySyncHint"></p>
+      <div class="cards" id="paySyncCards"></div>
+      <div id="paySyncTable"></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>Тарифы</h2>
+        <div class="rows" id="plansList"></div>
+      </div>
+      <div class="panel">
+        <h2>Проданные</h2>
+        <div class="rows" id="planSums"></div>
+      </div>
+    </div>
     <div class="panel">
       <h2>Комиссия платёжной системы</h2>
       <div class="visRange">
@@ -487,55 +491,12 @@ td.money{color:var(--warn);font-weight:600}
         (по 1–2 ₽) в комиссию и средний чек не входят.
       </p>
     </div>
-    <div class="panel">
-      <h2>Выручка по дням</h2>
-      <div class="chart" id="chartMoney"></div>
-    </div>
-    <div class="grid2">
-      <div class="panel">
-        <h2>Тарифы</h2>
-        <div class="rows" id="plansList"></div>
-      </div>
-      <div class="panel">
-        <h2>Проданные</h2>
-        <div class="rows" id="planSums"></div>
-      </div>
-    </div>
-    <div class="panel">
-      <h2>Последние платежи</h2>
-      <div id="ordersBox"></div>
-    </div>
     <p class="hint">
-      Пока платёжная система не подключена, здесь будут только тестовые заказы.
-      Реальные оплаты появятся после подключения ЮKassa: доступ выдаётся
+      «Платежи в ЮKassa» — включая те, что не дошли до заказа на сайте,
+      и возвраты; сумма заказов и «на руки» считаются по журналу заказов —
+      это разные вещи, и путать их нельзя. Пока платёжная система не
+      подключена, в журнале будут только тестовые заказы: доступ выдаётся
       автоматически по подтверждению банка, а не по возврату на сайт.
-    </p>
-  </section>
-
-  <!-- ------------------------------------------------------- платежи -->
-  <!-- Кабинет ЮKassa: что видел бы владелец в личном кабинете, но здесь
-       и рядом с деньгами сайта. Снимок обновляет фоновый поток (core/ext.py):
-       страница не ждёт чужой API, а при его недоступности показывает
-       последнее известное состояние с пометкой, когда оно снято. -->
-  <section id="tab-payments" class="hide">
-    <div class="panel">
-      <h2>Платежи в ЮKassa</h2>
-      <div class="loadTop">
-        <span class="dot" id="paySyncDot"></span>
-        <b id="paySyncTitle">Загружаю…</b>
-        <span class="sub" id="paySyncAt"></span>
-        <button type="button" class="ghost" id="paySyncBtn" style="margin-left:auto">
-          Обновить
-        </button>
-      </div>
-      <p class="hint" id="paySyncHint"></p>
-      <div class="cards" id="paySyncCards"></div>
-      <div id="paySyncTable"></div>
-    </div>
-    <p class="hint">
-      Здесь платежи из кабинета ЮKassa: включая те, что не дошли до заказа
-      на сайте, и возвраты. Сумма заказов и «на руки» считаются на вкладке
-      «Деньги» по журналу заказов — это разные вещи, и путать их нельзя.
     </p>
   </section>
 

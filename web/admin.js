@@ -1309,119 +1309,6 @@ async function refreshLoad() {
 
 setInterval(refreshLoad, 15000);
 
-// ------------------------------------------------------------------ оплата
-//
-// Владелец платит за VPS раз в месяц, и «забыл» здесь стоит дорого: провайдер
-// выключает сервер без предупреждения, сайт просто перестаёт открываться.
-// Поэтому блок не только показывает дату, но и сам считает, сколько осталось,
-// и позволяет сменить тариф одной кнопкой — пороги нагрузки пересчитаются.
-
-const money = (n) => fmt(n) + " ₽";
-
-function renderHosting(h) {
-  $("#payDot").className = "dot " + h.level;
-  $("#payTitle").textContent = h.level === "bad" ? "Пора оплатить"
-    : h.level === "warn" ? "Скоро оплата" : "Оплачено";
-  $("#payAt").textContent = h.days_left >= 0
-    ? `осталось ${h.days_left} дн.` : `просрочено ${-h.days_left} дн.`;
-  // Что говорит сам провайдер: если цена в кабинете разошлась с записанной,
-  // тревога о просрочке считает старую сумму — это видно сразу, а не по
-  // сличению двух вкладок.
-  const prov = h.provider || {};
-  $("#payHint").textContent = prov.ok && prov.note
-    ? `${h.hint} ${prov.note}` : h.hint;
-
-  $("#payCards").innerHTML = [
-    { k: "Тариф", v: h.plan.title,
-      d: `${h.plan.cpu} ядра · ${h.plan.ram_gb} ГБ памяти · ${h.plan.disk_gb} ГБ` },
-    { k: "Цена", v: money(h.price_rub), d: "в месяц" },
-    { k: "Оплачено", v: h.paid_at ? h.paid_at.split("-").reverse().join(".") : "—",
-      d: "последний платёж" },
-    { k: "Следующая оплата", v: h.next_due_human, d: `через ${Math.max(0, h.days_left)} дн.` },
-    { k: "За год", v: money(h.year_full_rub),
-      d: `при оплате за год — минус ${money(h.year_discount_rub)}` },
-  ].map((c) => `
-    <div class="card">
-      <div class="k">${esc(c.k)}</div>
-      <div class="v" style="font-size:20px">${esc(c.v)}</div>
-      ${c.d ? `<div class="d">${esc(c.d)}</div>` : ""}
-    </div>`).join("");
-
-  const sel = $("#payPlan");
-  if (sel && sel.dataset.filled !== "1") {
-    sel.innerHTML = h.plans.map((p) =>
-      `<option value="${esc(p.id)}">${esc(p.title)} — ${p.cpu} ядра / ${p.ram_gb} ГБ / ` +
-      `${p.disk_gb} ГБ · ${money(p.price_rub)}</option>`).join("");
-    sel.dataset.filled = "1";
-    sel.onchange = () => {
-      const p = h.plans.find((x) => x.id === sel.value);
-      if (p) $("#payPrice").value = p.price_rub;
-      $("#payPlansHint").textContent = p ? p.note : "";
-    };
-  }
-  if (sel) sel.value = h.plan.id;
-  $("#payPrice").value = h.price_rub;
-  $("#payDate").value = h.paid_at || "";
-  const cur = h.plans.find((x) => x.id === h.plan.id);
-  $("#payPlansHint").textContent = cur ? cur.note : "";
-}
-
-async function refreshHosting() {
-  if (!state.stats) return;
-  if (document.hidden) return;
-  try {
-    renderHosting(await api.get("/api/admin/hosting"));
-  } catch (err) {
-    $("#payTitle").textContent = "Не удалось получить данные об оплате";
-  }
-}
-
-async function saveHosting(payload) {
-  try {
-    const h = await api.post("/api/admin/hosting", payload);
-    renderHosting(h);
-    // Тариф поменялся — пороги нагрузки тоже. Перерисовываем сразу, чтобы
-    // не показывать шкалы от старой машины.
-    await refreshLoad();
-    return true;
-  } catch (err) {
-    alert(err.message);
-    return false;
-  }
-}
-
-$("#paySave").addEventListener("click", async (e) => {
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  const planId = $("#payPlan").value;
-  const price = parseInt($("#payPrice").value, 10);
-  const paidAt = $("#payDate").value;
-  const okPlan = await saveHosting({
-    action: "plan", plan_id: planId,
-    price_rub: Number.isFinite(price) ? price : null,
-  });
-  if (okPlan && paidAt) {
-    await saveHosting({ action: "paid", paid_at: paidAt,
-                        price_rub: Number.isFinite(price) ? price : null });
-  }
-  btn.disabled = false;
-});
-
-$("#payPaid").addEventListener("click", async (e) => {
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  const today = new Date().toISOString().slice(0, 10);
-  const price = parseInt($("#payPrice").value, 10);
-  const ok = await saveHosting({
-    action: "paid", paid_at: today,
-    price_rub: Number.isFinite(price) ? price : null,
-  });
-  if (ok) btn.textContent = "Записано";
-  setTimeout(() => { btn.disabled = false; btn.textContent = "Оплатил сегодня"; }, 1500);
-});
-
-setInterval(refreshHosting, 60000);
-
 // ------------------------------------------------------- выдать тариф
 // Пока оплата не подключена, или когда человек заплатил переводом,
 // доступ включается отсюда. Действие владельца и попадает в журнал.
@@ -1472,7 +1359,6 @@ async function trySession() {
   await load();
   loadOverview();
   refreshLoad();
-  refreshHosting();
   loadPayments();
   loadBeget();
   return true;
@@ -1524,7 +1410,7 @@ $("#backupNow").addEventListener("click", async (e) => {
   }
 });
 
-// Кнопка «Обновить» на вкладке «Платежи»: ставит флаг фоновому потоку и
+// Кнопка «Обновить» на вкладке «Деньги»: ставит флаг фоновому потоку и
 // через пару секунд перечитывает снимок. (Сам поток — в core/ext.py: в
 // браузере и в обработчике запроса к чужому API не ходим.)
 $("#paySyncBtn").addEventListener("click", async (e) => {
@@ -1549,12 +1435,14 @@ document.querySelectorAll(".tabs button").forEach((b) => {
   b.addEventListener("click", () => {
     document.querySelectorAll(".tabs button").forEach((x) =>
       x.classList.toggle("on", x === b));
-    ["overview", "now", "money", "payments", "people", "visitors"].forEach((k) =>
+    ["overview", "now", "money", "people", "visitors"].forEach((k) =>
       $("#tab-" + k).classList.toggle("hide", k !== b.dataset.tab));
     // Графики пересчитываются после показа: у скрытого блока ширина 0.
     if (state.stats) setTimeout(render, 0);
-    // Показания нагрузки и оплата нужны только на вкладке «Сейчас».
-    if (b.dataset.tab === "now") { refreshLoad(); refreshHosting(); loadBeget(); }
+    // Показания нагрузки и кабинет Beget нужны только на вкладке «Сейчас».
+    if (b.dataset.tab === "now") { refreshLoad(); loadBeget(); }
+    // Кабинет ЮKassa живёт на вкладке «Деньги»: снимок перечитываем при открытии.
+    if (b.dataset.tab === "money") loadPayments();
     // Обзор обновляем при каждом открытии: тревоги зависят от того,
     // что успело измениться с прошлого захода в консоль.
     if (b.dataset.tab === "overview") loadOverview();

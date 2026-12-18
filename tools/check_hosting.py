@@ -1,8 +1,10 @@
-"""Проверка блока «Сервер и оплата» и порогов под тариф.
+"""Проверка тарифа сервера и порогов нагрузки под него.
 
 Что здесь важно: пороги нагрузки считаются из тарифа, а не из констант.
 Если связь порвётся, консоль начнёт показывать зелёные полосы на сервере,
-который уже не справляется — то есть ровно то, ради чего блок и делался.
+который уже не справляется. Тариф и дата оплаты — в API консоли
+(`POST /api/admin/hosting`), состояние провайдера — в кабинете Beget,
+а показания сервера — в блоке «Нагрузка сервера» на вкладке «Сейчас».
 
 Запуск:  .venv\\Scripts\\python.exe tools\\check_hosting.py
 """
@@ -96,12 +98,12 @@ def main():
     proc, data_dir = start()
     try:
         print("=" * 62)
-        print("  тариф сервера и оплата")
+        print("  тариф сервера и пороги нагрузки")
         print("=" * 62)
 
         # --- без входа наружу не отдаётся ничего -------------------------
         code, _body, _h = api("/api/admin/hosting")
-        check(code == 403, "без входа блок оплаты закрыт", f"код {code}")
+        check(code == 403, "без входа API тарифа закрыт", f"код {code}")
 
         code, body, headers = api("/api/admin/login", {"password": PASSWORD})
         cookie = (headers.get("Set-Cookie") or "").split(";")[0]
@@ -109,7 +111,7 @@ def main():
 
         # --- по умолчанию: текущий тариф, оплата сегодня -----------------
         code, h, _ = api("/api/admin/hosting", cookie=cookie)
-        check(code == 200, "блок оплаты отдаётся")
+        check(code == 200, "данные тарифа отдаются")
         check(h["plan"]["id"] == "std4", "тариф по умолчанию — Стандарт", h["plan"]["id"])
         check(h["price_rub"] == 2190, "цена по умолчанию 2 190 ₽", str(h["price_rub"]))
         check(len(h["plans"]) >= 4, "есть из чего выбрать тариф", str(len(h["plans"])))
@@ -169,41 +171,39 @@ def main():
             page.wait_for_function(
                 "() => !document.querySelector('#app').classList.contains('hide')",
                 timeout=15000)
+            page.click('.tabs button[data-tab="now"]')
+            page.wait_for_timeout(800)
+
+            # Окна «Сервер и оплата» больше нет: состояние провайдера —
+            # в кабинете Beget, показания сервера — в блоке нагрузки под ним.
+            check(page.evaluate("() => !document.querySelector('#payPanel')"),
+                  "окно «Сервер и оплата» удалено")
+            check(page.evaluate(
+                    "() => document.querySelector('#begetPanel')"
+                    " && document.querySelector('#begetPanel').nextElementSibling"
+                    ".id === 'loadPanel'"),
+                  "нагрузка сервера — сразу под кабинетом Beget")
             page.wait_for_function(
-                "() => document.querySelectorAll('#payCards .card').length > 0",
+                "() => document.querySelectorAll('#loadCards .card').length > 0",
                 timeout=15000)
-            page.wait_for_timeout(500)
 
-            check(page.is_visible("#payPanel"), "блок оплаты виден на вкладке «Сейчас»")
-            check(page.inner_text("#payTitle").strip() != "",
-                  "заголовок состояния заполнен",
-                  page.inner_text("#payTitle"))
-            txt = norm(page.inner_text("#payCards"))
-            check("Стандарт" in txt, "на карточке название тарифа")
-            check("2 190 ₽" in txt, "на карточке цена 2 190 ₽")
-            check("08.01.2027" in txt, "на карточке дата следующей оплаты")
-            opts = page.evaluate("() => document.querySelectorAll('#payPlan option').length")
-            check(opts >= 4, "в списке тарифов есть варианты", str(opts))
-
-            # Смена тарифа через интерфейс: цена подставляется, пороги едут.
-            page.select_option("#payPlan", "mini2")
-            page.wait_for_timeout(200)
-            price = page.evaluate("() => document.querySelector('#payPrice').value")
-            check(price == "990", "цена подставилась при выборе тарифа", price)
-            page.click("#paySave")
-            page.wait_for_timeout(1800)
-            txt2 = norm(page.inner_text("#payCards"))
-            check("Мини" in txt2, "карточка показывает выбранный тариф")
+            # Тариф меняется запросом к API — шкалы нагрузки в блоке едут.
+            code, _h, _ = api("/api/admin/hosting",
+                              {"action": "plan", "plan_id": "mini2"}, cookie=cookie)
+            check(code == 200, "тариф сменён на Мини")
+            page.click('.tabs button[data-tab="now"]')  # перерисовать блок
+            page.wait_for_function(
+                "() => (document.querySelector('#loadCards').innerText"
+                " || '').replace(/\\u00a0/g, ' ').includes('6 400')",
+                timeout=20000)
             lim_txt = norm(page.inner_text("#loadCards"))
             check("предел 6 400" in lim_txt,
                   "шкалы нагрузки пересчитаны под новый тариф", lim_txt[:120])
 
-            page.select_option("#payPlan", "std4")
-            page.wait_for_timeout(200)
-            page.click("#paySave")
-            page.wait_for_timeout(1500)
+            api("/api/admin/hosting", {"action": "plan", "plan_id": "std4"},
+                cookie=cookie)
 
-            page.screenshot(path="C:/Temp/cz_admin_pay.png")
+            page.screenshot(path="C:/Temp/cz_admin_hosting.png")
             check(not errors, f"ошибок в консоли браузера нет ({errors[:2]})")
             browser.close()
 
