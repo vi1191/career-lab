@@ -2325,6 +2325,75 @@ label.check input[type="checkbox"] {
   font-size: 12.5px;
 }
 
+/* Страница «Как выбрать профессию» (/kuda): оси-чипы, вопросы-аккордеон
+   и блок призыва к действию. Разметка — в faq.html, поведение — в faq.js. */
+.axes { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 4px; }
+.axis {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: #cbd8ec;
+}
+
+.faq { margin: 10px 0 0; }
+.faqGrp {
+  font-size: 12px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 24px 0 10px;
+}
+.faqGrp .n { color: var(--accent); margin-right: 8px; }
+
+.faq details {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 9px;
+  overflow: hidden;
+}
+.faq details[open] { border-color: #31527d; }
+.faq summary {
+  cursor: pointer;
+  padding: 13px 15px;
+  font-size: 14px;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--text);
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::before {
+  content: "›";
+  color: var(--accent);
+  flex: 0 0 auto;
+  transition: transform .15s;
+  margin-top: 1px;
+  font-size: 15px;
+}
+.faq details[open] summary::before { transform: rotate(90deg); }
+.faq summary:hover { background: var(--panel-2); }
+.faq .a { padding: 0 15px 14px 39px; font-size: 13.5px; }
+.faq .a p { margin: 0 0 9px; }
+.faq .a p:last-child { margin: 0; }
+.faq .a b { color: var(--text); }
+
+.faqCta {
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin: 28px 0 0;
+}
+.faqCta h3 { margin: 0 0 8px; font-size: 15px; }
+.faqCta p { margin: 0 0 12px; font-size: 13.5px; }
+/* Внутри .legal ссылки голубые — кнопке возвращаем тёмный текст. */
+.legal .faqCta a.priceBtn { display: inline-block; padding: 9px 18px; }
+
 /* Тарифы: карточки в ряд, на телефоне — столбиком. */
 .priceGrid {
   display: grid;

@@ -95,6 +95,8 @@ MIME = {
     ".webp": "image/webp",
     # robots.txt: без своего типа браузеры и краулеры считают его двоичным.
     ".txt": "text/plain; charset=utf-8",
+    # sitemap.xml: поисковик читает карту сайта только с типом XML.
+    ".xml": "application/xml; charset=utf-8",
 }
 
 # ------------------------------------------------------------------ caching
@@ -117,16 +119,16 @@ GZIP_TYPES = {"application/json", "text/html", "text/css",
 
 
 def _cache_for(ext: str) -> str:
-    # robots.txt правится руками и должен подхватываться сразу, а не через
-    # год: кэш «навсегда» тут только помешал бы.
-    if ext in (".html", "", ".js", ".css", ".txt"):
+    # robots.txt и sitemap.xml правятся руками и должны подхватываться
+    # сразу, а не через год: кэш «навсегда» тут только помешал бы.
+    if ext in (".html", "", ".js", ".css", ".txt", ".xml"):
         return CACHE_REVALIDATE
     return CACHE_IMMUTABLE
 
 
 # Файлы, чья версия попадает в адрес как ?v=…
 _ASSET_FILES = ("app.js", "account.js", "tests.js", "matrix.js", "cosmos.js",
-                "cosmos.css", "style.css", "admin.js", "admin.html")
+                "cosmos.css", "style.css", "admin.js", "admin.html", "faq.js")
 
 
 def _asset_version() -> str:
