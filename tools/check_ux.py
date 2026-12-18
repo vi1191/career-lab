@@ -144,6 +144,28 @@ def main() -> int:
                 ".ptNavMore", "el => getComputedStyle(el).display !== 'none'"),
                 "на широком экране стрелка «ещё» не показывается")
 
+            # --------------------------------------- страница «не знаю, кем быть»
+            # Отдельная страница, а не вкладка: человек приходит из поиска со
+            # словами «не знаю кем быть» и не должен разбираться в приложении.
+            page.goto(srv.base + "/kuda", wait_until="networkidle")
+            check(page.locator("h1").inner_text() == "Кем быть, если ничего не понятно",
+                  "страница /kuda открывается и называет проблему")
+            for word in ("Честно про числа", "С чего начать", "Частые вопросы"):
+                check(page.locator(f"h2:has-text('{word}')").count() == 1,
+                      f"на странице есть раздел «{word}»")
+            # Кнопки шагов ведут в приложение: страница обещает действие, а не текст.
+            steps = page.locator(".priceGrid .priceBtn")
+            check(steps.count() == 3, f"три шага на месте (получено {steps.count()})")
+            for i in range(steps.count()):
+                href = steps.nth(i).get_attribute("href")
+                check(href == "/", f"шаг {i + 1} ведёт в приложение ({href})")
+            check(page.locator(".legalFoot").inner_text().strip() != "",
+                  "на странице есть подвал с реквизитами")
+            # Ссылка из подвала главной: страница должна находиться оттуда.
+            page.goto(srv.base + "/", wait_until="networkidle")
+            check(page.locator('.siteFoot a[href="/kuda"]').count() == 1,
+                  "из подвала главной есть ссылка на страницу")
+
             check(not errors, f"ошибок страницы нет: {errors[:2]}")
             browser.close()
 

@@ -2283,6 +2283,7 @@ label.check input[type="checkbox"] {
 
 .legal h1 { font-size: 26px; margin: 4px 0 12px; }
 .legal h2 { font-size: 17px; margin: 26px 0 8px; color: var(--accent); }
+.legal h3 { font-size: 14.5px; margin: 20px 0 5px; color: var(--text); }
 .legal p, .legal li { color: #cbd8ec; }
 .legal a { color: var(--accent); }
 

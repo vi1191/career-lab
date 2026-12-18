@@ -410,6 +410,7 @@ PAGES = {
     "/offer": "/offer.html",
     "/privacy": "/privacy.html",
     "/contacts": "/contacts.html",
+    "/kuda": "/faq.html",
 }
 
 
