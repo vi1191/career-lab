@@ -152,7 +152,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Область | Функции |
 |---|---|
 | Загрузка и вход | `trySession`, `load`, `render` |
-| Обзор (первый экран) | `loadOverview`, `renderOverview`, `renderAlerts`, `renderExpiring`, `worstLevel`, `setDot`, `ovRow` |
+| Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
 | Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |

@@ -105,9 +105,6 @@ td{padding:9px 10px;border-bottom:1px solid #17233a;
    font-variant-numeric:tabular-nums}
 tr:last-child td{border-bottom:none}
 td.money{color:var(--warn);font-weight:600}
-.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11.5px;
-       background:#14351f;color:var(--ok)}
-.badge.wait{background:#332a10;color:var(--warn)}
 .empty{color:var(--muted);font-size:13.5px;padding:20px 0;text-align:center}
 .hint{color:var(--muted);font-size:12.5px;line-height:1.5;margin-top:10px}
 
@@ -217,26 +214,15 @@ td.money{color:var(--warn);font-weight:600}
 .hide{display:none!important}
 
 /* ----------------------------------------------------------- обзор */
-/* Тревоги: цвет полоски слева — уровень. Раскладка одна и та же для
-   всех, чтобы глаз находил уровень в одном и том же месте. */
-.alert{display:flex;gap:11px;padding:11px 13px;border-radius:9px;
-  background:var(--panel2);border-left:3px solid var(--line)}
-.alert.bad{border-left-color:var(--bad)}
-.alert.warn{border-left-color:var(--warn)}
-.alert.info{border-left-color:var(--accent)}
-.alert .at{font-size:13.5px;font-weight:600}
-.alert .ax{color:var(--muted);font-size:12.5px;line-height:1.45}
-.alert .aw{flex:1;min-width:0}
+/* Точка статуса в заголовке панели обзора: зелёная/жёлтая/красная —
+   быстрый контроль раздела без чтения цифр. */
+h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
+  width:9px;height:9px;box-shadow:none}
 .ovRow{display:flex;align-items:center;gap:9px;font-size:13.5px;
   padding:7px 10px;background:var(--panel2);border-radius:8px}
 .ovRow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
 .ovRow .num{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}
-/* Точка статуса в заголовке панели обзора: зелёная/жёлтая/красная —
-   быстрый контроль раздела без чтения цифр. */
-h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
-  width:9px;height:9px;box-shadow:none}
-.okNote{padding:18px;text-align:center;color:var(--ok);font-size:13.5px}
 
 </style>
 </head>
@@ -282,18 +268,9 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
   </div>
 
   <!-- ---------------------------------------------------------- обзор -->
-  <!-- Первый экран: «всё ли в порядке». Тревоги и краткая сводка каждого
+  <!-- Первый экран: «всё ли в порядке». Краткая сводка каждого
        раздела с точкой статуса — без переходов по остальным вкладкам. -->
   <section id="tab-overview">
-    <div class="panel" id="alertPanel">
-      <h2>Требует внимания</h2>
-      <div class="rows" id="ovAlerts"></div>
-      <p class="hint" id="ovAlertsHint">
-        Тревоги считаются сами: по оплате сервера, нагрузке, копиям, почте,
-        истекающим тарифам и незавершённым заказам. Пусто — всё в порядке.
-      </p>
-    </div>
-
     <div class="cards" id="ovCards"></div>
 
     <div class="grid2">
@@ -324,15 +301,6 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         <h2><span class="dot" id="ovBackupDot"></span>Резервные копии</h2>
         <div class="rows" id="ovBackup"></div>
       </div>
-    </div>
-
-    <div class="panel">
-      <h2>Тарифы на исходе</h2>
-      <div class="rows" id="ovExpiring"></div>
-      <p class="hint">
-        Напоминание о продлении уходит само за 7 дней. Здесь те, у кого
-        срок заканчивается в ближайшие 7 дней.
-      </p>
     </div>
   </section>
 
@@ -398,10 +366,6 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
     <div class="panel">
       <h2>Выручка по дням</h2>
       <div class="chart" id="chartMoney"></div>
-    </div>
-    <div class="panel">
-      <h2>Последние платежи</h2>
-      <div id="ordersBox"></div>
     </div>
     <!-- Кабинет ЮKassa: что видел бы владелец в личном кабинете. Снимок
          обновляет фоновый поток (core/ext.py): страница не ждёт чужой API,
@@ -520,21 +484,11 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <div id="visTable"></div>
       <p class="hint" id="visHint"></p>
     </div>
-
-    <div class="panel">
-      <h2>Резервные копии базы</h2>
-      <div class="rows" id="backups"></div>
-      <p class="hint">
-        Копия делается сама раз в сутки и хранится в папке данных.
-        Восстановить — файлом <b>restore.bat</b> рядом с приложением.
-      </p>
-      <button id="backupNow" class="ghost" style="margin-top:10px">Сделать копию сейчас</button>
-    </div>
   </section>
 
   <!-- -------------------------------------------------------- действия -->
-  <!-- Что владелец делает сам (выдача тарифа) и что уже сделано (журнал).
-       Действие и запись о нём рядом: сделал — сразу видно в журнале. -->
+  <!-- Что владелец делает сам (выдача тарифа, копии) и что уже сделано
+       (журнал). Действие и запись о нём рядом: сделал — сразу видно. -->
   <section id="tab-actions" class="hide">
     <div class="panel" id="grantPanel">
       <h2>Выдать тариф человеку</h2>
@@ -554,6 +508,16 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         Срок считается от сегодняшнего дня, а если доступ ещё не истёк —
         прибавляется к остатку.
       </p>
+    </div>
+
+    <div class="panel">
+      <h2>Резервные копии базы</h2>
+      <div class="rows" id="backups"></div>
+      <p class="hint">
+        Копия делается сама раз в сутки и хранится в папке данных.
+        Восстановить — файлом <b>restore.bat</b> рядом с приложением.
+      </p>
+      <button id="backupNow" class="ghost" style="margin-top:10px">Сделать копию сейчас</button>
     </div>
 
     <div class="panel">

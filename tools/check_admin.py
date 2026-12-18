@@ -208,15 +208,12 @@ def _run(srv: "_harness.Server") -> int:
               "шапка показывает время обновления")
 
         # Первый экран — «Обзор»: он открыт по умолчанию, и именно на него
-        # смотрит владелец. Пустой блок тревог или карточек значит, что
-        # консоль не смогла собрать сводку.
+        # смотрит владелец. Пустые карточки значит, что консоль не смогла
+        # собрать сводку.
         check(page.is_visible("#tab-overview"), "первым открыт «Обзор»")
         page.wait_for_function(
             "() => document.querySelectorAll('#ovCards .card').length > 0",
             timeout=15000)
-        check("Не удалось загрузить" not in page.inner_text("#ovAlerts"),
-              f"тревоги собрались без ошибки "
-              f"({page.inner_text('#ovAlerts')[:80]})")
         check(page.locator("#ovCards .card").count() >= 4,
               "на обзоре есть карточки денег и людей")
         # Сводка всех разделов: каждый блок обзора заполнен, у разделов есть
@@ -246,7 +243,7 @@ def _run(srv: "_harness.Server") -> int:
               f"вкладки: обзор, сейчас, деньги, люди, действия ({tabs})")
         # Удалённые блоки не должны вернуться на экран.
         for gone in ("#ovFeed", "#ovAudience", "#ovAbandoned", "#funnel",
-                     "#chart"):
+                     "#chart", "#ovAlerts", "#ovExpiring", "#ordersBox"):
             check(page.locator(gone).count() == 0,
                   f"удалённый блок {gone} отсутствует")
         page.click('button[data-tab="money"]')
@@ -283,8 +280,6 @@ def _run(srv: "_harness.Server") -> int:
         page.click('button[data-tab="people"]')
         page.wait_for_timeout(400)
         check(page.is_visible("#tab-people"), "вкладка «Люди» открывается")
-        check(page.inner_text("#backups").strip() != "",
-              "блок резервных копий не пустой")
 
         # ------------------------------------------------------- удаление
         user_cookie = register_with_profile(srv)
@@ -463,8 +458,10 @@ def _run(srv: "_harness.Server") -> int:
         check(code == 404, f"аккаунт с такой почтой не найден — 404 ({code})")
 
         # ------------------------------------------------------------- копии
-        page.click('button[data-tab="people"]')
+        page.click('button[data-tab="actions"]')
         page.wait_for_timeout(400)
+        check(page.inner_text("#backups").strip() != "",
+              "блок резервных копий не пустой (вкладка «Действия»)")
         page.click("#backupNow")
         page.wait_for_function(
             "document.querySelector('#backups').textContent"
@@ -472,7 +469,6 @@ def _run(srv: "_harness.Server") -> int:
         check("Последняя копия" in page.inner_text("#backups"),
               "кнопка сделала копию, список обновился")
 
-        page.click('button[data-tab="actions"]')
         page.wait_for_timeout(500)
         audit_text = page.inner_text("#auditLog")
         check("вход в консоль" in audit_text,

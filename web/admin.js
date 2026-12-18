@@ -24,10 +24,6 @@ const api = {
 const fmt = (n) => (n ?? 0).toLocaleString("ru-RU");
 const rub = (n) => fmt(n) + " ₽";
 const pct = (n) => (n ?? 0).toFixed(1).replace(".", ",") + "%";
-// Комиссия с суммы — та же арифметика, что в billing.fee_of: округление
-// вверх до рубля, иначе таблица покажет больше, чем придёт на счёт.
-const feeOf = (amount, rate) =>
-  (amount > 0 ? Math.ceil(amount * (Number(rate) || 0) / 100) : 0);
 // Экранирование текста из журнала: адрес и почта приходят снаружи, вставлять
 // их в разметку «как есть» нельзя.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -219,29 +215,6 @@ function render() {
     $("#planSums").innerHTML = `<div class="empty">Оплат ещё не было</div>`;
   }
 
-  if (o.orders.length) {
-    const testNote = o.test_count
-      ? `<p class="hint">Тестовых платежей за период: ${fmt(o.test_count)}
-         на ${rub(o.test_sum)} — в средний чек и комиссию не входят.</p>`
-      : "";
-    $("#ordersBox").innerHTML = `
-      <table>
-        <thead><tr><th>Дата</th><th>Заказ</th><th>Тариф</th>
-          <th>Сумма</th><th>Комиссия</th><th>Статус</th></tr></thead>
-        <tbody>${o.orders.map((x) => `
-          <tr>
-            <td>${esc((x.t || "").slice(0, 16).replace("T", " "))}</td>
-            <td style="color:var(--muted)">${esc(x.order)}</td>
-            <td>${esc((o.plans.find((p) => p.id === x.plan) || {}).name || x.plan)}</td>
-            <td class="money">${rub(x.price)}</td>
-            <td style="color:var(--muted)">${x.test ? "—" : rub(feeOf(x.price, o.fee_rate))}</td>
-            <td><span class="badge">${x.test ? "тестовый" : "оплачен"}</span></td>
-          </tr>`).join("")}</tbody>
-      </table>${testNote}`;
-  } else {
-    $("#ordersBox").innerHTML = `<div class="empty">Оплат пока нет</div>`;
-  }
-
   // ---------------------------------------------------------- люди
   cards($("#cardsPeople"), [
     { k: "Всего людей", v: fmt(t.people), d: "за период" },
@@ -324,7 +297,7 @@ const AUDIT_NAMES = {
 };
 
 // ------------------------------------------------------------------ обзор
-// Первый экран: тревоги и краткая сводка каждого раздела — сервер, кабинет
+// Первый экран: краткая сводка каждого раздела — сервер, кабинет
 // Beget, деньги, люди, платежи и копии. Сводка собирается из тех же ответов,
 // что и вкладки: открывают консоль, чтобы за минуту понять «всё ли в порядке»,
 // а не обходить пять вкладок.
@@ -352,7 +325,6 @@ function renderOverview(d, extra) {
   if (!d) return;
   const e = extra || {};
   const load = e.load, beget = e.beget, pays = e.pays, stats = e.stats;
-  renderAlerts(d.alerts || []);
 
   cards($("#ovCards"), [
     { k: "Оплатили сегодня", v: rub(d.money.today),
@@ -469,32 +441,6 @@ function renderOverview(d, extra) {
     if (total !== null) bkRows.push(ovRow("Всего копий", fmt(total)));
     $("#ovBackup").innerHTML = bkRows.join("");
   }
-
-  renderExpiring(d.expiring || []);
-}
-
-function renderAlerts(items) {
-  const el = $("#ovAlerts");
-  if (!items.length) {
-    el.innerHTML = `<div class="okNote">Всё в порядке — тревог нет</div>`;
-    return;
-  }
-  el.innerHTML = items.map((a) => `
-    <div class="alert ${esc(a.level)}">
-      <div class="aw">
-        <div class="at">${esc(a.title)}</div>
-        <div class="ax">${esc(a.text)}</div>
-      </div>
-    </div>`).join("");
-}
-
-function renderExpiring(items) {
-  rows($("#ovExpiring"), items, (u) => `
-    <div class="ovRow">
-      <span class="name">${esc(u.name || u.email)}</span>
-      <span class="num">${esc(u.plan_name || u.plan)}</span>
-      <span class="num">${u.days_left === 0 ? "сегодня" : `через ${u.days_left} дн.`}</span>
-    </div>`);
 }
 
 async function loadOverview() {
@@ -508,7 +454,7 @@ async function loadOverview() {
     ]);
     renderOverview(d, { stats, load, beget, pays });
   } catch (err) {
-    $("#ovAlerts").innerHTML =
+    $("#ovCards").innerHTML =
       `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
   }
 }
