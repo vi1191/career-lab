@@ -19,7 +19,7 @@ import os
 import threading
 from datetime import date, timedelta
 
-from core import db
+from core import db, ext
 
 FILE = os.path.join(db.DATA, "hosting.json")
 _lock = threading.Lock()
@@ -130,6 +130,56 @@ def mark_paid(paid_at: str | None = None, price_rub: int | None = None) -> dict:
     return save(st)
 
 
+def compare(snap: dict | None = None) -> dict:
+    """Что кабинет провайдера говорит о том, что владелец записал сам.
+
+    Тариф и цену в консоли отмечают руками (`data/hosting.json`), а настоящее
+    имя тарифа, его цена и баланс живут в кабинете Beget. Расхождение — не
+    ошибка, а повод сверить: консоль показывает обе цифры и говорит, где они
+    разошлись. Снимок берётся из кэша фонового потока, сеть здесь не ходится.
+    """
+    doc = ext.read("beget")
+    data = doc.get("data") if doc.get("ok") is not False else None
+    if not isinstance(data, dict) or not data:
+        return {"ok": False, "matched": None,
+                "note": "кабинет ещё не снят или не настроен"}
+
+    st = state()
+    plan = plan_by_id(st.get("plan_id"))
+    mine = int(st.get("price_rub") or plan["price_rub"])
+    theirs = data.get("price_month")
+    theirs = None if theirs is None else int(round(float(theirs)))
+    diff = None if theirs is None else theirs - mine
+
+    out = {
+        "ok": True,
+        "fetched_at": doc.get("fetched_at") or "",
+        "stale": bool(doc.get("stale")),
+        "balance": data.get("balance"),
+        "plan_name": data.get("plan_name") or "",
+        "price_month": theirs,
+        "price_year": data.get("price_year"),
+        "price_diff": diff,
+        "matched": None if diff is None else diff == 0,
+        "disk_percent": data.get("disk_percent"),
+        "load": data.get("load"),
+        "server": data.get("server") or "",
+    }
+    # Расхождение цены — то, что владельцу нужно увидеть первым: значит либо
+    # тариф сменился в кабинете, либо запись в консоли устарела.
+    if diff is None:
+        out["note"] = ""
+    elif diff == 0:
+        out["note"] = "Цена в кабинете совпадает с записанной."
+    elif diff > 0:
+        out["note"] = (f"В кабинете дороже на {diff} ₽ — обновите цену в блоке "
+                       f"«Сервер и оплата», иначе тревога о просрочке врёт.")
+    else:
+        out["note"] = (f"В кабинете дешевле на {-diff} ₽ — проверьте, не сменился "
+                       f"ли тариф.")
+    return out
+
+
 def summary() -> dict:
     """Всё для блока оплаты в консоли: тариф, цена, дата, сколько осталось."""
     st = state()
@@ -167,4 +217,8 @@ def summary() -> dict:
         "level": level,
         "hint": hint,
         "note": st.get("note") or "",
+        # Что о сервере говорит сам провайдер (кабинет Beget). Пусто, если
+        # кабинет не настроен или снимок ещё не снят: блок тогда просто не
+        # показывается, а тревога о просрочке считается по записанной дате.
+        "provider": compare(),
     }

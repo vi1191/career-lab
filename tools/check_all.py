@@ -46,6 +46,7 @@ FAST = [
     "check_auth.py",
     "check_reset.py",
     "check_hosting.py",
+    "check_beget.py",
     "check_alerts.py",
     "check_admin.py",
 ]

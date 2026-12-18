@@ -35,6 +35,7 @@ from core import accounts                                          # noqa: E402
 from core import visitors                                          # noqa: E402
 from core import mailer                                            # noqa: E402
 from core import payments                                          # noqa: E402
+from core import beget                                             # noqa: E402
 from core import exporter                                          # noqa: E402
 from core import backup                                            # noqa: E402
 from core import load                                              # noqa: E402
@@ -1583,6 +1584,22 @@ class Handler(BaseHTTPRequestHandler):
                 "note": "" if can else ("ЮKassa не настроена: задайте "
                                         "KL_YOOKASSA_SHOP_ID и KL_YOOKASSA_SECRET"),
             })
+        if path == "/api/admin/beget":
+            # Кабинет провайдера сервера: тариф, баланс, диск, сервер. Снимок
+            # из фонового потока (core/ext.py) — здесь ни одного сетевого
+            # вызова, иначе консоль ждала бы чужой API.
+            doc = ext.read("beget")
+            can = beget.configured()
+            return self._json({
+                "configured": can,
+                "fetched_at": doc.get("fetched_at") or "",
+                "ok": doc.get("ok") is not False,
+                "error": doc.get("error") or "",
+                "stale": bool(doc.get("stale")),
+                "data": doc.get("data") if can else None,
+                "note": "" if can else ("Кабинет Beget не настроен: задайте "
+                                        "KL_BEGET_LOGIN и KL_BEGET_PASS"),
+            })
         if path == "/api/admin/orders":
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(billing.revenue(days))
@@ -1798,6 +1815,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error("ЮKassa не настроена: нечем обновлять")
             ext.wake("yookassa")
             audit.log("pay_sync", who=self._who(), ip=self._ip())
+            return self._json({"ok": True,
+                               "note": "обновление запущено — данные "
+                                       "появятся через несколько секунд"})
+
+        if path == "/api/admin/beget/refresh":
+            # Кнопка «обновить»: ставит флаг, снимок делает фоновый поток.
+            # Сети здесь нет — иначе страница ждала бы чужой API секундами.
+            if not beget.configured():
+                return self._error("кабинет Beget не настроен: нечем обновлять")
+            ext.wake("beget")
+            audit.log("beget_sync", who=self._who(), ip=self._ip())
             return self._json({"ok": True,
                                "note": "обновление запущено — данные "
                                        "появятся через несколько секунд"})
@@ -2454,10 +2482,14 @@ def main():
         backup.start_scheduler()
         # Показания нагрузки собираются заранее, в своём потоке.
         load.start_sampler()
-        # Внешние кабинеты (ЮKassa) снимаются фоновым потоком: в обработчике
-        # запроса к чужому API не ходим — консоль должна открываться сразу.
-        if payments.configured():
-            ext.register("yookassa", payments.snapshot, every=300)
+        # Внешние кабинеты (ЮKassa, провайдер сервера) снимаются фоновым
+        # потоком: в обработчике запроса к чужому API не ходим — консоль
+        # должна открываться сразу.
+        if payments.configured() or beget.configured():
+            if payments.configured():
+                ext.register("yookassa", payments.snapshot, every=300)
+            if beget.configured():
+                ext.register("beget", beget.snapshot, every=900)
             ext.start_scheduler()
 
     # Заготовку «среднего человека» кладём только в однопользовательском

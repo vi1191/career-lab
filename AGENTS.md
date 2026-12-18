@@ -19,7 +19,9 @@ run.bat                  # то же через pythonw (без окна кон�
 Переменные окружения: `KL_PORT` (порт), `KL_HOST=0.0.0.0` (для LAN),
 `KL_DEMO=1` (демо-режим: один вымышленный профиль, ничего не менять),
 `KL_MULTIUSER=1` (аккаунты, серверный режим), `KL_DATA_DIR` (отдельная папка
-данных — её задают проверки, демо-режим и хостинг, чтобы не трогать рабочую базу).
+данных — её задают проверки, демо-режим и хостинг, чтобы не трогать рабочую базу),
+`KL_BEGET_LOGIN` / `KL_BEGET_PASS` (кабинет провайдера сервера в консоли;
+`KL_BEGET_API` подменяет адрес только в проверках).
 
 ## Размеры файлов — читать не целиком
 
@@ -69,6 +71,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
 | Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` — `list_payments`, `snapshot` |
 | Внешние кабинеты в консоли (кэш, фоновое обновление) | `core/ext.py` (`register`, `read`, `wake`, `refresh`, `start_scheduler`) |
+| Кабинет провайдера сервера (Beget) в консоли | `core/beget.py` (`snapshot`, `account_info`, `configured`), `web/admin.js` — `loadBeget`, `renderBeget` |
 | Кэш расчётов (портрет, типология) | `core/cache.py` |
 | Экспорт в Word/Excel | `core/exporter.py` |
 | Резервные копии | `core/backup.py` |
@@ -110,6 +113,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/exporter.py` | `to_docx` (Word: разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы) |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `core/ext.py` | `register` (источник + период), `read` / `write` (снимок и запись: ошибка не стирает прошлые данные), `wake` (попросить обновление — из обработчика запроса в сеть не ходим), `due` (пора ли обновлять), `refresh`, `start_scheduler` (фоновый поток; его `loop` и есть обновление источников) |
+| `core/beget.py` | `snapshot` (снимок кабинета для консоли: тариф, цена, баланс, диск, сервер), `account_info` (запрос getAccountInfo), `configured` (ключи на месте), `FIELDS` (что отдаём наружу) |
+| `core/hosting.py` | `summary` (тариф, цена, дата платежа, уровень тревоги), `compare` (сверка цены с кабинетом Beget: расхождение и что поправить), `set_plan`, `mark_paid`, `next_due`, `days_left` |
 | `core/payments.py` | `create_payment`, `fetch_payment`, `webhook_event`, `is_paid`; кабинет: `list_payments` (список платежей), `list_refunds` (возвраты), `snapshot` (список + сводка для консоли) |
 | `app.py` | `Handler.do_GET` / `do_POST` / `do_DELETE` (все роуты), `PAGES` (статические страницы), `_grant_order` (выдача доступа по перепроверенному платежу), `_order_status` (проверка заказа после оплаты); `multiuser` — режим с аккаунтами (для `core/api_auth.py`) |
 
@@ -150,6 +155,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
 | Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
+| Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Хостинг и журнал | `refreshHosting`, `renderHosting`, `saveHosting`, `renderAudit` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
@@ -276,6 +282,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, сброс отметок, стрелка «ещё»
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
+.venv\Scripts\python.exe tools\check_beget.py          # кабинет Beget: тариф, цена, баланс, диск, сверка цены
 .venv\Scripts\python.exe tools\check_admin.py          # консоль в браузере: обзор, комиссия, фильтр взрослых и детей
 ```
 

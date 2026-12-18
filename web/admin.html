@@ -386,6 +386,23 @@ td.money{color:var(--warn);font-weight:600}
       <p class="hint" id="payPlansHint"></p>
     </div>
 
+    <!-- Кабинет провайдера сервера: то, что обычно смотрят по ссылке в
+         личном кабинете Beget. Данные снимает фоновый поток, поэтому здесь
+         только отрисовка; «Обновить» ставит флаг потоку. -->
+    <div class="panel" id="begetPanel">
+      <h2>Кабинет Beget</h2>
+      <div class="loadTop">
+        <span class="dot" id="bgDot"></span>
+        <b id="bgTitle">Собираю данные…</b>
+        <span class="sub" id="bgAt"></span>
+        <button type="button" class="ghost" id="bgBtn" style="margin-left:auto">
+          Обновить
+        </button>
+      </div>
+      <div class="cards" id="bgCards"></div>
+      <p class="hint" id="bgHint"></p>
+    </div>
+
     <!-- Выдать тариф вручную: пока оплата не подключена, или когда человек
          заплатил переводом. Это действие владельца и попадает в журнал. -->
     <div class="panel" id="grantPanel">

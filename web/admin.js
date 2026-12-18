@@ -328,6 +328,8 @@ const AUDIT_NAMES = {
   pay_upgrade: "доплата за смену тарифа",
   pay_check: "перепроверка заказа из консоли",
   pay_refund: "возврат платежа",
+  pay_sync: "обновление кабинета ЮKassa",
+  beget_sync: "обновление кабинета Beget",
   account_delete: "удаление аккаунта",
   restore: "восстановление из копии",
 };
@@ -618,6 +620,94 @@ function payPill(p) {
   if (p.status === "pending") return `<span class="pill free">в обработке</span>`;
   return `<span class="pill free">${esc(p.status || "—")}</span>`;
 }
+
+// ------------------------------------------------------- кабинет Beget
+// Данные провайдера сервера: тариф, цена, баланс, диск, сервер и его
+// нагрузка. Снимок делает фоновый поток (core/ext.py), поэтому здесь нет
+// сети — только отрисовка. «Обновить» ставит флаг: сеть остаётся в потоке,
+// иначе страница консоли ждала бы чужой API.
+
+async function loadBeget() {
+  try {
+    renderBeget(await api.get("/api/admin/beget"));
+  } catch (err) {
+    const t = $("#bgTitle");
+    if (t) t.textContent = "Не удалось получить данные кабинета";
+  }
+}
+
+const bgNum = (v, unit) => (v === null || v === undefined || v === ""
+  ? "—" : `${fmt(v)}${unit ? " " + unit : ""}`);
+
+function renderBeget(d) {
+  const dot = $("#bgDot"), title = $("#bgTitle"), at = $("#bgAt"),
+        hint = $("#bgHint"), btn = $("#bgBtn");
+  if (!dot) return;
+  if (btn) btn.hidden = !d.configured;
+
+  if (!d.configured) {
+    dot.className = "dot";
+    title.textContent = "Кабинет Beget не подключён";
+    at.textContent = "";
+    hint.textContent = d.note || "";
+    cards($("#bgCards"), []);
+    return;
+  }
+
+  const data = d.data || null;
+  dot.className = "dot " + (d.ok ? "ok" : "warn");
+  title.textContent = d.ok
+    ? "Кабинет доступен"
+    : "Кабинет не ответил — показаны прошлые данные";
+  at.textContent = d.fetched_at
+    ? `снято ${d.fetched_at.replace("T", " ")}`
+    : "ещё не снимали";
+  hint.textContent = d.error
+    ? `Ошибка: ${d.error}`
+    : (d.stale ? "Данные давно не обновлялись — нажмите «Обновить»." : "");
+
+  if (!data) {
+    cards($("#bgCards"), []);
+    if (!hint.textContent) {
+      hint.textContent = "Данные появятся через несколько секунд после запуска.";
+    }
+    return;
+  }
+
+  const disk = data.disk_total_mb
+    ? `${bgNum(data.disk_used_mb, "МБ")} из ${bgNum(data.disk_total_mb, "МБ")}`
+    : bgNum(data.disk_used_mb, "МБ");
+  const mem = data.memory_mb
+    ? `${bgNum(data.memory_used_mb, "МБ")} из ${bgNum(data.memory_mb, "МБ")}`
+    : "—";
+
+  cards($("#bgCards"), [
+    { k: "Тариф", v: data.plan_name || "—", d: "как назван у провайдера" },
+    { k: "Цена", v: bgNum(data.price_month, "₽/мес"),
+      d: data.price_year ? `за год — ${bgNum(data.price_year, "₽")}` : "" },
+    { k: "Баланс", v: bgNum(data.balance, "₽"),
+      d: data.balance !== null && data.balance <= 0 ? "пополните счёт" : "" },
+    { k: "Диск", v: disk, d: data.disk_percent !== null && data.disk_percent !== undefined
+        ? `занято ${data.disk_percent} %` : "" },
+    { k: "Сервер", v: data.server || "—",
+      d: data.load !== null && data.load !== undefined ? `нагрузка ${data.load}` : "" },
+    { k: "Память", v: mem, d: data.uptime ? `аптайм ${data.uptime}` : "" },
+  ]);
+}
+
+$("#bgBtn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    await api.post("/api/admin/beget/refresh", {});
+  } catch (err) {
+    /* ошибка покажется в следующем снимке */
+  }
+  setTimeout(async () => {
+    btn.disabled = false;
+    await loadBeget();
+  }, 4000);
+});
 
 function renderAudit() {
   const el = $("#auditLog");
@@ -1231,7 +1321,12 @@ function renderHosting(h) {
     : h.level === "warn" ? "Скоро оплата" : "Оплачено";
   $("#payAt").textContent = h.days_left >= 0
     ? `осталось ${h.days_left} дн.` : `просрочено ${-h.days_left} дн.`;
-  $("#payHint").textContent = h.hint;
+  // Что говорит сам провайдер: если цена в кабинете разошлась с записанной,
+  // тревога о просрочке считает старую сумму — это видно сразу, а не по
+  // сличению двух вкладок.
+  const prov = h.provider || {};
+  $("#payHint").textContent = prov.ok && prov.note
+    ? `${h.hint} ${prov.note}` : h.hint;
 
   $("#payCards").innerHTML = [
     { k: "Тариф", v: h.plan.title,
@@ -1376,6 +1471,7 @@ async function trySession() {
   refreshLoad();
   refreshHosting();
   loadPayments();
+  loadBeget();
   return true;
 }
 
@@ -1455,7 +1551,7 @@ document.querySelectorAll(".tabs button").forEach((b) => {
     // Графики пересчитываются после показа: у скрытого блока ширина 0.
     if (state.stats) setTimeout(render, 0);
     // Показания нагрузки и оплата нужны только на вкладке «Сейчас».
-    if (b.dataset.tab === "now") { refreshLoad(); refreshHosting(); }
+    if (b.dataset.tab === "now") { refreshLoad(); refreshHosting(); loadBeget(); }
     // Обзор обновляем при каждом открытии: тревоги зависят от того,
     // что успело измениться с прошлого захода в консоль.
     if (b.dataset.tab === "overview") loadOverview();
