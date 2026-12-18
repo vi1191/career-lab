@@ -687,6 +687,9 @@ function renderBeget(d) {
       d: data.price_year ? `за год — ${bgNum(data.price_year, "₽")}` : "" },
     { k: "Баланс", v: bgNum(data.balance, "₽"),
       d: data.balance !== null && data.balance <= 0 ? "пополните счёт" : "" },
+    { k: "До блокировки", v: bgNum(data.days_to_block, "дн."),
+      d: "срок отключения у провайдера",
+      cls: data.days_to_block !== null && data.days_to_block <= 3 ? "warn" : "" },
     { k: "Диск", v: disk, d: data.disk_percent !== null && data.disk_percent !== undefined
         ? `занято ${data.disk_percent} %` : "" },
     { k: "Сервер", v: data.server || "—",

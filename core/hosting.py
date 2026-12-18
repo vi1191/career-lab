@@ -164,6 +164,9 @@ def compare(snap: dict | None = None) -> dict:
         "disk_percent": data.get("disk_percent"),
         "load": data.get("load"),
         "server": data.get("server") or "",
+        # Дата отключения у провайдера своя: она честнее записанной вручную,
+        # поэтому отдаём её отдельно и используем как более ранний предел.
+        "days_to_block": data.get("days_to_block"),
     }
     # Расхождение цены — то, что владельцу нужно увидеть первым: значит либо
     # тариф сменился в кабинете, либо запись в консоли устарела.
@@ -203,6 +206,17 @@ def summary() -> dict:
     else:
         level, hint = "ok", f"Оплачено до {due.strftime('%d.%m.%Y')}."
 
+    provider = compare()
+    # Кабинет провайдера знает срок отключения сам, и он бывает раньше
+    # записанной даты (например, оплата ушла в прошлый месяц, а отметку
+    # забыли). Тогда тревога поднимается по более раннему сроку: пропустить
+    # отключение дороже, чем перестраховаться.
+    block = provider.get("days_to_block")
+    if isinstance(block, int) and block < left:
+        if level == "ok":
+            level = "warn" if block > 10 else "bad"
+        hint = (f"{hint} Провайдер отключит сервер через {block} дн.")
+
     return {
         "plan": plan,
         "plans": [dict(p) for p in PLANS],
@@ -220,5 +234,5 @@ def summary() -> dict:
         # Что о сервере говорит сам провайдер (кабинет Beget). Пусто, если
         # кабинет не настроен или снимок ещё не снят: блок тогда просто не
         # показывается, а тревога о просрочке считается по записанной дате.
-        "provider": compare(),
+        "provider": provider,
     }

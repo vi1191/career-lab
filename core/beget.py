@@ -40,10 +40,10 @@ STATUS = "status"
 # живут в web/admin.js — здесь только список того, что вообще можно показать.
 FIELDS = (
     "plan_name", "user_rate_month", "user_rate_year", "user_rate_current",
-    "user_is_year_plan", "user_balance", "user_quota", "plan_quota",
-    "user_sites", "plan_site", "user_mail", "plan_mail",
-    "server_name", "server_loadaverage", "server_uptime",
-    "server_memory", "server_memorycurrent",
+    "user_is_year_plan", "user_balance", "user_days_to_block",
+    "user_quota", "plan_quota", "user_sites", "plan_site",
+    "user_mail", "plan_mail", "server_name", "server_loadaverage",
+    "server_uptime", "server_memory", "server_memorycurrent",
 )
 
 
@@ -93,12 +93,21 @@ def account_info() -> dict:
     doc = _request("getAccountInfo")
     if isinstance(doc, dict) and doc.get(STATUS) == "error":
         raise ValueError(str(doc.get("error") or doc.get(STATUS) or "аккаунт отказал"))
-    # Beget отдаёт то сам объект, то его в `answer`/`result`.
+    # Beget вкладывает данные по-разному: то сам объект, то в `answer`, то
+    # в `result`. Разворачиваем столько слоёв, сколько нужно: иначе снимок
+    # выходил пустым при ответе вида {"answer": {"result": {…}}}.
     src = doc
-    for key in ("answer", "result", "data"):
-        if isinstance(src.get(key), dict):
-            src = src[key]
+    for _ in range(4):
+        if not isinstance(src, dict):
             break
+        nxt = None
+        for key in ("answer", "result", "data"):
+            if isinstance(src.get(key), dict):
+                nxt = src[key]
+                break
+        if nxt is None:
+            break
+        src = nxt
     if not isinstance(src, dict):
         raise ValueError("неожиданный ответ API")
     # Пустые поля отбрасываем: в снимке не должно быть ключей без значения.
@@ -116,10 +125,11 @@ def _int(v) -> int | None:
 
 
 def _limit(v) -> int | None:
-    """Лимит тарифа. 2147483647 у Beget означает «лимита нет» — в консоль
-    такое число показывать бессмысленно, поэтому отдаём None."""
+    """Лимит тарифа. 2147483647 у Beget означает «лимита нет», 0 — что
+    параметр тарифом не поддерживается: ни то, ни другое владельцу не
+    полезно, поэтому отдаём None."""
     n = _int(v)
-    return None if n is None or n > 2147483646 else n
+    return None if n is None or n <= 0 or n > 2147483646 else n
 
 
 def snapshot() -> dict:
@@ -137,6 +147,9 @@ def snapshot() -> dict:
         "price_day": _money(info.get("user_rate_current")),
         "year_plan": str(info.get("user_is_year_plan") or "") == "1",
         "balance": _money(info.get("user_balance")),
+        # Сколько дней провайдер даёт до отключения: своя дата у него и она
+        # честнее записанной вручную, поэтому показываем рядом.
+        "days_to_block": _int(info.get("user_days_to_block")),
         "server": str(info.get("server_name") or ""),
         "load": _num(info.get("server_loadaverage")),
         "uptime": str(info.get("server_uptime") or ""),

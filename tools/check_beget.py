@@ -29,27 +29,33 @@ import _harness  # noqa: E402  общий каркас: порт, клиент, 
 
 PASSWORD = "kl-Test-2026"
 
-# Что «отвечает» провайдер. Поля — как в Beget.API getAccountInfo.
+# Что «отвечает» провайдер. Поля — как в Beget.API getAccountInfo: данные
+# лежат в `answer` → `result`, и разбор обязан это выдерживать (боевой
+# ответ устроен именно так).
 ACCOUNT = {
     "status": "success",
     "answer": {
-        "plan_name": "Стандарт VPS",
-        "user_rate_current": "73.00",
-        "user_rate_month": "2190.00",
-        "user_rate_year": "21900.00",
-        "user_is_year_plan": "0",
-        "user_balance": "1530.57",
-        "user_quota": "12830",
-        "plan_quota": "80000",
-        "user_sites": "1",
-        "plan_site": "2147483647",
-        "user_mail": "3",
-        "plan_mail": "2147483647",
-        "server_name": "srv-beget-01",
-        "server_loadaverage": "0.42",
-        "server_uptime": "18",
-        "server_memory": "6144",
-        "server_memorycurrent": "2048",
+        "status": "success",
+        "result": {
+            "plan_name": "Cloud",
+            "user_rate_current": 73,
+            "user_rate_month": 2190,
+            "user_rate_year": 26645,
+            "user_is_year_plan": "0",
+            "user_balance": 1376.2,
+            "user_days_to_block": 19,
+            "user_quota": 1,
+            "plan_quota": 0,
+            "user_sites": 0,
+            "plan_site": 0,
+            "user_mail": 1,
+            "plan_mail": 0,
+            "server_name": "souz7.beget.com",
+            "server_loadaverage": 4.05,
+            "server_uptime": 17,
+            "server_memory": 64369,
+            "server_memorycurrent": 8767,
+        },
     },
 }
 
@@ -166,17 +172,21 @@ def test_with_keys():
             data = doc["data"]
             _harness.check(doc.get("ok") is not False,
                            f"снимок снят без ошибки ({doc.get('error')})")
-            _harness.check(data.get("plan_name") == "Стандарт VPS",
-                           f"имя тарифа из кабинета ({data.get('plan_name')})")
+            # Данные лежат в `answer` → `result`: разбор обязан дойти до них.
+            _harness.check(data.get("plan_name") == "Cloud",
+                           f"имя тарифа из вложенного ответа ({data.get('plan_name')})")
             _harness.check(data.get("price_month") == 2190,
                            f"цена в месяц разобрана ({data.get('price_month')})")
-            _harness.check(data.get("balance") == 1530.57,
+            _harness.check(data.get("balance") == 1376.2,
                            f"баланс разобран ({data.get('balance')})")
-            _harness.check(data.get("disk_percent") == 16.0,
-                           f"процент диска посчитан ({data.get('disk_percent')})")
-            _harness.check(data.get("disk_total_mb") == 80000,
-                           f"объём диска разобран ({data.get('disk_total_mb')})")
-            _harness.check(data.get("server") == "srv-beget-01",
+            _harness.check(data.get("days_to_block") == 19,
+                           f"срок до блокировки разобран ({data.get('days_to_block')})")
+            # 0 в тарифе означает «параметр не поддерживается» — не показываем.
+            _harness.check(data.get("disk_total_mb") is None,
+                           f"нулевой объём диска скрыт ({data.get('disk_total_mb')})")
+            _harness.check(data.get("disk_percent") is None,
+                           f"процент без объёма не считается ({data.get('disk_percent')})")
+            _harness.check(data.get("server") == "souz7.beget.com",
                            f"имя сервера разобрано ({data.get('server')})")
             # «Лимита нет» (2147483647) в консоль не показываем.
             _harness.check(data.get("sites_limit") is None,
@@ -195,15 +205,21 @@ def test_with_keys():
             _harness.check(state["hits"] == hits,
                            "обработчик запроса не ходил в чужой API")
 
-            # Сведение с записанным тарифом: цена совпадает.
+            # Сведение с записанным тарифом: цена совпадает, срок отключения
+            # виден и поднимает тревогу, если он раньше записанной даты.
             code, h, _ = _harness.call("/api/admin/hosting", cookie=cookie)
             prov = h.get("provider") or {}
             _harness.check(prov.get("ok") is True,
                            f"сведение с тарифом выполнено ({prov})")
             _harness.check(prov.get("matched") is True,
                            "цена в кабинете совпала с записанной")
-            _harness.check(prov.get("balance") == 1530.57,
+            _harness.check(prov.get("balance") == 1376.2,
                            f"баланс виден в блоке оплаты ({prov.get('balance')})")
+            _harness.check(prov.get("days_to_block") == 19,
+                           f"срок отключения виден в блоке оплаты "
+                           f"({prov.get('days_to_block')})")
+            _harness.check("19 дн." in (h.get("hint") or ""),
+                           f"подсказка учитывает срок провайдера ({h.get('hint')})")
     finally:
         fake.shutdown()
 
@@ -211,7 +227,7 @@ def test_with_keys():
 def test_price_differs():
     """Тариф сменился в кабинете — консоль говорит, где расхождение."""
     account = json.loads(json.dumps(ACCOUNT))
-    account["answer"]["user_rate_month"] = "2490.00"
+    account["answer"]["result"]["user_rate_month"] = 2490
     fake, fake_port, _ = start_fake_beget(account)
     try:
         srv = _harness.Server("beget_diff", env={
@@ -318,7 +334,7 @@ def test_ui():
                 # разрядов — неразрывный пробел, поэтому сверяем по «склеенному»
                 # тексту, иначе проверка падает на невидимом символе.
                 flat = "".join(text.split())
-                _harness.check("СтандартVPS" in flat,
+                _harness.check("Cloud" in flat,
                                f"тариф из кабинета в блоке ({text[:80]})")
                 _harness.check("2\u00a0190₽/мес" in flat or "2190₽/мес" in flat,
                                f"цена показана в рублях ({text[:80]})")
