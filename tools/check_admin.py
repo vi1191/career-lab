@@ -219,12 +219,36 @@ def _run(srv: "_harness.Server") -> int:
               f"({page.inner_text('#ovAlerts')[:80]})")
         check(page.locator("#ovCards .card").count() >= 4,
               "на обзоре есть карточки денег и людей")
-        check(page.inner_text("#ovFeed").strip() != "", "лента событий заполнена")
-        # Взрослые и дети: блок на обзоре, а не только в API. Пустой блок
-        # значит, что разбивка не доехала до экрана.
-        check(page.inner_text("#ovAudience").strip() != "",
-              f"на обзоре есть взрослые и дети "
-              f"({page.inner_text('#ovAudience')[:60]})")
+        # Сводка всех разделов: каждый блок обзора заполнен, у разделов есть
+        # точки статуса — глазом видно, где всё в порядке, а где нет.
+        page.wait_for_function(
+            "() => document.querySelectorAll('#ovMoney .ovRow').length > 0"
+            " && document.querySelectorAll('#ovServer .ovRow').length > 0"
+            " && document.querySelectorAll('#ovPay .ovRow').length > 0",
+            timeout=15000)
+        for sel, name in [
+            ("#ovServer", "сервер"), ("#ovBeget", "кабинет Beget"),
+            ("#ovMoney", "деньги"), ("#ovPeople", "люди"),
+            ("#ovPay", "платежи ЮKassa"), ("#ovBackup", "резервные копии"),
+        ]:
+            check(page.inner_text(sel).strip() != "",
+                  f"на обзоре есть сводка раздела «{name}»")
+        dots = page.eval_on_selector_all(
+            "#ovServerDot, #ovBegetDot, #ovMoneyDot, #ovPeopleDot,"
+            " #ovPayDot, #ovBackupDot",
+            "els => els.map(e => e.className)")
+        check(len(dots) == 6 and all(
+                  ("ok" in c or "warn" in c or "bad" in c) for c in dots),
+              f"у разделов обзора есть точки статуса ({dots})")
+        tabs = page.eval_on_selector_all(
+            ".tabs button", "els => els.map(e => e.dataset.tab)")
+        check(tabs == ["overview", "now", "money", "people", "actions"],
+              f"вкладки: обзор, сейчас, деньги, люди, действия ({tabs})")
+        # Удалённые блоки не должны вернуться на экран.
+        for gone in ("#ovFeed", "#ovAudience", "#ovAbandoned", "#funnel",
+                     "#chart"):
+            check(page.locator(gone).count() == 0,
+                  f"удалённый блок {gone} отсутствует")
         page.click('button[data-tab="money"]')
         page.wait_for_timeout(400)
         check(page.is_visible("#tab-money"), "вкладка «Деньги» открывается")
@@ -291,10 +315,10 @@ def _run(srv: "_harness.Server") -> int:
             headers_extra={"User-Agent": ua})
         write_fake_events(srv, owner_id)
 
-        page.click('button[data-tab="visitors"]')
+        page.click('button[data-tab="people"]')
         page.wait_for_timeout(1200)
-        check(page.is_visible("#tab-visitors"),
-              "вкладка «Посетители» открывается")
+        check(page.is_visible("#tab-people") and page.is_visible("#visTable"),
+              "таблица посетителей на вкладке «Люди»")
         vis = page.inner_text("#visTable")
         check("Не удалось загрузить" not in vis,
               f"таблица посетителей загрузилась ({vis[:60]})")
@@ -421,8 +445,14 @@ def _run(srv: "_harness.Server") -> int:
         check(_harness.user_id(srv.db, EMAIL) == 0,
               "аккаунта больше нет в базе")
 
+        page.click('button[data-tab="actions"]')
+        page.wait_for_function(
+            "() => document.querySelector('#auditLog').textContent"
+            ".includes('удаление аккаунта')", timeout=10000)
         check("удаление аккаунта" in page.inner_text("#auditLog"),
               "удаление попало в журнал действий")
+        check(page.is_visible("#grantPanel"),
+              "выдача тарифа — на вкладке «Действия»")
 
         # Чужой аккаунт: промах по почте не должен удалять кого-то молча.
         code, _, _ = _harness.call("/api/admin/login", {"password": PASSWORD})
@@ -442,6 +472,8 @@ def _run(srv: "_harness.Server") -> int:
         check("Последняя копия" in page.inner_text("#backups"),
               "кнопка сделала копию, список обновился")
 
+        page.click('button[data-tab="actions"]')
+        page.wait_for_timeout(500)
         audit_text = page.inner_text("#auditLog")
         check("вход в консоль" in audit_text,
               f"в журнале виден вход в консоль ({audit_text[:60]})")

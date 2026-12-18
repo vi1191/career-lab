@@ -152,12 +152,12 @@ run.bat                  # то же через pythonw (без окна кон�
 | Область | Функции |
 |---|---|
 | Загрузка и вход | `trySession`, `load`, `render` |
-| Обзор (первый экран) | `loadOverview`, `renderOverview`, `renderAlerts`, `renderAudience`, `renderExpiring`, `renderAbandoned`, `renderFeed` |
+| Обзор (первый экран) | `loadOverview`, `renderOverview`, `renderAlerts`, `renderExpiring`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
-| Посетители и статистика | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
+| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
-| Журнал действий | `renderAudit` |
+| Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 
