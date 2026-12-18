@@ -1113,182 +1113,303 @@ function renderPortrait(pt) {
   }
 
   // --- навигация по группам ---
-  // Разложив разделы по ключу group, получаем четыре экрана вместо одного
-  // длинного: человек видит оглавление и читает то, что нужно ему сейчас.
+  // Разложив разделы по ключу group, получаем четыре смысловых блока.
+  // На широком экране (от 861px) все они идут одним потоком, а оглавление
+  // работает якорями: клик прокручивает к группе и подсвечивает её, контент
+  // не подменяется — все разделы видны сразу. На телефоне остаются вкладки:
+  // один поток из девяти разделов там длиннее четырёх коротких экранов.
   const byGroup = {};
   for (const s of pt.sections) {
     const gk = s.group || "self";
     (byGroup[gk] || (byGroup[gk] = [])).push(s);
   }
 
-  const nav = document.createElement("nav");
-  nav.className = "ptNav";
-  nav.setAttribute("role", "tablist");
-  nav.setAttribute("aria-label", "Разделы портрета");
-  // На телефоне навигация прокручивается вбок, и без подсказки человек
-  // не знает, что справа ещё есть группы. Стрелка живёт рядом с навигацией
-  // и исчезает, когда до конца докрутили.
-  const more = document.createElement("div");
-  more.className = "ptNavMore";
-  more.setAttribute("aria-hidden", "true");
-  more.textContent = "›";
-  const panel = document.createElement("div");
-  panel.className = "ptPanel";
-  panel.id = "ptPanel";
-  panel.setAttribute("role", "tabpanel");
-  panel.tabIndex = 0;
-
-  const buttons = [];
-  PT_GROUPS.forEach((grp, idx) => {
-    const items = byGroup[grp.id] || [];
-    // Пустая группа не показывается: показывать «пусто» вместо контента —
-    // это ещё один источник ощущения свалки.
-    if (!items.length && grp.id !== "self") return;
-
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "ptTab";
-    b.id = "ptTab-" + grp.id;
-    b.dataset.group = grp.id;
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-controls", "ptPanel");
-    b.innerHTML =
-      `<span class="ptTabNum">${String(idx + 1).padStart(2, "0")}</span>` +
-      `<span class="ptTabLabel">${esc(grp.label)}</span>` +
-      `<span class="ptTabCount">${items.length}</span>`;
-    b.title = grp.hint;
-    b.onclick = () => selectGroup(grp.id, true);
-    // Стрелки переключают группы — как у обычных вкладок.
-    b.onkeydown = (ev) => {
-      const i = buttons.indexOf(b);
-      let next = -1;
-      if (ev.key === "ArrowRight") next = (i + 1) % buttons.length;
-      else if (ev.key === "ArrowLeft") next = (i - 1 + buttons.length) % buttons.length;
-      else if (ev.key === "Home") next = 0;
-      else if (ev.key === "End") next = buttons.length - 1;
-      if (next < 0) return;
-      ev.preventDefault();
-      buttons[next].focus();
-      selectGroup(buttons[next].dataset.group, true);
-    };
-    nav.appendChild(b);
-    buttons.push(b);
-  });
-  c.appendChild(nav);
-  // Стрелка «ещё» кладётся после навигации и наезжает на её правый край
-  // (см. .ptNavMore): это не вкладка, а подсказка, что вбок есть продолжение.
-  const navWrap = document.createElement("div");
-  navWrap.className = "ptNavWrap";
-  navWrap.appendChild(nav);
-  navWrap.appendChild(more);
-  c.appendChild(navWrap);
-  c.appendChild(panel);
-
-  const paintMore = () => {
-    const overflow = nav.scrollWidth - nav.clientWidth;
-    const left = nav.scrollLeft;
-    more.hidden = overflow <= 2 || left >= overflow - 4;
-  };
-  nav.addEventListener("scroll", paintMore, { passive: true });
-  window.addEventListener("resize", paintMore);
-  // Показываем после того, как вкладки получили свою ширину.
-  requestAnimationFrame(paintMore);
-
   // Выбранную группу запоминаем: возврат на вкладку не должен сбрасывать
   // человека в начало, если он читал, например, «Учёбу и профессию».
   const savedGroup = (() => {
     try { return localStorage.getItem("careerlab.portraitGroup") || ""; } catch (_) { return ""; }
   })();
-  const first = (
-    PT_GROUPS.find((g) => g.id === savedGroup
-      && (g.id === "self" || (byGroup[g.id] || []).length))
-    || PT_GROUPS.find((g) => (byGroup[g.id] || []).length)
-    || PT_GROUPS[0]
-  ).id;
-
   // Ключ типологии: данные от прошлой анкеты не должны попасть в новую.
   const typKey = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
 
-  function selectGroup(id, scroll) {
-    const grp = PT_GROUPS.find((g) => g.id === id) || PT_GROUPS[0];
-    id = grp.id;
-    panel.innerHTML = "";
-    panel.setAttribute("aria-labelledby", "ptTab-" + id);
+  // Переход к группе: на широком экране это прокрутка к якорю, на телефоне —
+  // переключение вкладки. Присваивается в ветке раскладки ниже; вызывается
+  // ещё и из тизера «Темп и сила» (кнопка «подробнее →»).
+  let selectGroup = null;
+  const wide = window.matchMedia("(min-width: 861px)").matches;
 
-    const cap = document.createElement("div");
-    cap.className = "ptGroupCap";
-    cap.innerHTML = `<b>${esc(grp.label)}</b><span>${esc(grp.hint)}</span>`;
-    panel.appendChild(cap);
+  if (wide) {
+    const groups = PT_GROUPS.filter((g) =>
+      g.id === "self" || (byGroup[g.id] || []).length);
 
-    // Якорь сильных сторон — чипами в начале «Кто ты»: глаз цепляется за
-    // главное до чтения длинных абзацев.
-    if (id === "self" && pt.strengths && pt.strengths.length) {
-      const chips = document.createElement("div");
-      chips.className = "ptChips";
-      chips.innerHTML = pt.strengths.map((s) =>
-        `<span class="chip">${esc(s.label)}</span>`).join("");
-      panel.appendChild(chips);
-    }
+    const nav = document.createElement("nav");
+    nav.className = "ptNav ptJump";
+    nav.setAttribute("aria-label", "Разделы портрета");
+    c.appendChild(nav);
 
-    (byGroup[id] || []).forEach((s) => panel.appendChild(renderPortraitSection(s)));
+    const stream = document.createElement("div");
+    stream.className = "ptStream";
+    const targets = {};
+    const tabs = [];
 
-    // «Темп и сила» — карьерный блок, поэтому живёт в «Учёбе и профессии».
-    // Контейнер пересоздаётся при каждом входе в группу, а данные берутся
-    // из кэша: ответ, пришедший во время другой группы, больше не теряется.
-    if (id === "career") {
-      const box = document.createElement("section");
-      box.className = "card ptSection";
-      box.id = "typologyBox";
-      panel.appendChild(box);
-      if (typologyCache.key === typKey && typologyCache.data) {
-        renderTypology(typologyCache.data);
-      } else {
-        box.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
-        loadTypology();
+    groups.forEach((grp) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ptTab";
+      b.id = "ptTab-" + grp.id;
+      b.dataset.group = grp.id;
+      b.setAttribute("aria-selected", "false");
+      b.title = grp.hint;
+      b.innerHTML = `<span class="ptTabLabel">${esc(grp.label)}</span>`;
+      b.onclick = () => selectGroup(grp.id, true);
+      nav.appendChild(b);
+      tabs.push(b);
+
+      const sec = document.createElement("section");
+      sec.className = "ptGrp";
+      sec.id = "ptGrp-" + grp.id;
+
+      // Подпись группы: тонкий надзаголовок с линией. Полной подписи
+      // (label + hint) больше нет — она дублировала кнопку оглавления.
+      const cap = document.createElement("h4");
+      cap.className = "ptGroupHead";
+      cap.textContent = grp.label;
+      sec.appendChild(cap);
+
+      // Якорь сильных сторон — чипами в начале «Кто ты»: глаз цепляется за
+      // главное до чтения длинных абзацев.
+      if (grp.id === "self" && pt.strengths && pt.strengths.length) {
+        const chips = document.createElement("div");
+        chips.className = "ptChips";
+        chips.innerHTML = pt.strengths.map((s) =>
+          `<span class="chip">${esc(s.label)}</span>`).join("");
+        sec.appendChild(chips);
       }
-    }
 
-    // Что попробовать на этой неделе и самопроверка — в конце «Кто ты».
-    if (id === "self") {
-      if (pt.actions && pt.actions.length) {
-        panel.appendChild(renderPortraitActions(pt.actions));
+      (byGroup[grp.id] || []).forEach((s) => sec.appendChild(renderPortraitSection(s)));
+
+      // «Темп и сила» — карьерный блок, поэтому живёт в «Учёбе и профессии».
+      if (grp.id === "career") {
+        const box = document.createElement("section");
+        box.className = "card ptSection";
+        box.id = "typologyBox";
+        sec.appendChild(box);
+        if (typologyCache.key === typKey && typologyCache.data) {
+          renderTypology(typologyCache.data);
+        } else {
+          box.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
+          loadTypology();
+        }
       }
-      panel.appendChild(renderPortraitCheck(pt));
-    }
 
-    // «Откуда это» — подробности по астрологии/календарю/имени.
-    if (id === "method" && pt.details && pt.details.length) {
-      panel.appendChild(renderPortraitDetails(pt.details));
-    }
+      // Что попробовать на этой неделе и самопроверка — в конце «Кто ты».
+      if (grp.id === "self") {
+        if (pt.actions && pt.actions.length) {
+          sec.appendChild(renderPortraitActions(pt.actions));
+        }
+        sec.appendChild(renderPortraitCheck(pt));
+      }
 
-    // Дисклеймер — в самом конце последнего блока, а не отдельной карточкой
-    // в начале: он про честность метода, а не про человека.
-    if (id === "method" && pt.disclaimer) {
-      const dis = document.createElement("div");
-      dis.className = "disclaimer";
-      dis.textContent = pt.disclaimer;
-      panel.appendChild(dis);
-    }
+      // «Откуда это» — подробности по астрологии/календарю/имени, а
+      // дисклеймер — в самом конце последнего блока, а не отдельной
+      // карточкой в начале: он про честность метода, а не про человека.
+      if (grp.id === "method") {
+        if (pt.details && pt.details.length) {
+          sec.appendChild(renderPortraitDetails(pt.details));
+        }
+        if (pt.disclaimer) {
+          const dis = document.createElement("div");
+          dis.className = "disclaimer";
+          dis.textContent = pt.disclaimer;
+          sec.appendChild(dis);
+        }
+      }
 
-    buttons.forEach((b) => {
-      const on = b.dataset.group === id;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-      b.tabIndex = on ? 0 : -1;
+      stream.appendChild(sec);
+      targets[grp.id] = sec;
     });
-    try { localStorage.setItem("careerlab.portraitGroup", id); } catch (_) {}
+    c.appendChild(stream);
 
-    // Прокрутка только по клику и только до навигации: при первом рендере
-    // страница не должна уезжать вниз мимо заголовка и сводки.
-    if (scroll) {
+    const paint = (id) => {
+      tabs.forEach((b) => {
+        const on = b.dataset.group === id;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      try { localStorage.setItem("careerlab.portraitGroup", id); } catch (_) {}
+    };
+
+    selectGroup = function (id, scroll) {
+      const grp = groups.find((g) => g.id === id) || groups[0];
+      paint(grp.id);
+      const el = targets[grp.id];
+      if (!scroll || !el) return;
       const bar = document.querySelector(".topbar");
       const offset = (bar ? bar.offsetHeight : 0) + nav.offsetHeight + 12;
-      const y = panel.getBoundingClientRect().top + window.scrollY - offset;
+      const y = el.getBoundingClientRect().top + window.scrollY - offset;
       window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
-    }
-  }
+    };
 
-  selectGroup(first, false);
+    const first = groups.some((g) => g.id === savedGroup)
+      ? savedGroup : groups[0].id;
+    selectGroup(first, false);
+  } else {
+    const nav = document.createElement("nav");
+    nav.className = "ptNav";
+    nav.setAttribute("role", "tablist");
+    nav.setAttribute("aria-label", "Разделы портрета");
+    // На телефоне навигация прокручивается вбок, и без подсказки человек
+    // не знает, что справа ещё есть группы. Стрелка живёт рядом с навигацией
+    // и исчезает, когда до конца докрутили.
+    const more = document.createElement("div");
+    more.className = "ptNavMore";
+    more.setAttribute("aria-hidden", "true");
+    more.textContent = "›";
+    const panel = document.createElement("div");
+    panel.className = "ptPanel";
+    panel.id = "ptPanel";
+    panel.setAttribute("role", "tabpanel");
+    panel.tabIndex = 0;
+
+    const buttons = [];
+    PT_GROUPS.forEach((grp, idx) => {
+      const items = byGroup[grp.id] || [];
+      // Пустая группа не показывается: показывать «пусто» вместо контента —
+      // это ещё один источник ощущения свалки.
+      if (!items.length && grp.id !== "self") return;
+
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ptTab";
+      b.id = "ptTab-" + grp.id;
+      b.dataset.group = grp.id;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-controls", "ptPanel");
+      b.innerHTML =
+        `<span class="ptTabNum">${String(idx + 1).padStart(2, "0")}</span>` +
+        `<span class="ptTabLabel">${esc(grp.label)}</span>` +
+        `<span class="ptTabCount">${items.length}</span>`;
+      b.title = grp.hint;
+      b.onclick = () => selectGroup(grp.id, true);
+      // Стрелки переключают группы — как у обычных вкладок.
+      b.onkeydown = (ev) => {
+        const i = buttons.indexOf(b);
+        let next = -1;
+        if (ev.key === "ArrowRight") next = (i + 1) % buttons.length;
+        else if (ev.key === "ArrowLeft") next = (i - 1 + buttons.length) % buttons.length;
+        else if (ev.key === "Home") next = 0;
+        else if (ev.key === "End") next = buttons.length - 1;
+        if (next < 0) return;
+        ev.preventDefault();
+        buttons[next].focus();
+        selectGroup(buttons[next].dataset.group, true);
+      };
+      nav.appendChild(b);
+      buttons.push(b);
+    });
+    c.appendChild(nav);
+    // Стрелка «ещё» кладётся после навигации и наезжает на её правый край
+    // (см. .ptNavMore): это не вкладка, а подсказка, что вбок есть продолжение.
+    const navWrap = document.createElement("div");
+    navWrap.className = "ptNavWrap";
+    navWrap.appendChild(nav);
+    navWrap.appendChild(more);
+    c.appendChild(navWrap);
+    c.appendChild(panel);
+
+    const paintMore = () => {
+      const overflow = nav.scrollWidth - nav.clientWidth;
+      const left = nav.scrollLeft;
+      more.hidden = overflow <= 2 || left >= overflow - 4;
+    };
+    nav.addEventListener("scroll", paintMore, { passive: true });
+    window.addEventListener("resize", paintMore);
+    // Показываем после того, как вкладки получили свою ширину.
+    requestAnimationFrame(paintMore);
+
+    const first = (
+      PT_GROUPS.find((g) => g.id === savedGroup
+        && (g.id === "self" || (byGroup[g.id] || []).length))
+      || PT_GROUPS.find((g) => (byGroup[g.id] || []).length)
+      || PT_GROUPS[0]
+    ).id;
+
+    selectGroup = function (id, scroll) {
+      const grp = PT_GROUPS.find((g) => g.id === id) || PT_GROUPS[0];
+      id = grp.id;
+      panel.innerHTML = "";
+      panel.setAttribute("aria-labelledby", "ptTab-" + id);
+
+      // Якорь сильных сторон — чипами в начале «Кто ты»: глаз цепляется за
+      // главное до чтения длинных абзацев.
+      if (id === "self" && pt.strengths && pt.strengths.length) {
+        const chips = document.createElement("div");
+        chips.className = "ptChips";
+        chips.innerHTML = pt.strengths.map((s) =>
+          `<span class="chip">${esc(s.label)}</span>`).join("");
+        panel.appendChild(chips);
+      }
+
+      (byGroup[id] || []).forEach((s) => panel.appendChild(renderPortraitSection(s)));
+
+      // «Темп и сила» — карьерный блок, поэтому живёт в «Учёбе и профессии».
+      // Контейнер пересоздаётся при каждом входе в группу, а данные берутся
+      // из кэша: ответ, пришедший во время другой группы, больше не теряется.
+      if (id === "career") {
+        const box = document.createElement("section");
+        box.className = "card ptSection";
+        box.id = "typologyBox";
+        panel.appendChild(box);
+        if (typologyCache.key === typKey && typologyCache.data) {
+          renderTypology(typologyCache.data);
+        } else {
+          box.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
+          loadTypology();
+        }
+      }
+
+      // Что попробовать на этой неделе и самопроверка — в конце «Кто ты».
+      if (id === "self") {
+        if (pt.actions && pt.actions.length) {
+          panel.appendChild(renderPortraitActions(pt.actions));
+        }
+        panel.appendChild(renderPortraitCheck(pt));
+      }
+
+      // «Откуда это» — подробности по астрологии/календарю/имени.
+      if (id === "method" && pt.details && pt.details.length) {
+        panel.appendChild(renderPortraitDetails(pt.details));
+      }
+
+      // Дисклеймер — в самом конце последнего блока, а не отдельной карточкой
+      // в начале: он про честность метода, а не про человека.
+      if (id === "method" && pt.disclaimer) {
+        const dis = document.createElement("div");
+        dis.className = "disclaimer";
+        dis.textContent = pt.disclaimer;
+        panel.appendChild(dis);
+      }
+
+      buttons.forEach((b) => {
+        const on = b.dataset.group === id;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        b.tabIndex = on ? 0 : -1;
+      });
+      try { localStorage.setItem("careerlab.portraitGroup", id); } catch (_) {}
+
+      // Прокрутка только по клику и только до навигации: при первом рендере
+      // страница не должна уезжать вниз мимо заголовка и сводки.
+      if (scroll) {
+        const bar = document.querySelector(".topbar");
+        const offset = (bar ? bar.offsetHeight : 0) + nav.offsetHeight + 12;
+        const y = panel.getBoundingClientRect().top + window.scrollY - offset;
+        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+      }
+    };
+
+    selectGroup(first, false);
+  }
 
   $("#portraitMode").textContent = pt.mode === "full" ? "с тестами" : "без тестов";
   $("#portraitMode").className = "tag " + (pt.mode === "full" ? "ok" : "");

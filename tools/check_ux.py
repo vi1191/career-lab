@@ -97,30 +97,33 @@ def main() -> int:
             check(len(text) < 900, f"блок короткий, не простыня ({len(text)} зн.)")
 
             # --------------------------------------- портрет: отметки
+            # На широком экране (1280px) портрет — один поток групп, поэтому
+            # самопроверка ищется во всём #portraitBody, а не в #ptPanel
+            # (панель осталась только у телефонных вкладок).
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector("#ptPanel .ptCheckChip", timeout=20000)
+            page.wait_for_selector("#portraitBody .ptCheckChip", timeout=20000)
             # Сервер сам вкладывает в абзацы <b> и <span class='ptScore'>.
             # Если клиент начнёт экранировать абзацы целиком, теги проступят
             # в текст — это видно по буквальному «<b>» в панели.
-            body = page.inner_text("#ptPanel")
+            body = page.inner_text("#portraitBody")
             check("<b>" not in body and "<span" not in body,
                   "разметка портрета не проступает текстом")
-            check(page.locator("#ptPanel b").count() > 0,
+            check(page.locator("#portraitBody b").count() > 0,
                   "жирные акценты в абзацах отрисованы как разметка")
-            chip = page.locator("#ptPanel .ptCheckChip").first
+            chip = page.locator("#portraitBody .ptCheckChip").first
             chip.click()
             page.wait_for_timeout(200)
             check(chip.get_attribute("aria-pressed") == "true",
                   "отметка самопроверки ставится")
-            reset = page.locator("#ptPanel .ptCheckReset")
+            reset = page.locator("#portraitBody .ptCheckReset")
             check(reset.count() == 1 and reset.is_visible(),
                   "появился способ сбросить отметки")
             reset.click()
             page.wait_for_timeout(200)
-            check(page.locator("#ptPanel .ptCheckChip.on").count() == 0,
+            check(page.locator("#portraitBody .ptCheckChip.on").count() == 0,
                   "сброс снимает отметки")
             check(page.eval_on_selector(
-                "#ptPanel .ptCheckReset", "el => el.hidden"),
+                "#portraitBody .ptCheckReset", "el => el.hidden"),
                 "после сброса кнопка убирается")
             saved = page.evaluate(
                 "id => localStorage.getItem('careerlab.ptCheck.' + id)", pid)
@@ -135,14 +138,14 @@ def main() -> int:
             more = page.locator(".ptNavMore")
             check(more.count() == 1 and more.is_visible(),
                   "на телефоне видно, что группы продолжаются вбок")
-            # На широком экране навигация влезает целиком — стрелка не нужна.
+            # На широком экране оглавление — якоря, а не вкладки: стрелки
+            # «ещё» там нет вовсе.
             page.set_viewport_size({"width": 1280, "height": 900})
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
             page.wait_for_selector(".ptNav", timeout=20000)
             page.wait_for_timeout(300)
-            check(not page.eval_on_selector(
-                ".ptNavMore", "el => getComputedStyle(el).display !== 'none'"),
-                "на широком экране стрелка «ещё» не показывается")
+            check(page.locator(".ptNavMore").count() == 0,
+                  "на широком экране стрелка «ещё» не показывается")
 
             # --------------------------------------- страница «как выбрать профессию»
             # Отдельная страница, а не вкладка: человек приходит из поиска с

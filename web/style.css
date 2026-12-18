@@ -821,14 +821,34 @@ table.sens td:first-child { color: inherit; width: auto; }
 }
 .ptTab.on .ptTabCount { color: #04121f; background: var(--accent); }
 
-/* Подпись текущей группы */
-.ptGroupCap {
-  display: flex; flex-direction: column; gap: 3px;
-  margin-bottom: 14px; padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+/* Заголовок вкладки и переключатель режима одной строкой: раньше это была
+   отдельная карточка с тремя строками пояснений, которая отодвигала
+   вывод портрета вниз. */
+.ptHead {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 12px;
 }
-.ptGroupCap b { font-size: 16px; font-weight: 700; color: var(--text); }
-.ptGroupCap span { font-size: 12.5px; color: var(--muted); }
+.ptHead h3 {
+  margin: 0; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .1em; color: var(--muted);
+  display: flex; align-items: center; gap: 8px;
+}
+.ptHead .seg { margin-left: auto; }
+
+/* Широкий экран: все группы идут одним потоком, оглавление — якоря.
+   Подпись группы больше не дублирует кнопку оглавления: вместо карточки
+   с label и hint — тонкая строка с линией. */
+.ptJump .ptTab { justify-content: center; padding: 8px 10px; }
+.ptStream { min-width: 0; }
+.ptGrp { scroll-margin-top: calc(var(--topbar-h, 66px) + 70px); }
+.ptGroupHead {
+  display: flex; align-items: center; gap: 12px; margin: 24px 0 10px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--accent);
+}
+.ptGroupHead::after {
+  content: ""; flex: 1; height: 1px; background: var(--line);
+}
 
 /* Раздел внутри группы */
 .ptSection {

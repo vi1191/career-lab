@@ -53,6 +53,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
+| Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
 | Тизер «Темп и сила» под заголовком портрета | `web/app.js` (`renderTypologyTeaser`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
@@ -356,6 +357,12 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   портрета попадает в Word сам, по ключу `group`.
 - После изменений UI прогонять соответствующий `tools\check_*.py`, а не
   полагаться на DOM-дамп: canvas в HTML не виден.
+- Портрет рисуется в двух раскладках: от 861px — все группы одним потоком
+  (`#ptGrp-<id>`) и оглавление-якоря (`.ptNav.ptJump`: клик прокручивает,
+  контент не подменяется), до 860px — вкладки с `#ptPanel` и `selectGroup`.
+  Селекторы `#ptTab-<id>`, `.ptNav`, `#typologyTeaser`, `#typologyBox` есть
+  в обеих раскладках — на них держатся `tools/check_teaser.py` и
+  `tools/check_ux.py`.
 - Статистика считает только людей: боты, ИИ, сканеры и скрипты (проверки
   деплоя, мониторинг) отсеиваются по User-Agent (`analytics.ua_kind`), входы
   владельца не учитываются нигде (при записи — `accounts.is_owner`, в

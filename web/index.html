@@ -387,17 +387,15 @@
 
     <!-- --------------------------------------------------- portrait -->
     <div id="view-portrait" class="view hidden">
-      <div class="card">
+      <!-- Заголовок вкладки и переключатель режима — одной строкой: раньше
+           это была отдельная карточка с тремя строками пояснений, которая
+           отодвигала вывод портрета вниз. -->
+      <div class="ptHead">
         <h3><span data-i18n="nav.portrait">Портрет</span> <span class="tag" id="portraitMode"></span></h3>
         <div class="seg" id="portraitToggle">
           <button data-mode="0" class="on">Без тестов</button>
           <button data-mode="1">С тестами</button>
         </div>
-        <p class="note" style="margin:12px 0 0">
-          «Без тестов» — только дата рождения, имя и B-ac.
-          «С тестами» — добавляются измеренные показатели.
-          Сравнение двух версий показывает, что именно уточнили тесты.
-        </p>
       </div>
       <div id="portraitTeaser" class="teaser" hidden>
         <div class="teaserHead">
