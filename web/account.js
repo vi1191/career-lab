@@ -145,33 +145,40 @@ async function openPlans(prefer) {
     notify("тарифы не загрузились — попробуйте ещё раз", true);
     return;
   }
-  // Школьный тариф показываем только школьникам: взрослому сервер его не
-  // выдаст, и обещание «бесплатно» было бы обманом.
+  // Школьный тариф показываем всем: взрослому — карточкой с пометкой
+  // «только до 18 лет» (выбрать её нельзя, сервер его не выдаст), школьнику —
+  // обычной выбираемой. Так видно, что до 18 лет всё бесплатно.
   const age = ageFromDate((auth.user && auth.user.birth_date) || "");
   const kid = age !== null && age < 18;
-  const list = ((plansCache && plansCache.plans) || [])
-    .filter((p) => p.id !== "school" || kid);
+  const list = (plansCache && plansCache.plans) || [];
+  const selectable = list.filter((p) => p.id !== "school" || kid);
   // Текущий тариф предвыбран: у человека, который уже выбрал adult, но не
   // оплатил, не нужно вспоминать, что он выбирал.
   const mine = (auth.user && auth.user.plan) || "";
-  plansChosen = prefer || (list.some((p) => p.id === mine) ? mine : "")
-    || (list[1] && list[1].id) || (list[0] && list[0].id) || "";
+  const wanted = prefer && selectable.some((p) => p.id === prefer) ? prefer : "";
+  plansChosen = wanted || (selectable.some((p) => p.id === mine) ? mine : "")
+    || (selectable[1] && selectable[1].id)
+    || (selectable[0] && selectable[0].id) || "";
 
   const pick = $("#planPick");
   if (pick) {
-    pick.innerHTML = list.map((p) => `
-      <button type="button" class="planPickItem${p.id === plansChosen ? " on" : ""}"
-              data-plan="${esc(p.id)}">
+    pick.innerHTML = list.map((p) => {
+      const off = p.id === "school" && !kid;
+      return `
+      <button type="button" class="planPickItem${p.id === plansChosen ? " on" : ""}${off ? " off" : ""}"
+              data-plan="${esc(p.id)}"${off ? " disabled" : ""}>
         <span class="planPickName">${esc(p.name)}</span>
         <span class="planPickSum">${p.price} ₽ <small>за год</small></span>
         <span class="planPickNote">${esc(p.note || "")}</span>
+        ${off ? `<span class="planPickNote planPickUp">только до 18 лет</span>` : ""}
         <span class="planPickPick">выбрано ✓</span>
-      </button>`).join("");
+      </button>`;
+    }).join("");
     if (!pick.dataset.bound) {
       pick.dataset.bound = "1";
       pick.addEventListener("click", (ev) => {
         const card = ev.target.closest(".planPickItem");
-        if (!card) return;
+        if (!card || card.disabled) return;
         plansChosen = card.dataset.plan;
         paintPlansPick();
       });
@@ -368,12 +375,14 @@ function renderGuest() {
         <span>2. Результат</span>
         <span>3. Регистрация</span>
       </div>
-      <div class="guestBtns">
-        <button type="button" class="ghost" id="guestLogin">У меня есть аккаунт</button>
-      </div>
     </div>`;
-    const login = $("#guestLogin");
-    if (login) login.onclick = () => { setAuthMode("login"); showAuth(); };
+  }
+  // «У меня есть аккаунт» стоит в форме под «Показать результат»: гость
+  // видит вход рядом с главным действием, а не отдельной карточкой справа.
+  const login = $("#guestLogin");
+  if (login) {
+    login.hidden = false;
+    login.onclick = () => { setAuthMode("login"); showAuth(); };
   }
   const submit = $("#profileSubmit");
   if (submit) {
@@ -601,8 +610,10 @@ function paintPlanBanner() {
   el.id = "planActive";
   el.className = "planActive";
   el.innerHTML = `<b>Тариф активен: ${esc(names[plan] || plan)}</b>`
-    + (until ? `<span>до ${esc(until.split("-").reverse().join("."))}</span>`
-             : `<span>бесплатно</span>`);
+    + (plan === "school"
+      ? `<span>бесплатно до 18 лет</span>`
+      : until ? `<span>до ${esc(until.split("-").reverse().join("."))}</span>`
+              : `<span>бесплатно</span>`);
   box.prepend(el);
 }
 
@@ -611,6 +622,11 @@ function renderAccount() {
   if (!box) return;
   const show = auth.multiuser && auth.user;
   box.hidden = !show;
+
+  // «У меня есть аккаунт» нужна только гостю: зарегистрированному она
+  // не нужна и не должна висеть под формой.
+  const guestLogin = $("#guestLogin");
+  if (guestLogin && !auth.guest) guestLogin.hidden = true;
 
   // «Полный доступ» снимает возрастное разделение тестов. Это инструмент
   // владельца, а не обычного посетителя: у остальных кнопки нет вовсе.
@@ -715,10 +731,13 @@ function renderAccount() {
     if (plan && ok) {
       badge.hidden = false;
       badge.classList.toggle("ok", plan !== "school");
-      badge.textContent = pname + (until
-        ? " · до " + until.split("-").reverse().join(".") : " · бесплатно");
+      badge.textContent = pname + (plan === "school"
+        ? " · бесплатно до 18 лет"
+        : until ? " · до " + until.split("-").reverse().join(".")
+                : " · бесплатно");
       badge.title = "Тариф «" + pname + "»"
-        + (until ? ", оплачен до " + until : "");
+        + (plan === "school" ? ", бесплатно до 18 лет"
+          : until ? ", оплачен до " + until : "");
     } else {
       badge.hidden = true;
       badge.textContent = "";
@@ -1336,11 +1355,13 @@ async function paintPlansView() {
     if (pay) pay.hidden = true;
     return;
   }
-  // Школьный тариф показываем только школьникам: взрослому сервер его не
-  // выдаст, и обещание «бесплатно» было бы обманом.
+  // Школьный тариф показываем всем: взрослому — карточкой с пометкой
+  // «только до 18 лет» (выбрать её нельзя, сервер его не выдаст), школьнику —
+  // обычной выбираемой. Так видно, что до 18 лет всё бесплатно.
   const age = ageFromDate((auth.user && auth.user.birth_date) || "");
   const kid = age !== null && age < 18;
-  const list = plans.filter((p) => p.id !== "school" || kid);
+  const list = plans;
+  const selectable = list.filter((p) => p.id !== "school" || kid);
   const mine = (auth.user && auth.user.plan) || "";
   // Доплата adult → family: сумма приходит с сервера (auth.upgrade.amount)
   // и видна на карточке семейного тарифа — человеку понятно, что год уже
@@ -1348,39 +1369,44 @@ async function paintPlansView() {
   const up = auth.upgrade || null;
   const canUpgrade = !!(up && up.amount > 0 && mine === "adult");
   if (!plansViewChosen
-      || !list.some((p) => p.id === plansViewChosen)) {
-    plansViewChosen = list.some((p) => p.id === mine) ? mine
-      : (list[1] && list[1].id) || (list[0] && list[0].id) || "";
+      || !selectable.some((p) => p.id === plansViewChosen)) {
+    plansViewChosen = selectable.some((p) => p.id === mine) ? mine
+      : (selectable[1] && selectable[1].id)
+        || (selectable[0] && selectable[0].id) || "";
   }
   if (tag) {
     const cur = list.find((p) => p.id === mine);
     tag.textContent = cur ? `ваш тариф: ${cur.name}` : "";
     tag.hidden = !cur;
   }
-  pick.innerHTML = list.map((p) => `
-    <button type="button" class="planPickItem${p.id === plansViewChosen ? " on" : ""}"
-            data-plan="${esc(p.id)}">
+  pick.innerHTML = list.map((p) => {
+    const off = p.id === "school" && !kid;
+    return `
+    <button type="button" class="planPickItem${p.id === plansViewChosen ? " on" : ""}${off ? " off" : ""}"
+            data-plan="${esc(p.id)}"${off ? " disabled" : ""}>
       <span class="planPickName">${esc(p.name)}</span>
       <span class="planPickSum">${p.price} ₽ <small>за год ·
         ${p.per_month || 0} ₽ в месяц</small></span>
       <span class="planPickNote">${esc(p.note || "")}</span>
+      ${off ? `<span class="planPickNote planPickUp">только до 18 лет</span>` : ""}
       ${p.id === "family" && canUpgrade
         ? `<span class="planPickNote planPickUp">год уже оплачен взрослым —
              доплата ${up.amount} ₽</span>`
         : ""}
       <span class="planPickPick">${p.id === mine ? "ваш тариф ✓" : "выбрано ✓"}</span>
-    </button>`).join("");
+    </button>`;
+  }).join("");
   if (!pick.dataset.bound) {
     pick.dataset.bound = "1";
     pick.addEventListener("click", (ev) => {
       const card = ev.target.closest(".planPickItem");
-      if (!card) return;
+      if (!card || card.disabled) return;
       plansViewChosen = card.dataset.plan;
       paintPlansView();
     });
   }
   if (pay) {
-    const p = list.find((x) => x.id === plansViewChosen);
+    const p = selectable.find((x) => x.id === plansViewChosen);
     pay.dataset.plan = plansViewChosen;
     pay.hidden = !p;
     if (p) {

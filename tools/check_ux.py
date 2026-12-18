@@ -1,4 +1,4 @@
-"""Понятность интерфейса: подсказки, описания, отметки портрета.
+"""Понятность интерфейса: подсказки, описания, навигация портрета.
 
 Зачем. Три места, где человек спотыкается молча:
   * цифра в кружке на вкладке «Профиль» — что она значит, было видно
@@ -7,8 +7,8 @@
     никогда не срабатывал;
   * вкладка «Тесты» рассказывала, сколько в наборах утверждений, но не
     зачем их проходить и что это даст;
-  * отметки самопроверки в портрете нельзя было стереть, а на телефоне
-    не было видно, что групп больше, чем влезает в навигацию.
+  * на телефоне не было видно, что групп портрета больше, чем влезает
+    в навигацию.
 
 Запуск:
     .venv\\Scripts\\python.exe tools\\check_ux.py
@@ -96,12 +96,10 @@ def main() -> int:
                 check(word in text, f"в блоке есть «{word}»")
             check(len(text) < 900, f"блок короткий, не простыня ({len(text)} зн.)")
 
-            # --------------------------------------- портрет: отметки
-            # На широком экране (1280px) портрет — один поток групп, поэтому
-            # самопроверка ищется во всём #portraitBody, а не в #ptPanel
-            # (панель осталась только у телефонных вкладок).
+            # --------------------------------------- портрет: разметка
+            # На широком экране (1280px) портрет — один поток групп.
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector("#portraitBody .ptCheckChip", timeout=20000)
+            page.wait_for_selector("#portraitBody .ptSection", timeout=20000)
             # Сервер сам вкладывает в абзацы <b> и <span class='ptScore'>.
             # Если клиент начнёт экранировать абзацы целиком, теги проступят
             # в текст — это видно по буквальному «<b>» в панели.
@@ -110,25 +108,9 @@ def main() -> int:
                   "разметка портрета не проступает текстом")
             check(page.locator("#portraitBody b").count() > 0,
                   "жирные акценты в абзацах отрисованы как разметка")
-            chip = page.locator("#portraitBody .ptCheckChip").first
-            chip.click()
-            page.wait_for_timeout(200)
-            check(chip.get_attribute("aria-pressed") == "true",
-                  "отметка самопроверки ставится")
-            reset = page.locator("#portraitBody .ptCheckReset")
-            check(reset.count() == 1 and reset.is_visible(),
-                  "появился способ сбросить отметки")
-            reset.click()
-            page.wait_for_timeout(200)
-            check(page.locator("#portraitBody .ptCheckChip.on").count() == 0,
-                  "сброс снимает отметки")
-            check(page.eval_on_selector(
-                "#portraitBody .ptCheckReset", "el => el.hidden"),
-                "после сброса кнопка убирается")
-            saved = page.evaluate(
-                "id => localStorage.getItem('careerlab.ptCheck.' + id)", pid)
-            check(saved in ("", "[]", None),
-                  f"в браузере не осталось отметок ({saved})")
+            # Окно «Что из этого про тебя?» убрано по решению владельца.
+            check(page.locator("#portraitBody .ptCheck").count() == 0,
+                  "окна «Что из этого про тебя» в портрете нет")
 
             # --------------------------------------- телефон: стрелка «ещё»
             page.set_viewport_size({"width": 380, "height": 780})

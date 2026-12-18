@@ -67,7 +67,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Письма (коды, приглашения, напоминания) | `core/mailer.py` |
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
-| Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС или больше трёх разных UA с одной /24); интерфейс — `web/admin.js` |
+| Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС или больше трёх разных UA с одной /24); интерфейс — `web/admin.js`; период `today`/`week`/`month`/`year` — `app.py` (`/api/admin/visitors`) |
 | Журнал событий посещений (визиты, клики, источники) | `core/analytics.py` (`record`, `read_all`, `ua_kind`) |
 | Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
@@ -128,7 +128,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `renderPortraitCheck`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `renderTypologyTeaser` (три полоски под заголовком: числа сразу, вердикт остаётся в «Учёбе и профессии»), `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `renderTypologyTeaser` (три полоски под заголовком: числа сразу, вердикт остаётся в «Учёбе и профессии»), `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
@@ -136,7 +136,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
-| Утилиты | `apiFail`, `notify`, `download`, `track`, `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight`, `esc` (полное экранирование текста) |
+| Утилиты | `apiFail`, `notify`, `download`, `track`, `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight`, `esc` (полное экранирование текста), `shareApp` (кнопка «Поделиться приложением») |
 
 `web/account.js` (~1430 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 
@@ -281,7 +281,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_teaser.py         # тизер «Темп и сила»: полоски наверху, оговорок нет
-.venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, сброс отметок, стрелка «ещё», страница /kuda
+.venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, стрелка «ещё», страница /kuda
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
 .venv\Scripts\python.exe tools\check_beget.py          # кабинет Beget: тариф, цена, баланс, диск, сверка цены
@@ -324,6 +324,9 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Цены и подписи кнопок оплаты берутся из `GET /api/plans` (одно место —
   `billing.PLANS`): окно тарифов в приложении и `/prices` не должны
   разойтись. Выбор тарифа в окне — `openPlans/prefer`, оплата — `payChosenPlan`.
+  Школьный тариф виден всем: школьнику — выбираемой карточкой, взрослому —
+  с пометкой «только до 18 лет» и без выбора (сервер его не выдаст);
+  в профиле и плашке тарифа он подписан «бесплатно до 18 лет».
   Цена в статичном HTML пишется меткой `__PRICE_ADULT__` / `__PERMONTH_ADULT__`
   (заполняет `_inject_prices`), а не числом: на `/kuda` число разойтись с
   витриной, особенно при `KL_TEST_PRICE=1`.
@@ -362,7 +365,13 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   контент не подменяется), до 860px — вкладки с `#ptPanel` и `selectGroup`.
   Селекторы `#ptTab-<id>`, `.ptNav`, `#typologyTeaser`, `#typologyBox` есть
   в обеих раскладках — на них держатся `tools/check_teaser.py` и
-  `tools/check_ux.py`.
+  `tools/check_ux.py`. Окна «Что из этого про тебя?» (самопроверки) в
+  портрете нет: его убрали по решению владельца.
+- «Поделиться приложением» — кнопка `#shareBtn` в шапке (`shareApp` в
+  `web/app.js`): на телефоне системное окно `navigator.share`, на компьютере
+  ссылка копируется в буфер. Ведёт на главную, без личных данных.
+- «У меня есть аккаунт» (`#guestLogin`) живёт в форме под «Показать
+  результат», а не в карточке справа; показывается только гостю.
 - Статистика считает только людей: боты, ИИ, сканеры и скрипты (проверки
   деплоя, мониторинг) отсеиваются по User-Agent (`analytics.ua_kind`), входы
   владельца не учитываются нигде (при записи — `accounts.is_owner`, в

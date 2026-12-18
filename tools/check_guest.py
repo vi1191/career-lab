@@ -126,6 +126,18 @@ def main() -> int:
             submit_text = page.locator("#form button.primary").inner_text()
             check("Показать результат" in submit_text,
                   f"кнопка формы говорит «{submit_text}»")
+            # «У меня есть аккаунт» — в форме под «Показать результат»,
+            # а не отдельной карточкой справа.
+            check(page.locator("#form #guestLogin").is_visible(),
+                  "«У меня есть аккаунт» видна в форме")
+            top_submit = page.eval_on_selector(
+                "#profileSubmit", "el => el.getBoundingClientRect().top")
+            top_login = page.eval_on_selector(
+                "#guestLogin", "el => el.getBoundingClientRect().top")
+            check(top_login > top_submit,
+                  "«У меня есть аккаунт» стоит под «Показать результат»")
+            check(page.locator("#shareBtn").is_visible(),
+                  "в шапке есть кнопка «Поделиться»")
 
             # Вкладка «Тарифы»: выбор карточкой и одна кнопка оплаты.
             # Кнопку «Тарифы» в шапке убрали — тарифы живут на вкладке,
@@ -135,6 +147,14 @@ def main() -> int:
             cards = page.locator("#plansViewPick .planPickItem")
             check(cards.count() >= 2,
                   f"на вкладке «Тарифы» есть карточки ({cards.count()})")
+            # Школьный тариф виден всем, но без школьного возраста его
+            # выбрать нельзя: карточка с пометкой «только до 18 лет».
+            school_card = page.locator(
+                '#plansViewPick .planPickItem[data-plan="school"]')
+            check(school_card.count() == 1 and school_card.is_disabled(),
+                  "школьный тариф виден, но взрослому не выбирается")
+            check("до 18" in school_card.inner_text().lower(),
+                  "у школьного тарифа пометка «только до 18 лет»")
             check(page.locator("#plansViewPick .planPickItem.on").count() == 1,
                   "по умолчанию выбран ровно один тариф")
             first_pay = page.locator("#plansViewPay").inner_text()

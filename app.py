@@ -1609,14 +1609,14 @@ class Handler(BaseHTTPRequestHandler):
             # Полная таблица посетителей: аккаунты и гости, IP, почта,
             # визиты по дням, клики, тип (человек/бот/ИИ), оплата и тариф.
             # Фильтр по периоду активности или регистрации: from/to
-            # («ГГГГ-ММ-ДД», включительно) или period=week|month|year|all.
+            # («ГГГГ-ММ-ДД», включительно) или period=today|week|month|year|all.
             frm = str(query.get("from", [""])[0]).strip()
             to = str(query.get("to", [""])[0]).strip()
             period = str(query.get("period", ["all"])[0]).strip().lower()
             who = str(query.get("who", [""])[0]).strip().lower()
             today = date.today()
-            if not frm and period in ("week", "month", "year"):
-                back = {"week": 7, "month": 30, "year": 365}[period]
+            if not frm and period in ("today", "week", "month", "year"):
+                back = {"today": 1, "week": 7, "month": 30, "year": 365}[period]
                 frm = (today - timedelta(days=back - 1)).isoformat()
             try:
                 return self._json(visitors.build(since=frm, until=to,

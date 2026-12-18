@@ -63,6 +63,10 @@
     <!-- Кнопки «Тарифы» в шапке нет: тарифы живут на вкладке «Тарифы»,
          а блок выбора в левой колонке открывается с экрана блокировки.
          Ссылка /prices осталась для чтения условий. -->
+    <!-- «Поделиться приложением»: на телефоне — системное окно, на
+         компьютере — ссылка копируется в буфер. Ведёт на главную. -->
+    <button id="shareBtn" class="ghost" title="Поделиться приложением"
+            style="font-size:11px;padding:3px 8px;" data-i18n="nav.share">Поделиться</button>
     <!-- Переключатель языка -->
     <button id="langSwitch" class="ghost" title="Switch language"
             style="font-size:11px;padding:3px 8px;min-width:40px;">🌐 RU</button>
@@ -149,6 +153,10 @@
       </label>
 
       <button type="submit" class="primary" id="profileSubmit" data-i18n="profile.saveProfile">Сохранить профиль</button>
+      <!-- «У меня есть аккаунт» — под кнопкой «Показать результат»: гость
+           видит вход рядом с главным действием. Показывается только гостю
+           (renderGuest), зарегистрированному кнопка скрыта. -->
+      <button type="button" class="ghost guestLoginBtn" id="guestLogin" hidden>У меня есть аккаунт</button>
     </form>
 
     <div class="hint">

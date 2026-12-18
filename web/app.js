@@ -1202,12 +1202,11 @@ function renderPortrait(pt) {
         }
       }
 
-      // Что попробовать на этой неделе и самопроверка — в конце «Кто ты».
+      // Что попробовать на этой неделе — в конце «Кто ты».
       if (grp.id === "self") {
         if (pt.actions && pt.actions.length) {
           sec.appendChild(renderPortraitActions(pt.actions));
         }
-        sec.appendChild(renderPortraitCheck(pt));
       }
 
       // «Откуда это» — подробности по астрологии/календарю/имени, а
@@ -1368,12 +1367,11 @@ function renderPortrait(pt) {
         }
       }
 
-      // Что попробовать на этой неделе и самопроверка — в конце «Кто ты».
+      // Что попробовать на этой неделе — в конце «Кто ты».
       if (id === "self") {
         if (pt.actions && pt.actions.length) {
           panel.appendChild(renderPortraitActions(pt.actions));
         }
-        panel.appendChild(renderPortraitCheck(pt));
       }
 
       // «Откуда это» — подробности по астрологии/календарю/имени.
@@ -1477,87 +1475,6 @@ function renderPortraitActions(actions) {
     ul.appendChild(li);
   });
   el.appendChild(ul);
-  return el;
-}
-
-// Самопроверка: человек отмечает, что из портрета откликается. Это не
-// голосование за точность, а приём «сверься с собой»: отметки остаются
-// только в его браузере и ничего не отправляют на сервер.
-function renderPortraitCheck(pt) {
-  const el = document.createElement("section");
-  el.className = "card ptSection ptCheck";
-  const t = document.createElement("h4");
-  t.className = "ptSectionTitle";
-  t.textContent = "Что из этого про тебя?";
-  el.appendChild(t);
-  const lead = document.createElement("p");
-  lead.className = "muted";
-  lead.textContent =
-    "Отметь 1–2 пункта, которые откликаются. Если не откликается ничего — " +
-    "верь себе: портрет это гипотеза, а не приговор.";
-  el.appendChild(lead);
-
-  const items = (pt.strengths || []).slice(0, 4);
-  const key = "careerlab.ptCheck." + (state.profileId || "");
-  let picked = [];
-  try { picked = JSON.parse(localStorage.getItem(key) || "[]") || []; } catch (_) { picked = []; }
-
-  const wrap = document.createElement("div");
-  wrap.className = "ptCheckChips";
-  const status = document.createElement("div");
-  status.className = "muted ptCheckStatus";
-
-  const paint = () => {
-    status.textContent = picked.length
-      ? `Отмечено: ${picked.length}. Это остаётся только в твоём браузере.`
-      : "Пока ничего не отмечено.";
-  };
-
-  items.forEach((s) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "ptCheckChip";
-    b.textContent = s.label;
-    const on = picked.includes(s.label);
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.onclick = () => {
-      const i = picked.indexOf(s.label);
-      if (i >= 0) picked.splice(i, 1);
-      else picked.push(s.label);
-      const nowOn = picked.includes(s.label);
-      b.classList.toggle("on", nowOn);
-      b.setAttribute("aria-pressed", nowOn ? "true" : "false");
-      try { localStorage.setItem(key, JSON.stringify(picked)); } catch (_) {}
-      paint();
-      // Кнопка сброса создаётся ниже — ищем её в момент клика, а не в замыкании.
-      const rst = el.querySelector(".ptCheckReset");
-      if (rst) rst.hidden = !picked.length;
-    };
-    wrap.appendChild(b);
-  });
-  el.appendChild(wrap);
-  paint();
-  el.appendChild(status);
-
-  // Сброс: отметки живут только в этом браузере, и стереть их больше
-  // негде — без кнопки человек остаётся с чужим «отмечено» навсегда.
-  const reset = document.createElement("button");
-  reset.type = "button";
-  reset.className = "ghost ptCheckReset";
-  reset.textContent = "сбросить отметки";
-  reset.hidden = !picked.length;
-  reset.onclick = () => {
-    picked = [];
-    try { localStorage.removeItem(key); } catch (_) {}
-    el.querySelectorAll(".ptCheckChip").forEach((b) => {
-      b.classList.remove("on");
-      b.setAttribute("aria-pressed", "false");
-    });
-    reset.hidden = true;
-    paint();
-  };
-  el.appendChild(reset);
   return el;
 }
 
@@ -2464,7 +2381,31 @@ async function openFamilyProfile(id) {
   updateProfileSubmit();
 }
 
+// «Поделиться приложением»: на телефоне — системное окно (navigator.share),
+// на компьютере — копируем ссылку и говорим об этом. Ссылка ведёт на главную:
+// личный профиль и параметры в адрес не попадают.
+function shareApp() {
+  const url = location.origin + "/";
+  const data = {
+    title: "Career Lab — портрет, профессии и космос",
+    text: "Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.",
+    url,
+  };
+  if (navigator.share) {
+    navigator.share(data).catch(() => {});
+    return;
+  }
+  const done = () => notify("Ссылка на приложение скопирована");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(() => notify(url));
+  } else {
+    notify(url);
+  }
+}
+
 async function boot() {
+  const shareBtn = $("#shareBtn");
+  if (shareBtn) shareBtn.onclick = shareApp;
   // Переход со страницы тарифов: ?plan=adult. Запоминаем до экрана входа —
   // иначе после регистрации человек оказался бы в пустом приложении и должен
   // был бы искать тариф заново.

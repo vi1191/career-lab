@@ -320,6 +320,16 @@ def _run(srv: "_harness.Server") -> int:
         check(EMAIL in vis, "аккаунт виден в таблице посетителей")
         check(page.locator(f'button.visDel[data-email="{EMAIL}"]').count() == 1,
               "у строки есть своя кнопка удаления")
+        # Пресет «Сегодня» рядом с неделей/месяцем/годом: клик должен
+        # отработать и вернуть таблицу, а не зависнуть с ошибкой.
+        check(page.locator('#visChips .chip[data-period="today"]').count() == 1,
+              "в таблице есть кнопка «Сегодня»")
+        page.click('#visChips .chip[data-period="today"]')
+        page.wait_for_timeout(800)
+        check("Не удалось загрузить" not in page.inner_text("#visTable"),
+              "период «Сегодня» загружается без ошибки")
+        page.click('#visChips .chip[data-period="all"]')
+        page.wait_for_timeout(800)
         # Фильтр по группе: кнопки «Взрослые» и «Дети» переключают таблицу,
         # а не висят без дела.
         page.click('#visWho .chip[data-who="adult"]')

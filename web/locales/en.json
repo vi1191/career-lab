@@ -11,7 +11,8 @@
     "plans": "Plans",
     "admin": "Console",
     "logout": "Logout",
-    "pulse": "Pulse"
+    "pulse": "Pulse",
+    "share": "Share"
   },
   "common": {
     "save": "Save",
