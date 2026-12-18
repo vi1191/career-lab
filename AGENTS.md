@@ -58,7 +58,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
-| Профессии (645, 20 направлений, дерево) | `core/professions.py`, `core/_professions_gen.py` |
+| Профессии (645, 21 направление, дерево) | `core/professions.py`, `core/_professions_gen.py` |
 | Города, координаты, часовой пояс | `core/place.py` (справочник `CITIES` важнее `data/cities.json`) |
 | Имена, нумерология | `core/name.py` |
 | Справочник подсказок (116 текстов) | `core/glossary.py` |
@@ -132,7 +132,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `switchView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches` |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления) |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |

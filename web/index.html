@@ -426,7 +426,7 @@
       <div class="card">
         <h3><span data-i18n="nav.professions">Профессии</span> <span class="tag" id="profStatus"></span></h3>
         <p class="note">
-          Справочник: 645 профессий по 20 направлениям.
+          Справочник: 645 профессий по 21 направлению.
           Названия — из классификаторов ОКЗ / ISCO-08.
           Веса осей и RIASEC — собственные эвристики приложения.
           Для каждой профессии рассчитан % совпадения с чертами профиля
@@ -434,25 +434,24 @@
           Не знаете, с чего начать? <a href="/kuda">Как выбрать
           профессию</a>.
         </p>
-        <div class="profFilters">
-          <input type="search" id="profSearch" placeholder="Поиск по названию…">
-          <!-- Направления — не <select>: в native option нельзя положить
-               цветной % справа от названия, а это главная информация. -->
-          <div class="dirPick" id="profDirPick">
-            <button type="button" class="dirBtn" id="profDirBtn"
-                    aria-haspopup="listbox" aria-expanded="false">
-              <span class="dirBtnLab">Все направления</span>
-              <span class="dirCaret">▾</span>
-            </button>
-            <div class="dirMenu" id="profDirMenu" role="listbox" hidden></div>
+          <div class="profFilters">
+            <input type="search" id="profSearch" placeholder="Поиск по названию…">
+            <div class="dirPick" id="profDirPick">
+              <button type="button" class="dirBtn" id="profDirBtn" aria-haspopup="listbox" aria-expanded="false">
+                <span class="dirBtnLab">Все направления</span><span class="dirCaret">▾</span>
+              </button>
+              <div class="dirMenu" id="profDirMenu" role="listbox" hidden></div>
+            </div>
           </div>
-        </div>
+          <!-- Семейства выбранного направления. Появляются сразу после выбора:
+               направление выбрано — кнопки под ним, без отдельного режима. -->
+          <div id="profFamPick" class="profFamPick" hidden></div>
         <div id="profTop" class="profTop"></div>
       </div>
       <div id="profTeaser" class="teaser" hidden>
         <div class="teaserHead">
           <h3>Так выглядит подбор профессий</h3>
-          <p class="note">Пример: 645 профессий по 20 направлениям, у каждой —
+          <p class="note">Пример: 645 профессий по 21 направлению, у каждой —
             процент совпадения с чертами профиля. Свои совпадения видны
             после регистрации.</p>
         </div>

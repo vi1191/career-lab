@@ -3,78 +3,121 @@
 # Личные кабинеты и служебные адреса закрыты для всех: индексировать чужие
 # анкеты и ответы API поисковику незачем.
 #
-# Отдельный блок — «обучающие» краулеры ИИ. Они собирают текст сайта в свои
-# датасеты. Это не запрет, а просьба: robots.txt соблюдают не все, поэтому
-# настоящая защита данных — вход по паролю, а не эти строки.
+# Публичные страницы (главная, статья «Как выбрать профессию», тарифы,
+# оферта, политика, контакты) открыты и краулерам ИИ: им есть что читать.
+# Личное (кабинет, API, анкеты) закрыто для всех — настоящая защита данных
+# это вход по паролю, а не строки robots.txt.
 
 User-agent: *
 Disallow: /admin
 Disallow: /api/
 Disallow: /profile
 
-# ИИ-краулеры: не индексировать и не использовать материалы сайта.
+# Краулеры ИИ: те же правила, что и для всех — публичное открыто, личное закрыто.
 User-agent: GPTBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: OAI-SearchBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: ChatGPT-User
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: ClaudeBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Claude-Web
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: anthropic-ai
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: CCBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Google-Extended
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Applebot-Extended
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Bytespider
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: PerplexityBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Amazonbot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: FacebookBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Meta-ExternalAgent
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: meta-externalagent
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Diffbot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: PetalBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: omgili
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: Timpibot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: ImagesiftBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 User-agent: YouBot
-Disallow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /profile
 
 # Сборщики SEO-статистики: нагрузка без пользы.
 User-agent: AhrefsBot
