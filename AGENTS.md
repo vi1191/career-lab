@@ -54,6 +54,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Тизер «Темп и сила» под заголовком портрета | `web/app.js` (`renderTypologyTeaser`), стили — `web/style.css` |
+| Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Профессии (645, 20 направлений, дерево) | `core/professions.py`, `core/_professions_gen.py` |
@@ -279,7 +280,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_teaser.py         # тизер «Темп и сила»: полоски наверху, оговорок нет
-.venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, сброс отметок, стрелка «ещё»
+.venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, сброс отметок, стрелка «ещё», страница /kuda
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
 .venv\Scripts\python.exe tools\check_beget.py          # кабинет Beget: тариф, цена, баланс, диск, сверка цены
@@ -322,6 +323,18 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Цены и подписи кнопок оплаты берутся из `GET /api/plans` (одно место —
   `billing.PLANS`): окно тарифов в приложении и `/prices` не должны
   разойтись. Выбор тарифа в окне — `openPlans/prefer`, оплата — `payChosenPlan`.
+  Цена в статичном HTML пишется меткой `__PRICE_ADULT__` / `__PERMONTH_ADULT__`
+  (заполняет `_inject_prices`), а не числом: на `/kuda` число разойтись с
+  витриной, особенно при `KL_TEST_PRICE=1`.
+- На `/kuda` (файл `web/faq.html`) вопросы в разметке `FAQPage` обязаны
+  совпадать по тексту и порядку с видимыми `<summary>`: поисковик строит
+  сниппет из разметки, и расхождение с тем, что видит человек, — обман.
+  Аккордеон — в `web/faq.js`, отдельным файлом: CSP не пропускает
+  inline-скрипты, а новый файл обязан быть в `_ASSET_FILES` в `app.py`.
+- Гость без регистрации видит профиль, черты, матрицу и небо; портрет и
+  профессии с процентами — только после регистрации (`renderProfile` без
+  `profileId` не зовёт `loadPortrait` и `initProfessions`). Тексты на `/kuda`
+  и в тизерах `web/index.html` обещают ровно это и ничего сверх.
 - Лимит анкет считается по **созданным за период** (`profile_uses`,
   `accounts.use_slot`): удаление анкеты место не возвращает, иначе
   «создал, удалил, создал следующего» открывает любого за одну оплату.

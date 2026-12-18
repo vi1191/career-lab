@@ -88,3 +88,6 @@ Disallow: /
 
 User-agent: DotBot
 Disallow: /
+
+# Карта сайта: поисковик узнаёт про страницы быстрее, чем обходя ссылки.
+Sitemap: https://kariernayalab.ru/sitemap.xml
