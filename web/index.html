@@ -139,6 +139,8 @@
       <label><span data-i18n="profile.birthDate">Дата рождения</span>
         <input name="date" id="birthDate" type="date" required>
       </label>
+      <p class="hint birthWhy">Дата рождения нужна только для расчёта портрета
+        и неба над местом рождения. Она не передаётся третьим лицам.</p>
       <p class="hint birthLocked" id="birthLocked" hidden>
         Дата рождения аккаунта задана при регистрации и не меняется.
         Ошиблись в годе — напишите на
@@ -504,6 +506,26 @@
           <button type="button" class="primary" id="plansViewPay">Оплатить</button>
         </div>
         <p class="hint" id="plansViewMsg" hidden style="margin:10px 0 0"></p>
+        <!-- Знаки доверия: человек нажимает «Оплатить» именно здесь, поэтому
+             четыре плашки и проверка контрагента стоят прямо перед кнопкой.
+             Тот же блок, что на странице /prices, но компактный. -->
+        <div class="trustRow">
+          <div class="trustItem"><span class="trustIco" aria-hidden="true">🛡</span>
+            <span><b>Оплата через ЮKassa</b> — данные карты не попадают на наш
+            сервер.</span></div>
+          <div class="trustItem"><span class="trustIco" aria-hidden="true">📧</span>
+            <span><b>Чек на почту</b> — приходит автоматически.</span></div>
+          <div class="trustItem"><span class="trustIco" aria-hidden="true">↩️</span>
+            <span><b>Возврат 7 дней</b> — по закону о защите прав потребителей.</span></div>
+          <div class="trustItem"><span class="trustIco" aria-hidden="true">🚫</span>
+            <span><b>Автопродления нет</b> — год закончился, значит закончился.</span></div>
+        </div>
+        <div class="trustCheck">
+          <b>Проверить сервис до оплаты.</b> Оператор — ИП Иванов Валерий
+          Евгеньевич, ИНН 772978632816. Контрагента можно проверить в
+          <a href="https://egrul.nalog.ru/" target="_blank" rel="noopener">ЕГРИП
+          на сайте ФНС</a>. Условия — <a href="/prices">на странице тарифов</a>.
+        </div>
       </div>
     </div>
 

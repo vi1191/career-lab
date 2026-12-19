@@ -54,6 +54,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
+| Строка «зачем дата рождения» в анкете | `web/index.html` (`.birthWhy`), стили — `web/style.css` |
 | Тизер «Темп и сила» под заголовком портрета | `web/app.js` (`renderTypologyTeaser`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
@@ -73,6 +74,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
 | Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` — `list_payments`, `snapshot` |
+| Знаки доверия на `/prices` и во вкладке «Тарифы» приложения | `web/prices.html` (`.trustRow`, `.trustCheck`), `web/index.html` (вкладка «Тарифы»), стили — `web/style.css` |
 | Внешние кабинеты в консоли (кэш, фоновое обновление) | `core/ext.py` (`register`, `read`, `wake`, `refresh`, `start_scheduler`) |
 | Кабинет провайдера сервера (Beget) в консоли | `core/beget.py` (`snapshot`, `account_info`, `configured`), `web/admin.js` — `loadBeget`, `renderBeget` |
 | Кэш расчётов (портрет, типология) | `core/cache.py` |

@@ -166,6 +166,10 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 
 .birthLocked { margin-top: 8px; }
 
+/* Строка «зачем дата рождения» под полем в анкете: снимает главный
+   страх гостя — «зачем им моя дата рождения». */
+.birthWhy { margin-top: 8px; font-size: 11px; }
+
 /* ---------------------------------------------------------------- тост */
 
 .toast {
@@ -2260,11 +2264,14 @@ label.check input[type="checkbox"] {
   /* Форма в две колонки даже на телефоне: полей много, а вертикальный
      скролл до кнопки «Сохранить» был длиннее экрана. */
   #form { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  /* nth-of-type, а не nth-child: подсказки (.hint) стоят между полями и
+     сдвигают счётчик всех детей, а счётчик label-ов от них не зависит. */
   #form > label:first-child,
-  #form > label:nth-child(5),
+  #form > label:nth-of-type(4),
   #form > .check,
   #form > button { grid-column: 1 / -1; }
-  #form > .row { grid-column: 1 / -1; }
+  #form > .row,
+  #form > .hint { grid-column: 1 / -1; }
 
   /* iOS Safari зумит страницу при фокусе на поле с шрифтом меньше 16 px.
      Это не косметика: после зума пользователь остаётся с увеличенной
@@ -2423,6 +2430,47 @@ label.check input[type="checkbox"] {
   gap: 12px;
   margin: 18px 0 6px;
 }
+
+/* Знаки доверия на /prices: снимают главный страх перед оплатой —
+   «а вдруг мошенники». Стоят до карточек тарифов, чтобы их нельзя было
+   не заметить. На телефоне складываются в столбик. */
+.trustRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin: 16px 0 6px;
+}
+
+.trustItem {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 13px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #cbd8ec;
+}
+
+.trustItem b { color: var(--text); }
+.trustIco { font-size: 18px; line-height: 1.15; }
+
+/* Проверка до оплаты: открытый контрагент — ссылки на реестры ФНС. */
+.trustCheck {
+  margin: 12px 0 6px;
+  padding: 13px 15px;
+  border: 1px solid rgba(56, 189, 248, .3);
+  background: rgba(56, 189, 248, .06);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd8ec;
+}
+
+.trustCheck b { color: var(--text); }
+.trustCheck a { color: var(--accent); }
 
 .priceCard {
   display: flex; flex-direction: column;
