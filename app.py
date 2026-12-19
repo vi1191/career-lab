@@ -121,14 +121,18 @@ GZIP_TYPES = {"application/json", "text/html", "text/css",
 def _cache_for(ext: str) -> str:
     # robots.txt и sitemap.xml правятся руками и должны подхватываться
     # сразу, а не через год: кэш «навсегда» тут только помешал бы.
-    if ext in (".html", "", ".js", ".css", ".txt", ".xml"):
+    # favicon.ico тоже правится при смене логотипа: браузер кэширует его
+    # отдельно и надолго, поэтому «проверь на сервере», а не «навсегда».
+    if ext in (".html", "", ".js", ".css", ".txt", ".xml", ".ico"):
         return CACHE_REVALIDATE
     return CACHE_IMMUTABLE
 
 
 # Файлы, чья версия попадает в адрес как ?v=…
 _ASSET_FILES = ("app.js", "account.js", "tests.js", "matrix.js", "cosmos.js",
-                "cosmos.css", "style.css", "admin.js", "admin.html", "faq.js")
+                "cosmos.css", "style.css", "admin.js", "admin.html", "faq.js",
+                "favicon.svg", "favicon.ico", "apple-touch-icon.png",
+                "icon-192.png", "icon-512.png")
 
 
 def _asset_version() -> str:
