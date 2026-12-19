@@ -6,6 +6,46 @@
 <title>Тарифы — Career Lab</title>
 <meta name="description" content="Тарифы Career Lab: школьный доступ бесплатно, взрослый разбор, семейный тариф.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Product",
+      "name": "Career Lab — доступ к сервису профориентации",
+      "description": "Тесты профориентации, портрет по дате рождения и разбор профессий с путями роста. Школьный тариф — бесплатно навсегда.",
+      "brand": { "@type": "Brand", "name": "Career Lab" },
+      "offers": [
+        {
+          "@type": "Offer",
+          "name": "Школьный",
+          "price": "0",
+          "priceCurrency": "RUB",
+          "url": "__ORIGIN__prices",
+          "availability": "https://schema.org/InStock"
+        },
+        {
+          "@type": "Offer",
+          "name": "Взрослый",
+          "price": "__PRICE_ADULT_NUM__",
+          "priceCurrency": "RUB",
+          "url": "__ORIGIN__prices",
+          "availability": "https://schema.org/InStock"
+        },
+        {
+          "@type": "Offer",
+          "name": "Семейный",
+          "price": "__PRICE_FAMILY_NUM__",
+          "priceCurrency": "RUB",
+          "url": "__ORIGIN__prices",
+          "availability": "https://schema.org/InStock"
+        }
+      ]
+    }
+  ]
+}
+</script>
+
 <link rel="stylesheet" href="style.css?v=__ASSET_V__">
 </head>
 <body>
@@ -15,6 +55,7 @@
   <nav class="tabs">
     <a class="tab" href="/">Приложение</a>
     <a class="tab on" href="/prices">Тарифы</a>
+    <a class="tab" href="/about">О проекте</a>
   </nav>
 </header>
 

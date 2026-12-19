@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -33,6 +33,32 @@
      старый кэш. Без этого js/css приходилось бы отдавать с no-cache. -->
 <meta name="asset-v" content="__ASSET_V__">
 
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "name": "Career Lab",
+      "alternateName": "Карьерная лаборатория",
+      "url": "__ORIGIN__",
+      "logo": "__ORIGIN__og-image.png",
+      "email": "info@kariernayalab.ru",
+      "description": "Профориентация по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.",
+      "founder": {
+        "@type": "Person",
+        "name": "Иванов Валерий Евгеньевич"
+      }
+    },
+    {
+      "@type": "WebSite",
+      "name": "Career Lab",
+      "url": "__ORIGIN__"
+    }
+  ]
+}
+</script>
+
 <link rel="stylesheet" href="style.css?v=__ASSET_V__">
 <link rel="stylesheet" href="cosmos.css?v=__ASSET_V__">
 
@@ -57,6 +83,7 @@
     <button class="tab" data-view="matrix" data-i18n="nav.matrix">Матрица</button>
     <button class="tab" data-view="cosmos" data-i18n="nav.cosmos">Космос</button>
 
+    <a class="tab" href="/about">О проекте</a>
   </nav>
 
   <div class="who">
@@ -729,7 +756,8 @@
   <a href="/offer">Публичная оферта</a> ·
   <a href="/privacy">Политика конфиденциальности</a> ·
   <a href="/contacts">Реквизиты и контакты</a> ·
-  <a href="/kuda">Как выбрать профессию</a>
+  <a href="/kuda">Как выбрать профессию</a> ·
+  <a href="/about">О проекте</a>
 </footer>
 
 <!-- three.js (654 КБ) и cosmos.js (153 КБ) грузятся лениво, только когда

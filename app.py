@@ -170,6 +170,10 @@ def _inject_prices(data: bytes) -> bytes:
         data = data.replace(
             f"__PERMONTH_{tag}__".encode("ascii"),
             _rub(billing.per_month(plan)).encode("utf-8"))
+        # Числовая цена для JSON-LD (schema.org Product/Offer ждёт число, а не «1 490 ₽»).
+        data = data.replace(
+            f"__PRICE_{tag}_NUM__".encode("ascii"),
+            str(billing.price(plan)).encode("ascii"))
     return data
 
 
@@ -413,6 +417,7 @@ PAGES = {
     "/offer": "/offer.html",
     "/privacy": "/privacy.html",
     "/contacts": "/contacts.html",
+    "/about": "/about.html",
     "/kuda": "/faq.html",
 }
 
