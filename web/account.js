@@ -256,6 +256,10 @@ async function checkPaidOrder(orderId) {
       const st = await api.get("/api/orders/" + encodeURIComponent(orderId));
       if (st && st.paid) {
         notify("Оплата получена — доступ открыт");
+        // После оплаты человек должен оказаться в профиле с плашкой
+        // «Тариф активен», а не на той вкладке, где нажал «Оплатить».
+        // Сохранённую вкладку стираем, иначе restoreView вернул бы туда же.
+        try { localStorage.removeItem("careerlab.view"); } catch (_) {}
         location.replace("/");
         return true;
       }
@@ -358,24 +362,51 @@ function renderGuest() {
   // У гостя профилей нет — селект активного профиля со стрелкой прячем.
   const who = $("#who");
   if (who) { who.hidden = true; who.disabled = true; }
+  // На телефоне гость первым видит окно с логотипом, а не форму: класс
+  // гасит порядок колонок в CSS (.layout.guestMode, media ≤860px). У
+  // зарегистрированного класса нет — там форма на своём месте.
+  const layout = $(".layout");
+  if (layout) layout.classList.add("guestMode");
   const box = $("#view-profile");
   if (box) {
+    // Порядок ответа владельца: сначала окно с логотипом и честным
+    // объяснением, потом ввод данных. Надписи «1. Данные» и «2. Результат»
+    // убраны как декоративные; из «3. Регистрация» сделана рабочая кнопка,
+    // которая спускает к форме ввода данных.
     box.innerHTML = `<div class="card guestCard">
-      <h3>Сначала — ваши данные</h3>
-      <p class="note" style="margin:0 0 14px">
-        Заполните имя, дату, время и место рождения слева и нажмите
-        «Показать результат». Это бесплатно и ни к чему не обязывает:
-        вы увидите портрет, матрицу и подходящие направления.
-      </p>
-      <!-- Логотип сервиса на первой странице: гость видит, куда пришёл.
-           Файл из tools/make_logo.py, фон прозрачный — вписан в цвет сайта. -->
+      <!-- Логотип сервиса первым: гость видит, куда пришёл, прежде чем
+           ему что-то предлагают. Файл из tools/make_logo.py, фон
+           прозрачный — вписан в цвет сайта. -->
       <img class="guestLogo" src="img/logo-full.png" alt="Career Lab — Карьерная лаборатория">
-      <div class="guestSteps">
-        <span class="on">1. Данные</span>
-        <span>2. Результат</span>
-        <span>3. Регистрация</span>
-      </div>
+      <h3>Зачем это приложение</h3>
+      <p class="note" style="margin:0 0 10px">
+        Career Lab помогает понять свои сильные стороны и выбрать
+        направление — учёбу или работу. Приложение соединяет тесты и
+        расчёты по дате рождения в один понятный портрет: что вам подходит,
+        где будет тяжело, куда смотреть.
+      </p>
+      <p class="note" style="margin:0 0 16px">
+        Дата, время и место рождения нужны как основа расчёта — по ним
+        строятся портрет и небо над головой. Данные остаются в вашем
+        аккаунте и не передаются третьим лицам. Результат можно увидеть
+        сразу, до регистрации — это бесплатно и ни к чему не обязывает.
+      </p>
+      <button type="button" class="primary guestStartBtn" id="guestStartBtn">
+        Ввести данные рождения
+      </button>
     </div>`;
+    const start = $("#guestStartBtn");
+    if (start) {
+      start.onclick = () => {
+        // Кнопка спускает к окну ввода данных: прокрутка к форме и курсор
+        // в первое поле. На компьютере форма и так слева, но фокус всё
+        // равно полезнее, чем просто прокрутка.
+        const pane = $("#formPane");
+        if (pane) pane.scrollIntoView({ behavior: "smooth", block: "start" });
+        const name = $("#form input[name='name']");
+        if (name) setTimeout(() => name.focus(), 350);
+      };
+    }
   }
   // «У меня есть аккаунт» стоит в форме под «Показать результат»: гость
   // видит вход рядом с главным действием, а не отдельной карточкой справа.
@@ -617,6 +648,42 @@ function paintPlanBanner() {
   box.prepend(el);
 }
 
+// Свёрнута ли форма данных рождения в полоску. У зарегистрированного она
+// свёрнута по умолчанию (данные уже сохранены), пока человек сам её не
+// раскрыл (dataset.keepOpen) или пока не жмёт «Добавить человека»
+// (startNewProfile снимает класс). Гостю форма открыта всегда.
+function paintFormPane() {
+  const pane = $("#formPane");
+  const toggle = $("#formToggle");
+  if (!pane || !toggle) return;
+  const show = auth.multiuser && auth.user;
+  const hasProfile = show && state.profiles && state.profiles.length > 0;
+  // Кнопка-полоска нужна только тому, у кого уже есть анкета: гостю и
+  // новичку без анкет форму видно сразу, сворачивать нечего.
+  toggle.hidden = !hasProfile;
+  // Свёрнута, если анкета есть, человек сам её не раскрывал (keepOpen) и
+  // сейчас не добавляет нового человека (state.newProfile — иначе форма
+  // закрылась бы посреди заполнения).
+  const adding = !!(state.newProfile);
+  if (hasProfile && pane.dataset.keepOpen !== "1" && !adding) {
+    pane.classList.add("collapsed");
+  } else if (!hasProfile || adding) {
+    pane.classList.remove("collapsed");
+  }
+  paintFormToggle();
+}
+
+// Подпись и состояние кнопки-полоски: раскрыта — «Скрыть», свёрнута —
+// «Ввести данные». aria-expanded нужен скринридерам.
+function paintFormToggle() {
+  const pane = $("#formPane");
+  const btn = $("#formToggle");
+  if (!pane || !btn) return;
+  const open = !pane.classList.contains("collapsed");
+  btn.textContent = open ? "Скрыть" : "Ввести данные";
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
 function renderAccount() {
   const box = $("#account");
   if (!box) return;
@@ -627,6 +694,18 @@ function renderAccount() {
   // не нужна и не должна висеть под формой.
   const guestLogin = $("#guestLogin");
   if (guestLogin && !auth.guest) guestLogin.hidden = true;
+
+  // Класс гостевого порядка колонок снимает только гость (renderGuest его
+  // ставит). Зарегистрированному он не нужен: форма возвращается на своё
+  // место — на телефоне она сверху, под ней результат.
+  const layout = $(".layout");
+  if (layout && !auth.guest) layout.classList.remove("guestMode");
+
+  // Форма с данными рождения у зарегистрированного свёрнута в полоску:
+  // данные уже введены и сохранены, форма нужна лишь чтобы добавить ещё
+  // одного человека или исправить ошибку. paintFormPane решает, сворачивать
+  // ли; вызывается и здесь, и из boot() — после загрузки анкет.
+  paintFormPane();
 
   // «Полный доступ» снимает возрастное разделение тестов. Это инструмент
   // владельца, а не обычного посетителя: у остальных кнопки нет вовсе.
@@ -1144,6 +1223,11 @@ if ($("#authForm")) {
   $("#logoutBtn").onclick = async () => {
     try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
     localStorage.removeItem("careerlab.profile");
+    // Забытая вкладка не нужна: после выхода человек — гость и должен
+    // вернуться на исходный экран («Профиль» с окном логотипа), а не
+    // остаться на последней вкладке. Иначе restoreView открыл бы, например,
+    // «Тесты», где сайдбар с формой скрыт и кнопка входа недоступна.
+    localStorage.removeItem("careerlab.view");
     location.reload();
   };
 
@@ -1463,6 +1547,28 @@ window.Account = {
   startCheckout, startUpgrade, checkPaidOrder, startLive, refreshLive,
   showGuestRegisterButton,
 };
+
+// Кнопка-полоска «Ввести данные» / «Скрыть» вешается один раз: кнопка есть
+// в разметке сразу, а решает paintFormPane, когда она нужна. Раскрытие
+// запоминается (keepOpen), чтобы следующее renderAccount не сворачивало
+// форму обратно, пока человек с ней работает.
+(() => {
+  const btn = $("#formToggle");
+  if (!btn) return;
+  btn.onclick = () => {
+    const pane = $("#formPane");
+    if (!pane) return;
+    const collapsed = pane.classList.toggle("collapsed");
+    if (collapsed) {
+      delete pane.dataset.keepOpen;
+    } else {
+      pane.dataset.keepOpen = "1";
+      // Развернули — показать саму форму, а не полоску над ней.
+      pane.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    paintFormToggle();
+  };
+})();
 
 initTooltips();
 boot();

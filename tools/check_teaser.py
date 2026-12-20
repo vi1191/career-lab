@@ -73,11 +73,11 @@ def main() -> int:
             check(page.locator("#typologyTeaser .verdict").count() == 0,
                   "вердикта в тизере нет")
 
-            # Кнопка ведёт в «Учёбу и профессию», где блок полный.
+            # Кнопка ведёт в «Тесты и направления», где блок полный.
             page.click("#typologyTeaser .ptTeaserMore")
             page.wait_for_selector("#typologyBox .topTypes", timeout=20000)
             check(page.get_attribute("#ptTab-career", "aria-selected") == "true",
-                  "кнопка переключает на «Учёбу и профессию»")
+                  "кнопка переключает на «Тесты и направления»")
             check("Ни один признак" in page.text_content("#typologyBox"),
                   "оговорка осталась в полном блоке")
 

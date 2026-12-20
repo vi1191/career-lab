@@ -1143,8 +1143,10 @@ function renderPortrait(pt) {
   const wide = window.matchMedia("(min-width: 861px)").matches;
 
   if (wide) {
+    // Группа «Тесты и направления» (career) остаётся всегда: в ней живёт
+    // «Темп и сила» (typologyBox), даже если разделов тестов ещё нет.
     const groups = PT_GROUPS.filter((g) =>
-      g.id === "self" || (byGroup[g.id] || []).length);
+      g.id === "self" || g.id === "career" || (byGroup[g.id] || []).length);
 
     const nav = document.createElement("nav");
     nav.className = "ptNav ptJump";
@@ -1278,8 +1280,10 @@ function renderPortrait(pt) {
     PT_GROUPS.forEach((grp, idx) => {
       const items = byGroup[grp.id] || [];
       // Пустая группа не показывается: показывать «пусто» вместо контента —
-      // это ещё один источник ощущения свалки.
-      if (!items.length && grp.id !== "self") return;
+      // это ещё один источник ощущения свалки. Исключения — «Кто ты» (self)
+      // и «Тесты и направления» (career): у последней всегда есть
+      // «Темп и сила» (typologyBox), даже без разделов тестов.
+      if (!items.length && grp.id !== "self" && grp.id !== "career") return;
 
       const b = document.createElement("button");
       b.type = "button";
@@ -1332,7 +1336,7 @@ function renderPortrait(pt) {
 
     const first = (
       PT_GROUPS.find((g) => g.id === savedGroup
-        && (g.id === "self" || (byGroup[g.id] || []).length))
+        && (g.id === "self" || g.id === "career" || (byGroup[g.id] || []).length))
       || PT_GROUPS.find((g) => (byGroup[g.id] || []).length)
       || PT_GROUPS[0]
     ).id;
@@ -1979,11 +1983,6 @@ function applyFormLock() {
 function startNewProfile() {
   const form = $("#form");
   if (!form) return;
-  // Форма могла быть свёрнута в полоску (у зарегистрированного она скрыта
-  // по умолчанию): «Добавить человека» раскрывает её — иначе нажатие
-  // выглядело бы как «ничего не произошло».
-  const pane = $("#formPane");
-  if (pane) pane.classList.remove("collapsed");
   form.reset();
   const f = form.elements;
   f.utc.value = "3";
@@ -1994,6 +1993,11 @@ function startNewProfile() {
   }
   state.newProfile = true;
   state.formDirty = false;
+  // Форма могла быть свёрнута в полоску (у зарегистрированного она скрыта
+  // по умолчанию): «Добавить человека» раскрывает её — иначе нажатие
+  // выглядело бы как «ничего не произошло». paintFormPane снимает класс и
+  // обновляет подпись кнопки-полоски.
+  if (typeof paintFormPane === "function") paintFormPane();
   switchView("profile");
   $("#saved").textContent = "новая анкета — заполните и сохраните";
   updateProfileSubmit();
@@ -2587,6 +2591,10 @@ async function boot() {
       ? "данные сохранятся после ввода кодов"
       : "данные заполнены — нажмите «Сохранить профиль»";
   }
+
+  // Анкеты загружены — можно решить, сворачивать ли форму в полоску.
+  // renderAccount звался раньше (до загрузки анкет) и сворачивать ещё не мог.
+  if (typeof paintFormPane === "function") paintFormPane();
 
   if (!state.profiles.length) {
     $("#view-profile").innerHTML = '<div class="empty">Нет профилей. Заполните форму слева.</div>';

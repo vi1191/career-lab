@@ -132,7 +132,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `renderTypologyTeaser` (три полоски под заголовком: числа сразу, вердикт остаётся в «Учёбе и профессии»), `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `renderTypologyTeaser` (три полоски под заголовком: числа сразу, вердикт остаётся в «Тестах и направлениях»), `traitRow`, `traitLine`, `axesBase`, `plainOf` |
 | Вкладки и профили | `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
@@ -148,8 +148,8 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `birthValue`, `paintParentBlock`, `refreshAuth` |
 | Клетки кода (4 цифры) | `bindCodeBoxes`, `codeValue`, `clearCode` |
-| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `paintPlanBanner`, `startLive`, `refreshLive` |
-| Гость | `renderGuest`, `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
+| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `paintPlanBanner`, `startLive`, `refreshLive`, `paintFormPane` (анкета свёрнута в полоску у зарегистрированного), `paintFormToggle` (подпись кнопки-полоски) |
+| Гость | `renderGuest` (первый экран: логотип, честное объяснение, кнопка к форме), `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
 | Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `paintPlansView`, `payPlansView`, `payChosenPlan`, `startCheckout`, `checkPaidOrder`, `startUpgrade` |
 
 `web/admin.js` — консоль владельца (данные с `/api/admin/*`):
@@ -351,6 +351,22 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   `slugify(name, date)` отклоняется 403 (`locked`), а форма в интерфейсе
   закрывается (`formLocked`/`applyFormLock`) до кнопки «Новая анкета»
   (`startNewProfile`). Другого человека считают новой анкетой.
+- Форма данных рождения у зарегистрированного свёрнута в полоску
+  («Ввести данные» / «Скрыть», `paintFormPane` в `web/account.js`): данные
+  уже сохранены, форма нужна лишь добавить человека или исправить. Гость
+  видит форму раскрытой всегда; «Добавить человека» раскрывает её.
+- Вкладка запоминается в `localStorage` (`careerlab.view`) и восстанавливается
+  при загрузке (`restoreView` в `web/app.js`): F5 оставляет человека на той
+  же странице. Восстановление без `track()` — обновление не новый переход.
+  После оплаты сохранённая вкладка стирается (`checkPaidOrder`): возврат —
+  в профиль с плашкой «Тариф активен». При выходе (`#logoutBtn`) вкладка
+  тоже стирается: гость возвращается на исходный экран «Профиль», а не
+  остаётся на последней вкладке (на нетехнических вкладках сайдбар с формой
+  и `#guestLogin` скрыт через `hide-sidebar`).
+- Первый экран гостя — карточка с логотипом и честным объяснением, зачем
+  приложение и зачем данные (`renderGuest`); кнопка «Ввести данные рождения»
+  спускает к форме. На телефоне (`.layout.guestMode`) карточка стоит выше
+  формы. Надписей «1. Данные / 2. Результат / 3. Регистрация» больше нет.
 - Приглашение в семью даёт только родитель: аккаунт, подключённый к семье
   как ребёнок, приглашать не может (даже с семейным тарифом). Ребёнку
   вкладка «Семья» не показывается — приглашение ждёт его плашкой в профиле
@@ -369,7 +385,11 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   контент не подменяется), до 860px — вкладки с `#ptPanel` и `selectGroup`.
   Селекторы `#ptTab-<id>`, `.ptNav`, `#typologyTeaser`, `#typologyBox` есть
   в обеих раскладках — на них держатся `tools/check_teaser.py` и
-  `tools/check_ux.py`. Окна «Что из этого про тебя?» (самопроверки) в
+  `tools/check_ux.py`. Группа «Тесты и направления» (`career`) не
+  отфильтровывается как пустая: в ней всегда живёт `#typologyBox`
+  («Темп и сила»), даже если разделов тестов ещё нет (после удаления блока
+  «Какие профессии тебе подходят» она иначе исчезала у анкет без тестов).
+  Окна «Что из этого про тебя?» (самопроверки) в
   портрете нет: его убрали по решению владельца.
 - «Поделиться приложением» — кнопка `#shareBtn` в шапке (`shareApp` в
   `web/app.js`): на телефоне системное окно `navigator.share`, на компьютере

@@ -137,19 +137,10 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   filter: drop-shadow(0 0 26px rgba(255, 212, 121, .10));
 }
 
-.guestSteps {
-  display: flex; gap: 8px; flex-wrap: wrap;
-  margin: 0 0 14px; font-size: 11.5px; color: var(--muted);
-}
-
-.guestSteps span {
-  padding: 5px 10px; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--panel-2);
-}
-
-.guestSteps span.on {
-  color: var(--accent); border-color: rgba(56, 189, 248, .45);
-  background: rgba(56, 189, 248, .1);
+/* Кнопка «Ввести данные рождения» в приветственной карточке гостя: главное
+   действие первой страницы. Она спускает к форме ввода данных. */
+.guestStartBtn {
+  width: 100%; margin-top: 2px; padding: 11px 16px; font-size: 14px;
 }
 
 .guestBtns { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -251,6 +242,15 @@ a.ghost {
 }
 a.ghost:hover { color: var(--text); border-color: var(--accent); }
 
+/* «Поделиться приложением» — цветная, а не серая ghost: среди кнопок шапки
+   она терялась, а это единственное действие в шапке, которое проект хочет
+   видеть нажатым. Размер и поля задаёт инлайн-стиль в разметке. */
+.shareBtn {
+  background: var(--accent); border: 1px solid var(--accent);
+  color: #04121f; font-weight: 700;
+}
+.shareBtn:hover { filter: brightness(1.12); }
+
 button.danger { background: transparent; border-color: rgba(248, 113, 113, .4); color: var(--bad); }
 button.danger:hover { background: rgba(248, 113, 113, .12); }
 
@@ -265,6 +265,26 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 #form.locked input, #form.locked select {
   opacity: .55; cursor: default; background: var(--panel);
 }
+
+/* ------------------------------------------------ сворачиваемая анкета */
+
+/* У зарегистрированного форма данных рождения свёрнута в полоску: данные уже
+   введены, форма нужна лишь добавить человека или исправить ошибку.
+   Полоска — заголовок с кнопкой; тело (#formBody) скрыто, пока нет класса
+   collapsed. Управляет paintFormPane в web/account.js. */
+#formHead {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin: 0 0 13px;
+}
+#formHead h2 { margin: 0; }
+#formPane.collapsed #formBody { display: none; }
+
+.formToggle {
+  flex: none; font-size: 11px; font-weight: 700; padding: 4px 10px;
+  border-radius: 999px; cursor: pointer; transition: .15s;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
+}
+.formToggle:hover { color: var(--text); border-color: var(--accent); }
 
 
 /* ----------------------------------------------------------- content */
@@ -584,6 +604,10 @@ table.sens td:first-child { color: inherit; width: auto; }
 }
 
 .testCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 11px; }
+
+/* После «Начать» экран спускается к началу теста (#testRunner). Отступ под
+   прилипающей шапкой — чтобы заголовок теста не уезжал под неё. */
+#testRunner { scroll-margin-top: calc(var(--topbar-h, 66px) + 14px); }
 
 .testCard {
   background: var(--panel-2); border: 1px solid var(--line);
@@ -2256,6 +2280,11 @@ label.check input[type="checkbox"] {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px; padding: 12px;
   }
+  /* Гость первым видит окно с логотипом, а не форму: карточка приветствия
+     (в .content) встаёт сверху, анкета (.sidebar) — под ней. Класс ставит
+     renderGuest; у зарегистрированного его нет, и форма остаётся сверху. */
+  .layout.guestMode .content { order: 1; }
+  .layout.guestMode .sidebar { order: 2; }
   .sidebar {
     position: static;
     padding: 14px;

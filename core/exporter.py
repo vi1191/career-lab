@@ -348,7 +348,7 @@ def _table(rows: list[tuple[str, str]],
 _DOC_GROUPS = (
     ("self", "Кто ты"),
     ("energy", "Энергия и люди"),
-    ("career", "Учёба и профессия"),
+    ("career", "Тесты и направления"),
     ("method", "Откуда данные"),
 )
 
