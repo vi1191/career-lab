@@ -166,10 +166,60 @@ def main() -> int:
                   "аккордеон подключён файлом, а не inline-скриптом (CSP)")
             check(page.locator(".legalFoot").inner_text().strip() != "",
                   "на странице есть подвал с реквизитами")
+            # Ссылка на таблицу арканов живёт и на самой странице /kuda.
+            check(page.locator('a[href="/matrica-professii"]').count() >= 1,
+                  "со страницы /kuda есть ссылка на таблицу арканов")
+
+            # --------------------------------------- страница «матрица судьбы и профессия»
+            # Вторая поисковая страница: запрос «матрица судьбы профессия» (~1000/мес),
+            # конкуренты — эзотерические сайты. Заголовок и таблица проверяются
+            # текстом, чтобы правка не потеряла смысл.
+            page.goto(srv.base + "/matrica-professii", wait_until="networkidle")
+            check(page.locator("h1").inner_text()
+                  == "Матрица судьбы и профессия: какая подходит по аркану",
+                  "страница /matrica-professii открывается с поисковым заголовком")
+            rows = page.locator(".arcTable tbody tr")
+            check(rows.count() == 22,
+                  f"в таблице 22 аркана (получено {rows.count()})")
+            check(page.locator(".arcTable tbody tr[data-n='1']").count() == 1
+                  and page.locator(".arcTable tbody tr[data-n='22']").count() == 1,
+                  "нумерация арканов с 1 по 22 на месте")
+            check(page.locator(".legal a.priceBtn[href='/']").count() >= 1,
+                  "со страницы есть ссылка в приложение")
+            check(page.locator('link[rel="canonical"]').count() == 1,
+                  "у страницы про арканы есть canonical")
+            check(page.locator('meta[property="og:title"]').count() == 1,
+                  "у страницы про арканы есть превью для мессенджеров")
+            ld2 = page.locator('script[type="application/ld+json"]').first
+            body2 = ld2.inner_text() if ld2.count() else ""
+            check('"@type": "FAQPage"' in body2, "есть разметка FAQPage")
+            # Вопросы в разметке обязаны совпадать с видимыми <summary>:
+            # расхождение — обман сниппета.
+            names = [s.strip() for s in
+                     page.locator(".faq details summary").all_inner_texts()]
+            try:
+                qs = [q["name"] for q in json.loads(body2)["mainEntity"]]
+            except (ValueError, KeyError):
+                qs = []
+            check(qs == names and len(names) == 5,
+                  "вопросы FAQPage совпадают с видимыми вопросами")
+            check(page.locator(".legalFoot").inner_text().strip() != "",
+                  "на странице про арканы есть подвал с реквизитами")
+            # Правый край страницы на телефоне: четыре колонки таблицы не
+            # должны растягивать её вбок.
+            page.set_viewport_size({"width": 390, "height": 844})
+            wide = page.evaluate(
+                "() => document.documentElement.scrollWidth"
+                " - document.documentElement.clientWidth")
+            check(wide <= 1, f"на телефоне таблица арканов не растягивает страницу ({wide} px)")
+            page.set_viewport_size({"width": 1280, "height": 900})
+
             # Ссылка из подвала главной: страница должна находиться оттуда.
             page.goto(srv.base + "/", wait_until="networkidle")
             check(page.locator('.siteFoot a[href="/kuda"]').count() == 1,
                   "из подвала главной есть ссылка на страницу")
+            check(page.locator('.siteFoot a[href="/matrica-professii"]').count() == 1,
+                  "из подвала главной есть ссылка на таблицу арканов")
 
             check(not errors, f"ошибок страницы нет: {errors[:2]}")
             browser.close()

@@ -2386,6 +2386,36 @@ label.check input[type="checkbox"] {
   font-size: 12.5px;
 }
 
+/* Таблица арканов на /matrica-professii. На телефоне четыре колонки не
+   влезают: каждая строка превращается в карточку, а подпись колонки
+   подъезжает к ячейке из data-l — заголовок таблицы при этом скрыт. */
+.arcTable { font-size: 13px; }
+.arcTable thead th { white-space: nowrap; }
+.arcTable tbody th { width: auto; color: var(--text); font-weight: 700; }
+.arcN { display: inline-block; min-width: 18px; color: var(--accent); font-weight: 800; }
+.arcM { display: block; color: var(--muted); font-weight: 400; font-size: 12px; margin-top: 2px; }
+.arcNote { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+
+@media (max-width: 700px) {
+  .arcTable thead { display: none; }
+  .arcTable tbody tr {
+    display: block;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin-bottom: 9px;
+    padding: 10px 12px;
+  }
+  .arcTable tbody th, .arcTable tbody td {
+    display: block; width: auto; border: 0; padding: 3px 0;
+  }
+  .arcTable tbody td::before {
+    content: attr(data-l) ": ";
+    color: var(--muted);
+    font-size: 12px;
+  }
+}
+
 /* Страница «Как выбрать профессию» (/kuda): оси-чипы, вопросы-аккордеон
    и блок призыва к действию. Разметка — в faq.html, поведение — в faq.js. */
 .axes { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 4px; }

@@ -1075,8 +1075,8 @@ function renderPortrait(pt) {
   const honest = document.createElement("div");
   honest.className = "ptHonest";
   honest.textContent =
-    "Тесты — научные опросники, а дата рождения, имя и календарь — " +
-    "символические слои: они воспроизводимы, но не доказаны. " +
+    "Каждый источник описывает тебя по-своему: тесты — через твои ответы, " +
+    "дата и имя — через то, что было до них. " +
     "Смотри на собственный отклик; как всё посчитано — в «Откуда данные».";
   head.appendChild(honest);
   c.appendChild(head);
