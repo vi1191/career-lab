@@ -217,7 +217,15 @@
     };
     T.lastDecode = null;
     renderRunner();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    // Экран спускается к началу теста: раннер рисуется под карточками, и
+    // без прокрутки человек оставался бы на списке, видя только верх его
+    // заголовка. Отступ под прилипающей шапкой задаёт scroll-margin-top в CSS.
+    const runner = $("#testRunner");
+    if (runner && runner.scrollIntoView) {
+      runner.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      window.scrollTo(0, 0);
+    }
   }
 
   // ------------------------------------------------------------ runner

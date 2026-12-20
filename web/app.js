@@ -988,8 +988,12 @@ const PT_GROUPS = [
     hint: "Что заряжает, что выматывает, с кем легко работать",
   },
   {
-    id: "career", label: "Учёба и профессия",
-    hint: "Что показали тесты, какие роли и направления подходят",
+    // Название прежнее — «Учёба и профессия». Раздел «Какие профессии тебе
+    // подходят» из группы убран (совпадения уже показывает вкладка «Профессии»),
+    // поэтому имя сместилось к тому, что в группе осталось: результаты
+    // тестов, «темп и сила», направления и места, где будет тяжело.
+    id: "career", label: "Тесты и направления",
+    hint: "Что показали тесты, темп и сила, куда смотреть и где будет тяжело",
   },
   {
     id: "method", label: "Откуда данные",
@@ -997,7 +1001,7 @@ const PT_GROUPS = [
   },
 ];
 
-// Контейнер «Темп и сила» теперь создаётся в группе «Учёба и профессия»
+// Контейнер «Темп и сила» теперь создаётся в группе «Тесты и направления»
 // (selectGroup), а данные лежат здесь: переключение групп не должно терять
 // уже загруженную таблицу и не должно оставлять «Строю таблицу…» навсегда.
 // Кэш портрета и типологии живёт на время сессии: переключение вкладок не
@@ -1081,7 +1085,7 @@ function renderPortrait(pt) {
   // Числа интереснее слов, поэтому три полоски видны сразу, ещё до сводки.
   // Вердикт и оговорку «ни один признак пока не измерен» наверх не берём:
   // в начале страницы они читаются как приговор. Полный блок остаётся в
-  // «Учёбе и профессии», кнопка ведёт туда.
+  // «Тестах и направлениях», кнопка ведёт туда.
   const teaser = document.createElement("section");
   teaser.className = "card ptTeaser";
   teaser.id = "typologyTeaser";
@@ -1125,7 +1129,7 @@ function renderPortrait(pt) {
   }
 
   // Выбранную группу запоминаем: возврат на вкладку не должен сбрасывать
-  // человека в начало, если он читал, например, «Учёбу и профессию».
+  // человека в начало, если он читал, например, «Тесты и направления».
   const savedGroup = (() => {
     try { return localStorage.getItem("careerlab.portraitGroup") || ""; } catch (_) { return ""; }
   })();
@@ -1188,7 +1192,7 @@ function renderPortrait(pt) {
 
       (byGroup[grp.id] || []).forEach((s) => sec.appendChild(renderPortraitSection(s)));
 
-      // «Темп и сила» — карьерный блок, поэтому живёт в «Учёбе и профессии».
+      // «Темп и сила» — карьерный блок, поэтому живёт в «Тестах и направлениях».
       if (grp.id === "career") {
         const box = document.createElement("section");
         box.className = "card ptSection";
@@ -1351,7 +1355,7 @@ function renderPortrait(pt) {
 
       (byGroup[id] || []).forEach((s) => panel.appendChild(renderPortraitSection(s)));
 
-      // «Темп и сила» — карьерный блок, поэтому живёт в «Учёбе и профессии».
+      // «Темп и сила» — карьерный блок, поэтому живёт в «Тестах и направлениях».
       // Контейнер пересоздаётся при каждом входе в группу, а данные берутся
       // из кэша: ответ, пришедший во время другой группы, больше не теряется.
       if (id === "career") {
@@ -1574,7 +1578,7 @@ async function loadTypology() {
 // Тизер «Темп и сила» под заголовком портрета: три полоски и проценты.
 // Нарочно без вердикта и без оговорки «ни один признак не измерен»: это
 // честные слова, но в начале страницы они читаются как приговор. Полный
-// блок живёт в группе «Учёба и профессия», кнопка ведёт туда.
+// блок живёт в группе «Тесты и направления», кнопка ведёт туда.
 function renderTypologyTeaser(t) {
   const box = $("#typologyTeaser");
   if (!box) return;
@@ -1975,6 +1979,11 @@ function applyFormLock() {
 function startNewProfile() {
   const form = $("#form");
   if (!form) return;
+  // Форма могла быть свёрнута в полоску (у зарегистрированного она скрыта
+  // по умолчанию): «Добавить человека» раскрывает её — иначе нажатие
+  // выглядело бы как «ничего не произошло».
+  const pane = $("#formPane");
+  if (pane) pane.classList.remove("collapsed");
   form.reset();
   const f = form.elements;
   f.utc.value = "3";
@@ -2262,13 +2271,20 @@ function ensureCosmos() {
   return cosmosLoad;
 }
 
-function switchView(name) {
+function switchView(name, opts) {
   // Старые ссылки и сохранённые закладки могут звать удалённую вкладку —
   // на неизвестное имя не реагируем, иначе страница останется пустой.
   if (!$$(".tab").some((t) => t.dataset.view === name)) return;
-  track("tab", name);
+  opts = opts || {};
+  // Вкладка запоминается: кнопка «обновить» в браузере возвращает человека
+  // на ту же страницу, а не сбрасывает его на «Профиль» (boot читает её).
+  try { localStorage.setItem("careerlab.view", name); } catch (_) {}
+  if (!opts.silent) track("tab", name);
   $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
+  // Каждая вкладка начинается с самого начала: страница не должна оставаться
+  // прокрученной там, где человек остановился на предыдущей.
+  window.scrollTo(0, 0);
   // Космос — полноэкранный экран: панель данных рождения там только мешает.
   // На остальных вкладках, кроме «Профиля», она тоже не нужна.
   const layout = $(".layout");
@@ -2299,6 +2315,22 @@ function switchView(name) {
     window.Cosmos.close();
   }
 
+}
+
+// Восстановить открытую вкладку при загрузке страницы: сначала параметр
+// ?show= (его зовут headless-проверки), потом сохранённая вкладка — чтобы
+// кнопка «обновить» в браузере возвращала на ту же страницу, а не сбрасывала
+// на «Профиль». Восстановление без track(): обновление страницы — не новый
+// переход. Скрытую вкладку (например, «Семья» без семейного тарифа) не
+// восстанавливаем — renderAccount уводит на «Профиль» сам.
+function restoreView() {
+  const show = new URLSearchParams(location.search).get("show");
+  if (show) { switchView(show); return; }
+  let saved = "";
+  try { saved = localStorage.getItem("careerlab.view") || ""; } catch (_) {}
+  if (!saved || saved === "profile") return;
+  const tab = $$(".tab").find((t) => t.dataset.view === saved);
+  if (tab && !tab.hidden) switchView(saved, { silent: true });
 }
 
 async function selectProfile(id) {
@@ -2474,6 +2506,7 @@ async function boot() {
     renderAccount();
     renderGuest();
     paintTeasers();
+    restoreView();
     if (!state.glossary) {
       try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }
     }
@@ -2567,10 +2600,9 @@ async function boot() {
   await selectProfile(id);
   await loadPeople();
 
-  // Временный параметр ?show=<view> для headless-проверок: открывает нужную
-  // вкладку после того, как профиль уже выбран (иначе портрет считать не с чем).
-  const show = new URLSearchParams(location.search).get("show");
-  if (show) switchView(show);
+  // Временный параметр ?show=<view> для headless-проверок и сохранённая
+  // вкладка: обновление страницы возвращает на ту же страницу, а не на «Профиль».
+  restoreView();
 
   // Тариф выбран ещё до входа — оформляем заказ, когда аккаунт уже есть.
   const pendingPlan = localStorage.getItem("careerlab.pendingPlan");
@@ -2640,31 +2672,10 @@ $$("#portraitToggle button").forEach((b) => {
   };
 });
 
-$("#importFile").onchange = async (ev) => {
-  const file = ev.target.files[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const blob = JSON.parse(text);
-    const prof = await api.post("/api/import", blob);
-    state.profileId = prof.id;
-    localStorage.setItem("careerlab.profile", prof.id);
-    await boot();
-    notify(`Импортирован профиль: ${prof.birth.name}`);
-  } catch (e) {
-    notify("Не удалось импортировать: " + e.message, true);
-  }
-  ev.target.value = "";
-};
-
-$("#exportAll").onclick = () => {
-  const blob = new Blob([JSON.stringify(state.profiles, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "careerlab-profiles-index.json";
-  a.click();
-  URL.revokeObjectURL(a.href);
-};
+// Кнопки «Импорт из файла» и «Экспорт всех» убраны из вкладки «Семья» по
+// решению владельца: переносить анкеты между устройствами мешает импорт
+// JSON, а отдельная анкета скачивается кнопкой «Скачать» в её карточке.
+// Обработчиков больше нет — вместе с разметкой (#importFile, #exportAll).
 
 // Restore the saved portrait toggle
 $$("#portraitToggle button").forEach((b) => {
