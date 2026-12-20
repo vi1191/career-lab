@@ -54,7 +54,6 @@ run.bat                  # то же через pythonw (без окна кон�
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
-| Строка «зачем дата рождения» в анкете | `web/index.html` (`.birthWhy`), стили — `web/style.css` |
 | Тизер «Темп и сила» под заголовком портрета | `web/app.js` (`renderTypologyTeaser`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
@@ -148,7 +147,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `birthValue`, `paintParentBlock`, `refreshAuth` |
 | Клетки кода (4 цифры) | `bindCodeBoxes`, `codeValue`, `clearCode` |
-| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `paintPlanBanner`, `startLive`, `refreshLive`, `paintFormPane` (анкета свёрнута в полоску у зарегистрированного), `paintFormToggle` (подпись кнопки-полоски) |
+| Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `paintPlanBanner`, `startLive`, `refreshLive`, `paintFormPane` (анкета свёрнута в полоску у зарегистрированного), `paintFormToggle` (кнопка «Скрыть» только у раскрытой) |
 | Гость | `renderGuest` (первый экран: логотип, честное объяснение, кнопка к форме), `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
 | Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `paintPlansView`, `payPlansView`, `payChosenPlan`, `startCheckout`, `checkPaidOrder`, `startUpgrade` |
 
@@ -320,6 +319,13 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   поэтому доступ открывается и без вебхука — экран возврата не «зависает».
 - Портрет и типология кэшируются (`core/cache.py`) по `updated_at` анкеты;
   повторный запрос отдаёт 304. Меняли формулу — поднять `CACHE_VERSION`.
+- Секции портрета с оценками («С кем легче работать», «Как ты учишься»)
+  сравнивают ось с **личным средним** человека (`_personal_mean`), а не с
+  абстрактной нормой: символические слои дают всем похожий уровень 60–80,
+  и абсолютный порог проходили все — текст схлопывался у людей с разной
+  датой рождения. Подбор профессий: незаполненные оси — нейтральные 50
+  (`_NEUTRAL` в `core/professions.py`), не ноль: с нулём среднее по
+  каталогу падало и топ сходил у всех к одним «руководителям».
 - `/api/tests` отдаётся с `no-cache` и ETag: банк зависит от того, кто
   смотрит (гость — весь, школьнику — только его набор). `max-age` здесь
   показывал ребёнку гостевой банк из кэша браузера.
@@ -352,9 +358,10 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   закрывается (`formLocked`/`applyFormLock`) до кнопки «Новая анкета»
   (`startNewProfile`). Другого человека считают новой анкетой.
 - Форма данных рождения у зарегистрированного свёрнута в полоску
-  («Ввести данные» / «Скрыть», `paintFormPane` в `web/account.js`): данные
-  уже сохранены, форма нужна лишь добавить человека или исправить. Гость
-  видит форму раскрытой всегда; «Добавить человека» раскрывает её.
+  (`paintFormPane` в `web/account.js`): данные уже сохранены, форма нужна
+  лишь добавить человека или исправить. Кнопка «Скрыть» видна только у
+  раскрытой формы; свёрнутую раскрывает клик по полоске «Данные рождения».
+  Гость видит форму раскрытой всегда; «Добавить человека» раскрывает её.
 - Вкладка запоминается в `localStorage` (`careerlab.view`) и восстанавливается
   при загрузке (`restoreView` в `web/app.js`): F5 оставляет человека на той
   же странице. Восстановление без `track()` — обновление не новый переход.

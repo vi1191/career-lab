@@ -659,11 +659,8 @@ function paintFormPane() {
   const show = auth.multiuser && auth.user;
   const hasProfile = show && state.profiles && state.profiles.length > 0;
   // Кнопка-полоска нужна только тому, у кого уже есть анкета: гостю и
-  // новичку без анкет форму видно сразу, сворачивать нечего.
-  toggle.hidden = !hasProfile;
-  // Свёрнута, если анкета есть, человек сам её не раскрывал (keepOpen) и
-  // сейчас не добавляет нового человека (state.newProfile — иначе форма
-  // закрылась бы посреди заполнения).
+  // новичку без анкет форму видно сразу, сворачивать нечего. Видимость
+  // самой кнопки («Скрыть» у раскрытой) решает paintFormToggle.
   const adding = !!(state.newProfile);
   if (hasProfile && pane.dataset.keepOpen !== "1" && !adding) {
     pane.classList.add("collapsed");
@@ -673,15 +670,22 @@ function paintFormPane() {
   paintFormToggle();
 }
 
-// Подпись и состояние кнопки-полоски: раскрыта — «Скрыть», свёрнута —
-// «Ввести данные». aria-expanded нужен скринридерам.
+// Кнопка «Скрыть» и подпись. У свёрнутой формы кнопки нет — вместо неё
+// кликабельна вся полоска «Данные рождения» (обработчик в конце файла).
 function paintFormToggle() {
   const pane = $("#formPane");
   const btn = $("#formToggle");
   if (!pane || !btn) return;
   const open = !pane.classList.contains("collapsed");
-  btn.textContent = open ? "Скрыть" : "Ввести данные";
+  const hasProfile = !!(auth.multiuser && auth.user
+    && state.profiles && state.profiles.length);
+  btn.textContent = "Скрыть";
+  btn.hidden = !open || !hasProfile;
   btn.setAttribute("aria-expanded", open ? "true" : "false");
+  // Свёрнутая полоска кликабельна и с клавиатуры; у раскрытой это просто
+  // заголовок.
+  const head = $("#formHead");
+  if (head) head.tabIndex = (!open && hasProfile) ? 0 : -1;
 }
 
 function renderAccount() {
@@ -1548,25 +1552,41 @@ window.Account = {
   showGuestRegisterButton,
 };
 
-// Кнопка-полоска «Ввести данные» / «Скрыть» вешается один раз: кнопка есть
-// в разметке сразу, а решает paintFormPane, когда она нужна. Раскрытие
+// Свёртка формы данных рождения. Кнопка «Скрыть» есть только у раскрытой
+// формы — она сворачивает. У свёрнутой кнопки нет: раскрывает клик по самой
+// полоске «Данные рождения» (и Enter/Space с клавиатуры). Раскрытие
 // запоминается (keepOpen), чтобы следующее renderAccount не сворачивало
 // форму обратно, пока человек с ней работает.
 (() => {
   const btn = $("#formToggle");
-  if (!btn) return;
-  btn.onclick = () => {
+  const head = $("#formHead");
+  if (!btn || !head) return;
+  const setOpen = (open) => {
     const pane = $("#formPane");
     if (!pane) return;
-    const collapsed = pane.classList.toggle("collapsed");
-    if (collapsed) {
-      delete pane.dataset.keepOpen;
-    } else {
+    pane.classList.toggle("collapsed", !open);
+    if (open) {
       pane.dataset.keepOpen = "1";
       // Развернули — показать саму форму, а не полоску над ней.
       pane.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      delete pane.dataset.keepOpen;
     }
     paintFormToggle();
+  };
+  btn.onclick = () => setOpen(false);
+  const expand = () => {
+    const pane = $("#formPane");
+    if (pane && pane.classList.contains("collapsed")) setOpen(true);
+  };
+  head.onclick = (ev) => {
+    if (ev.target.closest("#formToggle")) return;
+    expand();
+  };
+  head.onkeydown = (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    expand();
   };
 })();
 

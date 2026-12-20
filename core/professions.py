@@ -46,6 +46,13 @@ AXES_RU = {
 
 RIASEC = ("R", "I", "A", "S", "E", "C")
 
+# Нейтральный уровень оси/шкалы, когда ни человек, ни профессия его не
+# задали. Профиль подставляет его в _profile_axes, каталог — в средних и в
+# центрированном косинусе: иначе незаполненные оси тянули среднее к нулю
+# (лидерство «в среднем 15 из 100») и подбор уезжал в профессии, где все
+# требования завышены.
+_NEUTRAL = 50.0
+
 RIASEC_NAMES = {
     "R": "Реалист (работа с техникой/инструментом)",
     "I": "Исследователь (анализ/исследование)",
@@ -1410,10 +1417,10 @@ def tree_for(name: str, n_lateral: int = 3, n_similar: int = 3) -> dict | None:
 def _profile_axes(profile: dict) -> dict[str, float]:
     """12 axes 0..100 from the profile (tests included when present)."""
     traits = profile.get("traits") or profile.get("traits_base") or {}
-    out = {a: 50.0 for a in AXES}
+    out = {a: _NEUTRAL for a in AXES}
     for item in traits.get("axes", []):
         if item.get("axis") in out:
-            out[item["axis"]] = float(item.get("mean", 50))
+            out[item["axis"]] = float(item.get("mean", _NEUTRAL))
     return out
 
 
@@ -1433,7 +1440,7 @@ def _profile_riasec(profile: dict) -> dict[str, float]:
         "empathy": "S", "leadership": "E", "structure": "C",
     }
     for axis, code in AXIS_TO_RIASEC.items():
-        out[code] = axes.get(axis, 50.0)
+        out[code] = axes.get(axis, _NEUTRAL)
     return out
 
 
@@ -1473,7 +1480,10 @@ def _dot_product(a: dict, b: dict, keys: tuple) -> float:
 # Средние считаются один раз при загрузке модуля: каталог неизменен.
 
 def _means(keys: tuple, field: str) -> dict:
-    return {k: sum(p[field].get(k, 0) for p in PROFESSIONS) / max(1, len(PROFESSIONS))
+    # Незаполненные оси/шкалы считаются нейтральными (_NEUTRAL), а не нулём:
+    # иначе средняя по каталогу падала (лидерство 15 вместо ~52) и
+    # центрированный косинус завышал профессии с задранными требованиями.
+    return {k: sum(p[field].get(k, _NEUTRAL) for p in PROFESSIONS) / max(1, len(PROFESSIONS))
             for k in keys}
 
 
@@ -1489,8 +1499,11 @@ def _centered_cos(a: dict, b: dict, keys: tuple, mean: dict) -> float:
     """Косинус после вычитания среднего по каталогу. Возвращает -1..1."""
     dot = na = nb = 0.0
     for k in keys:
-        x = a.get(k, 0) - mean.get(k, 0)
-        y = b.get(k, 0) - mean.get(k, 0)
+        # И человек, и профессия подставляют _NEUTRAL там, где ось не задана:
+        # иначе незаполненные оси у профессии давали отклонение «0 − среднее»
+        # и искажали подобие.
+        x = a.get(k, _NEUTRAL) - mean.get(k, _NEUTRAL)
+        y = b.get(k, _NEUTRAL) - mean.get(k, _NEUTRAL)
         dot += x * y
         na += x * x
         nb += y * y

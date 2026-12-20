@@ -131,9 +131,9 @@
     <div id="formPane">
     <div id="formHead">
       <h2 data-i18n="profile.title">Данные рождения</h2>
-      <!-- Полоска-кнопка: у зарегистрированного форма свернута по умолчанию
-           (данные уже сохранены), нажатие раскрывает её. Гостю кнопка скрыта —
-           он заполняет форму сразу. Управляет paintFormPane в web/account.js. -->
+      <!-- Кнопка «Скрыть» видна только у раскрытой формы. У свёрнутой
+           вместо кнопки работает вся полоска: клик по заголовку
+           «Данные рождения» раскрывает форму (paintFormPane в account.js). -->
       <button type="button" id="formToggle" class="formToggle" hidden
               aria-expanded="true" aria-controls="formBody">Скрыть</button>
     </div>
@@ -152,8 +152,6 @@
       <label><span data-i18n="profile.birthDate">Дата рождения</span>
         <input name="date" id="birthDate" type="date" required>
       </label>
-      <p class="hint birthWhy">Дата рождения нужна только для расчёта портрета
-        и неба над местом рождения. Она не передаётся третьим лицам.</p>
       <p class="hint birthLocked" id="birthLocked" hidden>
         Дата рождения аккаунта задана при регистрации и не меняется.
         Ошиблись в годе — напишите на
