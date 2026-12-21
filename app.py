@@ -1251,17 +1251,25 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     lat, lon, utc = 55.7558, 37.6173, 3.0
                 today = date.today().isoformat()
+                # birth=1 — анкета гостя (предпросмотр): это его день и место
+                # рождения, просто ещё не сохранённые. Без него — «небо
+                # сейчас»: без метки рождения и фраз про «ваше место
+                # рождения» (иначе это ложь: точка была бы в Москве по
+                # умолчанию).
+                is_birth = _q("birth", "") in ("1", "true", "yes")
                 prof = {"birth": {
-                    "name": "Небо сегодня",
+                    "name": _q("name", "") or ("Предпросмотр" if is_birth else "Небо сегодня"),
                     "date": _q("date", today),
                     "time": _q("time", time.strftime("%H:%M")),
-                    "place": _q("place", "Москва"),
+                    "place": _q("place", "") or "Москва",
                     "lat": lat, "lon": lon, "utc": utc,
                 }}
+                if not is_birth:
+                    prof["birth"]["now"] = True
                 b = prof["birth"]
                 key = ("n", b["date"], b["time"], round(lat, 4),
-                       round(lon, 4), round(utc, 4), date_iso, time_s,
-                       utc_override)
+                       round(lon, 4), round(utc, 4), b["name"], b["place"],
+                       is_birth, date_iso, time_s, utc_override)
             etag = ('"c' + hashlib.sha1(repr(key).encode()).hexdigest()[:16]
                     + '"')
             if self.headers.get("If-None-Match") == etag:

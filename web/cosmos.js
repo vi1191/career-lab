@@ -45,6 +45,9 @@
 
   const S = {
     profileId: null,
+    // Анкета гостя (предпросмотр, state.guestProfile): её дата и место
+    // рождения нужны небу до регистрации. null — гость без анкеты.
+    guestBirth: null,
     data: null,          // /api/cosmos payload
     sky: null,           // /api/sky payload (stars + figures), cached
     mode: "system",      // "system" | "sky"
@@ -154,21 +157,35 @@
 
   async function ensureData() {
     const q = [];
+    const gb = S.guestBirth;
+    // Какой день показывать: null — момент рождения (или «сейчас», если
+    // анкеты нет).
+    let d = S.viewDate, t = S.viewTime;
     if (S.profileId) {
       q.push(`profile=${encodeURIComponent(S.profileId)}`);
+      if (d) q.push(`date=${encodeURIComponent(d)}`);
+      if (t) q.push(`time=${encodeURIComponent(t)}`);
+    } else if (gb) {
+      // Гость с анкетой (предпросмотр): это его день и место рождения,
+      // просто ещё не сохранённые. Сервер строит небо рождения по этим
+      // данным — метка «Вы родились здесь» стоит на его городе.
+      q.push("birth=1");
+      q.push(`name=${encodeURIComponent(gb.name || "")}`);
+      q.push(`date=${encodeURIComponent(d || gb.date || "")}`);
+      q.push(`time=${encodeURIComponent(t || gb.time || "12:00")}`);
+      q.push(`place=${encodeURIComponent(gb.place || "")}`);
+      q.push(`lat=${gb.lat}`);
+      q.push(`lon=${gb.lon}`);
+      q.push(`utc=${gb.utc}`);
     } else {
-      // Гость: «Космос» открыт всем и сразу, анкеты нет — небо строится
-      // на сейчас. Как только человек выберет анкету или зарегистрируется,
-      // сюда придёт её дата рождения, и планеты встанут на его день.
+      // Гость без анкеты: «Космос» открыт всем и сразу, но это небо на
+      // сейчас — без метки рождения и фраз про «ваше место рождения».
       const now = new Date();
       const pad = (n) => String(n).padStart(2, "0");
-      q.push(`date=${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
-      q.push(`time=${pad(now.getHours())}:${pad(now.getMinutes())}`);
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      q.push(`date=${encodeURIComponent(d || today)}`);
+      q.push(`time=${encodeURIComponent(t || `${pad(now.getHours())}:${pad(now.getMinutes())}`)}`);
     }
-    // Без даты сервер строит небо на момент рождения. С датой — на любой
-    // другой момент: это и есть «поставить планеты на тот день».
-    if (S.viewDate) q.push(`date=${encodeURIComponent(S.viewDate)}`);
-    if (S.viewTime) q.push(`time=${encodeURIComponent(S.viewTime)}`);
     const [cosmos, sky] = await Promise.all([
       apiGet(`/api/cosmos?${q.join("&")}`),
       S.sky ? Promise.resolve(S.sky) : apiGet("/api/sky"),
@@ -1363,7 +1380,11 @@
 
   function buildFire() {
     const earth = S.objs.earth;
-    if (!earth || !S.data || !S.data.birth) return;
+    // Метка «Вы родились здесь» — только для настоящего дня рождения.
+    // Гостю без анкеты сервер отдаёт «небо сейчас» (fire = null): рисовать
+    // точку в Москве по умолчанию — ложь.
+    if (!earth || !S.data || !S.data.birth || S.data.birth.now
+        || !S.data.birth.fire) return;
     const b = S.data.birth;
     const lat = (b.fire && b.fire.lat) || b.lat || 0;
     const lon = (b.fire && b.fire.lon) || b.lon || 0;
@@ -2403,14 +2424,17 @@
     const p = d.profile || {};
 
     const guest = !S.profileId;
-    $("#cosmosPerson").textContent = guest
+    // Гость с анкетой — это его день рождения (предпросмотр): подписи как у
+    // зарегистрированного. Гостю без анкеты — честное «небо сейчас».
+    const hasBirth = !!S.profileId || !!S.guestBirth;
+    $("#cosmosPerson").textContent = (!hasBirth)
       ? "Небо сейчас · заполните анкету — и планеты встанут на ваш день рождения"
       : `${p.name || "—"} · ${fmtDate(p.date)}${p.time_known === false ? " · время не указано" : ", " + p.time} · ${p.place || ""}`;
     $("#cosmosWhen").textContent =
-      (d.view && d.view.is_birth && !guest ? "Небо в момент рождения · " : "") +
+      (d.view && d.view.is_birth && hasBirth ? "Небо в момент рождения · " : "") +
       `${fmtDate(d.view.date)}, ${d.view.time}`;
     const back = $("#czDateBirth");
-    if (back) back.hidden = guest;
+    if (back) back.hidden = !hasBirth;
 
     renderBodiesPanel();
     renderZodiacPanel();
@@ -2536,17 +2560,22 @@
           <p>${esc(x.why)}</p></div>
       </div>`).join("");
 
+    const now = !!(b && b.now);
     $("#czPanel-birth").innerHTML = `
       <div class="czSection">
-        <div class="czSectionHead">Ваша точка рождения <span class="czTag">${esc(b.local_str || "")}</span></div>
-        ${b.time_known === false
+        <div class="czSectionHead">${now ? "Небо на сейчас" : "Ваша точка рождения"} <span class="czTag">${esc(b.local_str || "")}</span></div>
+        ${b.time_known === false && !now
           ? `<p class="czFoot"><b>Время рождения не указано</b> — небо посчитано
              на 14:00, поэтому асцендент, MC и Луна приблизительны.</p>`
           : ""}
-        <p class="czFoot">Эта вкладка показывает, что было над вашим горизонтом в
-        минуту и место рождения. Всё считается так: берём координаты города, дату и
-        время — и по формулам астрономии получаем, где на небе находились Солнце,
-        Луна и планеты, а также, какие звёзды «горели» в вашу минуту.</p>
+        ${now
+          ? `<p class="czFoot">Это небо прямо сейчас — планеты и звёзды в эту
+             минуту. Чтобы увидеть небо своего дня рождения и точку рождения,
+             заполните анкету.</p>`
+          : `<p class="czFoot">Эта вкладка показывает, что было над вашим горизонтом в
+             минуту и место рождения. Всё считается так: берём координаты города, дату и
+             время — и по формулам астрономии получаем, где на небе находились Солнце,
+             Луна и планеты, а также, какие звёзды «горели» в вашу минуту.</p>`}
       </div>
 
       <div class="czSection">
@@ -2578,11 +2607,12 @@
             помощник»: она не видна из-за тумана и облаков, но «работает» на фоне
             неба.
           </div>
+          ${now ? "" : `
           <div class="czGlossaryItem">
             <b>Огонь рождения</b> — маленькая точка на карте мира, отмеченная
             оранжевым. Это город рождения, где вы появились на свет. Кликните по
             ней, чтобы увидеть карточку.
-          </div>
+          </div>`}
           <div class="czGlossaryItem">
             <b>«Что влияло»</b> — планеты, которые находились в ключевых углах
             неба (над горизонтом, на Асценденте, на MC). Считаются по углу
@@ -2602,12 +2632,13 @@
           <div><span>Стихия неба</span><b>${esc(b.dominant_element || "—")}</b></div>
         </div>
       </div>
+      ${now ? "" : `
       <div class="czSection">
         <div class="czSectionHead">Ваш огонь рождения</div>
         <p class="czFoot">Точка на Земле: ${num(b.lat, 3)}°, ${num(b.lon, 3)}° —
         там, где вы появились на свет. Нажмите на огонёк на планете, чтобы
         открыть карточку.</p>
-      </div>
+      </div>`}
       <div class="czSection">
         <div class="czSectionHead">Над горизонтом</div>
         <div class="czChips">${rows(b.above || []) || '<span class="czMini">—</span>'}</div>
@@ -3170,6 +3201,12 @@
       const sel = $("#who");
       S.profileId = sel && sel.value;
     }
+    // Гость с анкетой: небо строится на её день рождения (предпросмотр),
+    // а не на «сейчас». state — глобальная переменная app.js, window.state
+    // не существует (const), поэтому читаем саму переменную.
+    S.guestBirth = null;
+    const gp = (typeof state !== "undefined" && state && state.guestProfile) || null;
+    if (!S.profileId && gp && gp.birth && gp.birth.date) S.guestBirth = gp.birth;
     try {
       await ensureData();
     } catch (e) {

@@ -400,7 +400,13 @@ def _birth_block(prof: dict, jd: float, lst: float,
     if len(parts) > 1:
         mm = int(parts[1])
 
-    local_str = f"{date_iso}, {hh:02d}:{mm:02d} · {place}"
+    # «Небо сейчас» (гость без анкеты): это не день рождения, а место —
+    # Москва по умолчанию. Метку «Вы родились здесь» и фразы про «ваше место
+    # рождения» не рисуем: иначе это ложь.
+    now = bool(b.get("now"))
+
+    local_str = (f"{date_iso}, {hh:02d}:{mm:02d}" if now
+                 else f"{date_iso}, {hh:02d}:{mm:02d} · {place}")
 
     # Angles
     ang = birth.angles(jd, lat, lon)
@@ -561,28 +567,45 @@ def _birth_block(prof: dict, jd: float, lst: float,
     sun_symbol = bodies.get("sun", {}).get("sign_symbol", "☉")
 
     summary = []
-    if above_names:
-        summary.append(f"Ваше место рождения — {place}. В тот момент над "
-                       f"горизонтом стояли «{', '.join(above_names)}».")
-    summary.append(f"Солнце было в знаке {sun_sign} {sun_symbol}, а восходил "
-                   f"знак {asc['sign']} {asc['symbol']} — это ваш асцендент.")
-    summary.append(f"Стихия неба — {dom_el}: день держал тему «{day_mood}».")
-    if sun_constellation:
-        summary.append(f"Физически Солнце в тот день шло на фоне созвездия "
-                       f"«{sun_constellation}» — знак и созвездие не совпадают.")
-    summary.append(f"Китайский год — {chinese['animal']} "
-                   f"({chinese['pillar_ru']}).")
-    summary.append(f"Над горизонтом стояли {len(stars_above)} ярких звёзд "
-                   f"из {len(cons_above)} созвездий.")
+    if now:
+        summary.append("Небо на сейчас — расчёт на эту минуту, без привязки "
+                       "к дате рождения.")
+        summary.append(f"Солнце в знаке {sun_sign} {sun_symbol}, восходящий "
+                       f"знак — {asc['sign']} {asc['symbol']}.")
+        summary.append(f"Стихия неба — {dom_el}: день держал тему «{day_mood}».")
+        if sun_constellation:
+            summary.append(f"Физически Солнце шло на фоне созвездия "
+                           f"«{sun_constellation}» — знак и созвездие не совпадают.")
+        summary.append(f"Над горизонтом стояли {len(stars_above)} ярких звёзд "
+                       f"из {len(cons_above)} созвездий.")
+        summary_kid = [
+            "Это небо прямо сейчас. Заполните анкету — и здесь появится небо "
+            "вашего дня рождения: точка рождения, асцендент и созвездия.",
+            f"Солнце в знаке «{sun_sign}».",
+        ]
+    else:
+        if above_names:
+            summary.append(f"Ваше место рождения — {place}. В тот момент над "
+                           f"горизонтом стояли «{', '.join(above_names)}».")
+        summary.append(f"Солнце было в знаке {sun_sign} {sun_symbol}, а восходил "
+                       f"знак {asc['sign']} {asc['symbol']} — это ваш асцендент.")
+        summary.append(f"Стихия неба — {dom_el}: день держал тему «{day_mood}».")
+        if sun_constellation:
+            summary.append(f"Физически Солнце в тот день шло на фоне созвездия "
+                           f"«{sun_constellation}» — знак и созвездие не совпадают.")
+        summary.append(f"Китайский год — {chinese['animal']} "
+                       f"({chinese['pillar_ru']}).")
+        summary.append(f"Над горизонтом стояли {len(stars_above)} ярких звёзд "
+                       f"из {len(cons_above)} созвездий.")
 
-    kid_names = [b["ru"] for b in above[:3]]
-    summary_kid = []
-    if kid_names:
-        summary_kid.append(f"Вы родились в {place}, и в тот час на небе были "
-                           f"«{', '.join(kid_names)}».")
-    summary_kid.append(f"Ваш знак — «{sun_sign}», а на небе как раз всходил "
-                       f"знак «{asc['sign']}».")
-    summary_kid.append(f"По китайскому календарю это год {chinese['animal']}.")
+        kid_names = [b["ru"] for b in above[:3]]
+        summary_kid = []
+        if kid_names:
+            summary_kid.append(f"Вы родились в {place}, и в тот час на небе были "
+                               f"«{', '.join(kid_names)}».")
+        summary_kid.append(f"Ваш знак — «{sun_sign}», а на небе как раз всходил "
+                           f"знак «{asc['sign']}».")
+        summary_kid.append(f"По китайскому календарю это год {chinese['animal']}.")
 
     return {
         "place": place,
@@ -593,7 +616,10 @@ def _birth_block(prof: dict, jd: float, lst: float,
         # Пустое время рождения в анкете — расчётное (14:00). Флаг нужен
         # интерфейсу, чтобы не показывать его как настоящее время.
         "time_known": bool((b.get("time") or "").strip()),
-        "fire": {"lat": lat, "lon": lon},
+        # «Небо сейчас» — не день рождения: метку «Вы родились здесь» не
+        # рисуем, fire остаётся пустым.
+        "now": now,
+        "fire": None if now else {"lat": lat, "lon": lon},
         "ascendant": {"lon": round(ang["asc"], 3), "sign": asc["sign"],
                       "degree": asc["degree"], "symbol": asc["symbol"],
                       "color": asc["color"]},

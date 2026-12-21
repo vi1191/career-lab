@@ -141,7 +141,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   margin: 0 0 10px; font-size: 16px; line-height: 1.5; color: var(--text);
 }
 .guestMore {
-  margin: 0 0 16px; font-size: 13px; line-height: 1.55; color: var(--muted);
+  margin: 0 0 8px; font-size: 13px; line-height: 1.55; color: var(--muted);
+}
+/* «Школьникам до 18 лет — бесплатно» — главная выгода для школьника,
+   поэтому акцентным цветом и жирным, а не серым текстом. */
+.guestFree {
+  margin: 0 0 12px; font-size: 14px; font-weight: 800;
+  color: var(--accent);
 }
 
 /* Логотип целиком на первой странице: гость видит, куда пришёл. Фон

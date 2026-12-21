@@ -383,7 +383,10 @@ def _run() -> int:
             check("a leader line joins dot and label", callout["lead"] > 30,
                   f"line={callout['lead']:.0f} px")
         else:
-            check("the birth callout is on screen", False, "not visible")
+            # Гость без анкеты: это «небо сейчас», метка «Вы родились здесь»
+            # не рисуется — иначе было бы ложью (точка в Москве по умолчанию).
+            check("гостю без анкеты метка рождения не рисуется",
+                  callout is None, "callout found without a profile")
         page.screenshot(path=str(OUT / "czx_birth.png"))
 
         # --------------------------------- constellations and stars in system
