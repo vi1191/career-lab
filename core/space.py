@@ -25,6 +25,8 @@ from core.birth import (julian_day, gmst_deg, sun_longitude, moon_longitude,
                         angles, sign_of, matrix_of_destiny, arcana, ZODIAC,
                         matrix_steps)
 from core.glossary import ARCANA as ARCANA_FULL, MATRIX_POINTS
+from core.traits import (arcana_directions, arcana_professions,
+                         arcana_strengths)
 
 D2R = math.pi / 180.0
 R2D = 180.0 / math.pi
@@ -506,7 +508,13 @@ def scene(prof: dict, date_iso: str | None = None,
         "angles": {"asc": asc, "mc": mc, "desc": desc, "ic": ic},
         "solar": _helio_all(jd),
         "earth": earth,
-        "arcana": [{**arcana(i), "full": ARCANA_FULL.get(i, "")}
+        # Что стоит за арканом «про работу»: сильные стороны, направления и
+        # примеры профессий. Карточка вкладки «Матрица» показывает их сразу —
+        # переходить на страницу таблицы человеку не нужно.
+        "arcana": [{**arcana(i), "full": ARCANA_FULL.get(i, ""),
+                    "strengths": arcana_strengths(i),
+                    "directions": arcana_directions(i),
+                    "professions": arcana_professions(i)}
                    for i in range(1, 23)],
         # Разбор «как считается» на числах этого человека + значения точек.
         "matrix_steps": matrix_steps(d),

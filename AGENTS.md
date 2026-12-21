@@ -97,7 +97,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь) |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа) |
-| `core/traits.py` | `build_traits` (12 осей), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC») |
+| `core/traits.py` | `build_traits` (12 осей), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы) |
 | `core/portrait.py` | `build` (секции портрета) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила») |
@@ -136,7 +136,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления) |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица») |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -286,6 +286,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_teaser.py         # тизер «Темп и сила»: полоски наверху, оговорок нет
 .venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, стрелка «ещё», страница /kuda
+.venv\Scripts\python.exe tools\check_arcana_link.py    # связка «Матрица ↔ Профессии»: словари направлений = таблица, карточка и блок видят аркан
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
 .venv\Scripts\python.exe tools\check_beget.py          # кабинет Beget: тариф, цена, баланс, диск, сверка цены
@@ -396,6 +397,11 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   приложение и зачем данные (`renderGuest`); кнопка «Ввести данные рождения»
   спускает к форме. На телефоне (`.layout.guestMode`) карточка стоит выше
   формы. Надписей «1. Данные / 2. Результат / 3. Регистрация» больше нет.
+- Вкладка «Матрица» у гостя без анкеты не показывает голое «нет профиля»:
+  вместо этого карточка с кнопкой «Ввести дату рождения», которая ведёт на
+  вкладку «Профиль» и к форме (`renderNoProfile` в `web/matrix.js`). Колесо
+  строится из сохранённой анкеты, поэтому кнопка «Рассчитать матрицу» на
+  `/matrica-professii` ведёт на `/?show=profile` — сразу к форме ввода даты.
 - Приглашение в семью даёт только родитель: аккаунт, подключённый к семье
   как ребёнок, приглашать не может (даже с семейным тарифом). Ребёнку
   вкладка «Семья» не показывается — приглашение ждёт его плашкой в профиле

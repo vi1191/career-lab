@@ -1274,6 +1274,18 @@ label.check input[type="checkbox"] {
 
 .profTop { margin-top: 12px; }
 
+/* Блок «аркан занятости» во вкладке «Профессии»: ведёт в карточку аркана
+   на вкладке «Матрица». Тот же зелёный акцент, что и .arcWork. */
+.profMatrixNote {
+  margin: 10px 0 0; padding: 10px 12px; border-radius: 10px;
+  background: rgba(52, 211, 153, .08);
+  border: 1px solid rgba(52, 211, 153, .22);
+  font-size: 12.5px; line-height: 1.6; color: var(--text);
+}
+.profMatrixNote b { color: var(--text); font-weight: 600; }
+.profMatrixNote a { color: #34d399; font-weight: 600; text-decoration: none; }
+.profMatrixNote a:hover { text-decoration: underline; }
+
 .profMatch {
   border-radius: 10px;
   background: var(--panel-2);
@@ -1787,6 +1799,27 @@ label.check input[type="checkbox"] {
 .arcAt {
   margin-top: 8px; font-size: 11.5px; color: var(--muted);
 }
+
+/* «Про работу» в карточке аркана: сильные стороны, направления и примеры
+   профессий — те же данные, что в таблице 22 арканов, но без перехода на
+   другую страницу. Показывается для любого выбранного аркана. */
+.arcWork {
+  margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(52, 211, 153, .08);
+  border: 1px solid rgba(52, 211, 153, .22);
+  font-size: 12px; line-height: 1.6; color: var(--text);
+}
+.arcWorkH {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: #34d399; margin-bottom: 6px;
+}
+.arcWorkRow { margin-top: 6px; }
+.arcWorkRow span {
+  display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .4px;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 2px;
+}
+.arcWorkRow b { font-weight: 600; color: var(--text); }
+.arcWorkNote { margin-top: 8px; font-size: 11.5px; color: #34d399; }
 
 /* Как считается */
 .mcIntro { font-size: 12px; line-height: 1.6; color: var(--text); }
@@ -2390,6 +2423,9 @@ label.check input[type="checkbox"] {
    влезают: каждая строка превращается в карточку, а подпись колонки
    подъезжает к ячейке из data-l — заголовок таблицы при этом скрыт. */
 .arcTable { font-size: 13px; }
+/* Якоря строк (#arc-N) — под липким топбаром, иначе переход из приложения
+   упрятал бы строку под шапку. */
+.arcTable tr[id] { scroll-margin-top: 80px; }
 .arcTable thead th { white-space: nowrap; }
 .arcTable tbody th { width: auto; color: var(--text); font-weight: 700; }
 .arcN { display: inline-block; min-width: 18px; color: var(--accent); font-weight: 800; }

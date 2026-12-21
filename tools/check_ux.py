@@ -184,7 +184,7 @@ def main() -> int:
             check(page.locator(".arcTable tbody tr[data-n='1']").count() == 1
                   and page.locator(".arcTable tbody tr[data-n='22']").count() == 1,
                   "нумерация арканов с 1 по 22 на месте")
-            check(page.locator(".legal a.priceBtn[href='/']").count() >= 1,
+            check(page.locator(".legal a.priceBtn[href^='/']").count() >= 1,
                   "со страницы есть ссылка в приложение")
             check(page.locator('link[rel="canonical"]').count() == 1,
                   "у страницы про арканы есть canonical")

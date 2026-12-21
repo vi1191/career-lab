@@ -3099,8 +3099,26 @@ if ($("#profModal")) {
   });
 }
 
+// Блок «аркан занятости» во вкладке «Профессии»: число из матрицы профиля
+// (matrix.labels.career). Сильные стороны, направления и примеры профессий
+// показаны в карточке аркана на вкладке «Матрица» — туда и ведём, без
+// перехода на отдельную страницу таблицы.
+function paintMatrixCareerNote() {
+  const el = $("#profMatrixNote");
+  if (!el) return;
+  const lab = state.profile && state.profile.matrix && state.profile.matrix.labels
+    ? state.profile.matrix.labels.career : null;
+  if (!lab || !lab.value) { el.hidden = true; el.innerHTML = ""; return; }
+  el.innerHTML = `А по матрице судьбы твой аркан занятости —
+    <b>${lab.value} · ${esc(lab.name)}</b>. Сильные стороны, направления и
+    примеры профессий — <a href="/?show=matrix&spaceArc=${lab.value}">в карточке
+    аркана на вкладке «Матрица»</a>`;
+  el.hidden = false;
+}
+
 async function initProfessions() {
   if (!state.profileId) return;
+  paintMatrixCareerNote();
   const st = $("#profStatus");
   st.textContent = "загрузка";
   st.className = "tag";

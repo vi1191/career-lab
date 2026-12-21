@@ -536,6 +536,30 @@
       return note ? `<div class="arcWhere"><span>${esc(p[1])}</span>${body}</div>` : "";
     }).join("");
 
+    // «Про работу» — данные той же таблицы 22 арканов, но прямо в карточке:
+    // сильные стороны, направления и примеры профессий. Для всех арканов
+    // одинаково, ссылки на другую страницу нет: человек не уходит из
+    // приложения. Источник — core.traits (ARCANA_DIRECTIONS/PROFESSIONS),
+    // проверку сверяет tools/check_arcana_link.py.
+    const careerPt = positions.find((p) => p[0] === "career");
+    const careerNum = careerPt ? careerPt[2] : null;
+    const workRow = (cap, val, strong) => (val && val.length
+      ? `<div class="arcWorkRow"><span>${cap}</span>`
+        + `${strong ? `<b>${val.map(esc).join(", ")}</b>` : val.map(esc).join(" · ")}`
+        + `</div>`
+      : "");
+    const workHtml = (selArc && (selArc.strengths || []).length)
+      ? `<div class="arcWork">
+           <div class="arcWorkH">Про работу</div>
+           ${workRow("Сильные стороны", selArc.strengths, true)}
+           ${workRow("Направления", selArc.directions, false)}
+           ${workRow("Примеры профессий", selArc.professions, false)}
+           ${careerNum === selArc.value
+             ? `<div class="arcWorkNote">Это твой аркан занятости — точка «Занятость» в списке слева.</div>`
+             : ""}
+         </div>`
+      : "";
+
     box.className = "spaceInfoGrid spaceInfoMatrix";
     box.innerHTML = `
       <div class="spaceInfoCard">
@@ -555,7 +579,8 @@
         </div>
         <div class="arcFull">${esc(stripName(selArc))}</div>
         ${whereHtml || (selPoints.length
-          ? `<div class="arcAt">стоит в точках: ${selPoints.map((p) => esc(p[1])).join(" · ")}</div>` : "")}` : `
+          ? `<div class="arcAt">стоит в точках: ${selPoints.map((p) => esc(p[1])).join(" · ")}</div>` : "")}
+        ${workHtml}` : `
         <h4><span class="dotc" style="background:#a78bfa"></span>Выберите аркан</h4>
         <div class="spSub">Кликни по сектору колеса или по строке слева — здесь появится
           значение аркана и что он значит именно в этой точке матрицы.</div>`}
@@ -706,12 +731,45 @@
 
   // ------------------------------------------------------------- api
 
+  // Гость без анкеты: вместо голого «нет профиля» объясняем, что нужно,
+  // и ведём к форме — иначе вкладка выглядит сломанной.
+  function renderNoProfile() {
+    const hud = $("#spaceHud");
+    if (hud) hud.innerHTML = "";
+    const stage = $("#spaceStage");
+    if (stage) stage.style.display = "none";
+    const box = $("#spaceInfo");
+    if (!box) return;
+    box.className = "spaceInfoGrid";
+    box.innerHTML = `
+      <div class="spaceInfoCard">
+        <h4><span class="dotc" style="background:#a78bfa"></span>Матрица по дате рождения</h4>
+        <div class="spSub">Колесо из 22 арканов строится по дате, времени и месту
+          рождения. Введите их — и здесь появится ваша матрица.</div>
+        <button type="button" class="primary" id="matrixAskBtn"
+                style="margin-top:12px">Ввести дату рождения</button>
+      </div>`;
+    const btn = $("#matrixAskBtn");
+    if (btn) btn.onclick = () => {
+      const tab = document.querySelector('.tab[data-view="profile"]');
+      if (tab) tab.click();
+      const pane = document.getElementById("formPane");
+      if (pane) setTimeout(() => pane.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    };
+  }
+
   async function open() {
     const pid = localStorage.getItem("careerlab.profile");
     if (!pid) {
-      status("нет профиля", "warn");
+      // Гость без анкеты: колесо строить не из чего. Вместо голого «нет
+      // профиля» объясняем, что нужно, и ведём к форме — иначе вкладка
+      // выглядит сломанной и человек уходит ни с чем.
+      status("нужна дата рождения", "warn");
+      renderNoProfile();
       return;
     }
+    const stage = $("#spaceStage");
+    if (stage) stage.style.display = "";
     S.canvas = $("#spaceCanvas");
     if (!S.canvas) return;
     S.ctx = S.canvas.getContext("2d");
