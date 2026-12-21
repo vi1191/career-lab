@@ -231,11 +231,20 @@
 
     S.labelLayer = $("#cosmosStage");
 
-    const ro = new ResizeObserver(() => resize());
-    ro.observe(stage);
-
-    bindPointer();
-    animate();
+    // Привязки ввода и наблюдатель размера живут на элементе сцены, а он не
+    // пересоздаётся. При повторном входе (смена даты, другого профиля)
+    // привязывать заново нельзя: слушателей становилось по два-три, и колесо
+    // приближало вдвое быстрее, а клавиши срабатывали дважды.
+    if (!S._bound) {
+      S._bound = true;
+      const ro = new ResizeObserver(() => resize());
+      ro.observe(stage);
+      bindPointer();
+      // Цикл отрисовки тоже один: каждый повторный вход (teardown → initScene
+      // при смене даты) запускал ещё одну цепочку requestAnimationFrame, и
+      // кадр отрисовывался дважды, втрое…
+      animate();
+    }
   }
 
   function resize() {
@@ -1781,6 +1790,79 @@
     setModeUI();
   }
 
+  // Поставить камеру в сферические координаты вокруг cam.target сразу, без
+  // полёта: при открытии вкладки и при пересборке сцены человек должен сразу
+  // увидеть нужное, а не смотреть, как камера три секунды догоняет цель.
+  function snapCamera() {
+    if (!S.camera || !cam.target) return;
+    const sp = Math.sin(cam.phi);
+    S.camera.position.set(
+      cam.target.x + cam.dist * sp * Math.cos(cam.theta),
+      cam.target.y + cam.dist * Math.cos(cam.phi),
+      cam.target.z + cam.dist * sp * Math.sin(cam.theta));
+    S.camera.lookAt(cam.target);
+  }
+
+  // Стартовый вид вкладки «Космос»: Земля, Луна и точка рождения. В общем
+  // виде системы Земля — точка в тысячи пикселей от камеры, ни Луны, ни
+  // метки места рождения в нём не видно, а открывают космос именно за ними.
+  // «Сброс» по-прежнему возвращает общий вид системы.
+  function frameEarth() {
+    const earth = S.objs && S.objs.earth;
+    if (!earth || !earth.group || !S.camera || S.mode === "sky") return;
+    const ep = new THREE.Vector3();
+    earth.group.getWorldPosition(ep);
+    cam.target.copy(ep);
+    // Смотреть с стороны меридиана рождения: метка на диске и настоящая линия
+    // дня и ночи видны сразу. Без данных рождения — со стороны Солнца.
+    const d = ep.clone().negate().normalize();
+    if (S.fire) {
+      const fp = new THREE.Vector3();
+      S.fire.getWorldPosition(fp);
+      d.copy(fp).sub(ep).normalize().addScaledVector(d, 0.6).normalize();
+    }
+    cam.theta = Math.atan2(d.z, d.x);
+    cam.phi = Math.max(0.12, Math.min(Math.PI - 0.12, Math.acos(d.y)));
+    // Луна на орбите 2.4: при девяти единицах её виток и метка рождения
+    // помещаются в кадр с запасом. fitDist не ставим — он сблизил бы камеру
+    // до трёх радиусов Земли, и Луна ушла бы за край.
+    cam.dist = 9;
+    S.focus = "earth";
+    S.fitDist = false;
+    S.frame = "inner";
+    snapCamera();
+  }
+
+  // Вид камеры переживает пересборку сцены (смена даты): тела встают на
+  // новые места, поэтому центр привязки перевешивается на новое положение
+  // того же тела. Без этого камера оставалась в пустом центре системы —
+  // внутри Солнца, — и все подписи звёзд прятались за его диском.
+  function saveView() {
+    return { theta: cam.theta, phi: cam.phi, dist: cam.dist,
+             focus: S.focus, target: cam.target.clone() };
+  }
+
+  function applyView(v) {
+    if (!v || !cam.target) return;
+    cam.theta = v.theta; cam.phi = v.phi; cam.dist = v.dist;
+    S.focus = v.focus;
+    S.fitDist = false;
+    const o = v.focus && S.objs[v.focus];
+    if (o && o.group) {
+      const p = new THREE.Vector3();
+      // Во время переезда (startGlide) тело ещё стоит на старом месте, а
+      // камера должна смотреть туда, куда оно приедет, — иначе после смены
+      // даты Земля уезжает из кадра.
+      const gl = S.glide && S.glide.items.find((it) => it.g === o.group);
+      if (gl) p.copy(gl.to); else o.group.getWorldPosition(p);
+      cam.target.copy(p);
+    } else {
+      S.focus = null;
+      cam.target.copy(v.target);
+    }
+    snapCamera();
+  }
+
   // ------------------------------------------------------------- animation
 
   function animate() {
@@ -3106,8 +3188,10 @@
     calibrateEarth();
     populateSky();
     renderConsole();
-$("#cosmosLoading").style.display = "none";
+    $("#cosmosLoading").style.display = "none";
     setMode(S.mode);
+    // После setMode: он снимает S.focus, а стартовый вид должен остаться.
+    frameEarth();
     resize();
     syncDateInputs();
     fadeHint();
@@ -3144,7 +3228,17 @@ $("#cosmosLoading").style.display = "none";
       S._flowEnd = null; S._flowEndPos = null; S.flowEarthPts = null;
       S.birthGroup = null; S.glide = null;
       if (S._labels) { for (const el of Object.values(S._labels)) el.remove(); S._labels = {}; }
-      if (S._spaceLabels) { for (const it of S._spaceLabels) it.el.remove(); S._spaceLabels = []; }
+      // Имена звёзд и созвездий обнуляем, а не оставляем пустой массив:
+      // buildSpaceLabels строит их только когда массива нет. Пустой массив —
+      // правда, поэтому после смены даты подписи не пересоздавались и
+      // пропадали навсегда.
+      if (S._spaceLabels) { for (const it of S._spaceLabels) it.el.remove(); S._spaceLabels = null; }
+      // Метка рождения и подпись следа — тоже DOM поверх сцены. Без удаления
+      // при пересборке рядом с новой появлялись их дубликаты.
+      if (S._birthLabel) { S._birthLabel.remove(); S._birthLabel = null; }
+      if (S._birthLeader) { S._birthLeader.remove(); S._birthLeader = null; }
+      if (S._flowLabel) { S._flowLabel.remove(); S._flowLabel = null; }
+      S._uiBlock = null; S._uiBlockAt = 0;
     }
   }
 
@@ -3157,6 +3251,8 @@ $("#cosmosLoading").style.display = "none";
     hideCard(); S.sel = null;
     // Где тела стоят прямо сейчас — отсюда начнётся переезд.
     const before = capturePositions();
+    // И куда смотрит камера — вид переживает пересборку сцены.
+    const view = saveView();
     const loading = $("#cosmosLoading");
     if (loading) {
       loading.style.display = "";
@@ -3185,6 +3281,8 @@ $("#cosmosLoading").style.display = "none";
     renderConsole();
     if (loading) loading.style.display = "none";
     setMode(S.mode);
+    // После setMode: он снимает S.focus, а вид человека должен остаться.
+    if (S.mode === "system") applyView(view);
     resize();
     syncDateInputs();
   }

@@ -268,6 +268,12 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
    введены, форма нужна лишь добавить человека или исправить ошибку.
    Полоска — заголовок с кнопкой; тело (#formBody) скрыто, пока нет класса
    collapsed. Управляет paintFormPane в web/account.js. */
+/* Прокрутка к форме (кнопка «Ввести данные рождения» у гостя и «Ввести дату
+   рождения» на вкладке «Матрица») учитывает липкую шапку: без отступа верх
+   панели и первое поле «Имя» уезжают под неё, и человек не видит, куда его
+   привела кнопка. */
+#formPane { scroll-margin-top: calc(var(--topbar-h, 66px) + 12px); }
+
 #formHead {
   display: flex; align-items: center; justify-content: space-between;
   gap: 10px; margin: 0 0 13px;
@@ -928,41 +934,6 @@ table.sens td:first-child { color: inherit; width: auto; }
   color: var(--muted); max-width: 760px;
 }
 
-/* Тизер «Темп и сила»: числа сразу под заголовком, без вердикта */
-.ptTeaser { padding: 12px 14px; }
-.ptTeaserHead {
-  display: flex; align-items: baseline; gap: 10px;
-  font-size: 12px; margin-bottom: 8px;
-}
-.ptTeaserHead b {
-  font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--muted);
-}
-.ptTeaserMore {
-  margin-left: auto; font: inherit; font-size: 12px; font-weight: 600;
-  color: var(--accent); background: none; border: 0; padding: 2px 0;
-  cursor: pointer;
-}
-.ptTeaserMore:hover { text-decoration: underline; }
-.ptTeaserMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ptTeaserRows { display: grid; gap: 6px; }
-.ptTeaserRow {
-  display: grid; grid-template-columns: minmax(96px, 150px) 1fr 44px;
-  align-items: center; gap: 10px;
-}
-.ptTeaserName {
-  font-size: 13px; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.ptTeaserScore {
-  font-size: 12.5px; font-variant-numeric: tabular-nums;
-  text-align: right; color: var(--muted);
-}
-@media (max-width: 560px) {
-  .ptTeaserRow { grid-template-columns: minmax(76px, 1fr) 1fr 40px; gap: 8px; }
-  .ptTeaserName { font-size: 12.5px; }
-}
-
 /* «Что попробовать на этой неделе» */
 .ptActions { border-color: rgba(132, 204, 22, .35); }
 .ptActions .ptSectionTitle::before { background: #84cc16; }
@@ -1183,6 +1154,21 @@ label.check {
 label.check input[type="checkbox"] {
   width: 14px; height: 14px; accent-color: #38bdf8;
 }
+
+/* Липкая панель поиска и выбора направления: список профессий длинный,
+   и при прокрутке фильтры остаются под шапкой — не нужно возвращаться
+   наверх, чтобы сменить направление или вписать другое слово. Фон
+   карточки непрозрачный, чтобы строки списка уходили под панель, а не
+   просвечивали сквозь неё. Отрицательные поля растягивают панель на всю
+   ширину карточки (padding .card — 19px, на телефоне 14px). */
+.profSticky {
+  position: sticky; top: var(--topbar-h, 66px); z-index: 20;
+  margin: 12px -19px 0; padding: 10px 19px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.profSticky .profFilters { margin-top: 0; }
+.profSticky .profFamPick { margin-top: 8px; }
 
 .profFilters {
   display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap;
@@ -2350,6 +2336,8 @@ label.check input[type="checkbox"] {
   .helpTerm { width: 86px; }
   .modal { padding: 12px; }
   .card { padding: 14px; border-radius: 14px; }
+  /* У карточки на телефоне поля 14px — липкая панель тянется по ним. */
+  .profSticky { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
 
   /* Панель владельца на телефоне — на всю ширину, иначе 340 px не влезают
      между краем экрана и шапкой. */

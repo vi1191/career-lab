@@ -1348,9 +1348,12 @@ async function trySession() {
   $("#gate").classList.add("hide");
   $("#app").classList.remove("hide");
   await load();
-  loadOverview();
-  refreshLoad();
-  loadPayments();
+  // Обновление страницы возвращает в ту же вкладку консоли и перечитывает
+  // её данные: раньше консоль всегда открывалась на «Обзоре», и человек,
+  // смотревший «Люди», терял место.
+  let tab = "";
+  try { tab = localStorage.getItem("careerlab.adminTab") || ""; } catch (_) {}
+  showTab(tab);
   loadBeget();
   return true;
 }
@@ -1422,28 +1425,37 @@ $("#paySyncBtn").addEventListener("click", async (e) => {
 });
 
 // ---------------------------------------------------------------- вкладки
+const ADMIN_TABS = ["overview", "now", "money", "people", "actions"];
+
+// Показать вкладку консоли и перечитать её данные. Вызывается и по клику,
+// и при входе: обновление страницы возвращает человека в ту же вкладку,
+// а не на «Обзор» — как это устроено в приложении (careerlab.view).
+function showTab(key) {
+  if (ADMIN_TABS.indexOf(key) < 0) key = "overview";
+  document.querySelectorAll(".tabs button").forEach((x) =>
+    x.classList.toggle("on", x.dataset.tab === key));
+  ADMIN_TABS.forEach((k) =>
+    $("#tab-" + k).classList.toggle("hide", k !== key));
+  try { localStorage.setItem("careerlab.adminTab", key); } catch (_) {}
+  // Графики пересчитываются после показа: у скрытого блока ширина 0.
+  if (state.stats) setTimeout(render, 0);
+  // Показания нагрузки и кабинет Beget нужны только на вкладке «Сейчас».
+  if (key === "now") { refreshLoad(); loadBeget(); }
+  // Кабинет ЮKassa живёт на вкладке «Деньги»: снимок перечитываем при открытии.
+  if (key === "money") loadPayments();
+  // Обзор обновляем при каждом открытии: тревоги и сводка зависят от того,
+  // что успело измениться с прошлого захода в консоль.
+  if (key === "overview") loadOverview();
+  // Люди и посетители на одной вкладке: таблицу перечитываем при открытии,
+  // чтобы свежие регистрации были видны сразу.
+  if (key === "people") loadVisitors();
+  // Журнал действий перечитываем при открытии: после выдачи тарифа или
+  // копии запись должна появиться без перезагрузки страницы.
+  if (key === "actions") refreshAudit();
+}
+
 document.querySelectorAll(".tabs button").forEach((b) => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll(".tabs button").forEach((x) =>
-      x.classList.toggle("on", x === b));
-    ["overview", "now", "money", "people", "actions"].forEach((k) =>
-      $("#tab-" + k).classList.toggle("hide", k !== b.dataset.tab));
-    // Графики пересчитываются после показа: у скрытого блока ширина 0.
-    if (state.stats) setTimeout(render, 0);
-    // Показания нагрузки и кабинет Beget нужны только на вкладке «Сейчас».
-    if (b.dataset.tab === "now") { refreshLoad(); loadBeget(); }
-    // Кабинет ЮKassa живёт на вкладке «Деньги»: снимок перечитываем при открытии.
-    if (b.dataset.tab === "money") loadPayments();
-    // Обзор обновляем при каждом открытии: тревоги и сводка зависят от того,
-    // что успело измениться с прошлого захода в консоль.
-    if (b.dataset.tab === "overview") loadOverview();
-    // Люди и посетители на одной вкладке: таблицу перечитываем при открытии,
-    // чтобы свежие регистрации были видны сразу.
-    if (b.dataset.tab === "people") loadVisitors();
-    // Журнал действий перечитываем при открытии: после выдачи тарифа или
-    // копии запись должна появиться без перезагрузки страницы.
-    if (b.dataset.tab === "actions") refreshAudit();
-  });
+  b.addEventListener("click", () => showTab(b.dataset.tab));
 });
 
 window.addEventListener("resize", () => { if (state.stats) render(); });

@@ -1081,22 +1081,9 @@ function renderPortrait(pt) {
   head.appendChild(honest);
   c.appendChild(head);
 
-  // --- тизер «Темп и сила» под заголовком ---
-  // Числа интереснее слов, поэтому три полоски видны сразу, ещё до сводки.
-  // Вердикт и оговорку «ни один признак пока не измерен» наверх не берём:
-  // в начале страницы они читаются как приговор. Полный блок остаётся в
-  // «Тестах и направлениях», кнопка ведёт туда.
-  const teaser = document.createElement("section");
-  teaser.className = "card ptTeaser";
-  teaser.id = "typologyTeaser";
-  teaser.hidden = true;
-  teaser.addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-jump]")) selectGroup("career", true);
-  });
-  c.appendChild(teaser);
-  // Таблица грузится вместе с портретом, а не только при входе в группу:
-  // иначе тизер был бы пустым. Ответ кэшируется и отдаёт 304.
-  loadTypology();
+  // «Темп и сила» живёт только в «Тестах и направлениях»: тот же блок под
+  // заголовком портрета был дублем и сбивал с толку — «зачем два раза?».
+  // Группа строит свою карточку и сама зовёт loadTypology (ответ кэшируется).
 
   // --- сводка: 2 коротких абзаца, чтобы понять суть без прокрутки ---
   if (pt.summary && pt.summary.length) {
@@ -1579,35 +1566,7 @@ async function loadTypology() {
   }
 }
 
-// Тизер «Темп и сила» под заголовком портрета: три полоски и проценты.
-// Нарочно без вердикта и без оговорки «ни один признак не измерен»: это
-// честные слова, но в начале страницы они читаются как приговор. Полный
-// блок живёт в группе «Тесты и направления», кнопка ведёт туда.
-function renderTypologyTeaser(t) {
-  const box = $("#typologyTeaser");
-  if (!box) return;
-  const rows = (t.rows || []).slice(0, 3);
-  if (!rows.length) { box.hidden = true; return; }
-  const bar = (v, cls) => `<div class="bar"><i class="${cls}" style="width:${v}%"></i></div>`;
-  const clsOf = (s) => (s >= 80 ? "s90" : s >= 70 ? "s80" : s >= 60 ? "s70" : "s60");
-  box.hidden = false;
-  box.innerHTML =
-    `<div class="ptTeaserHead">
-       <b>Темп и сила</b>
-       <button type="button" class="ptTeaserMore" data-jump="career">
-         подробнее →</button>
-     </div>
-     <div class="ptTeaserRows">${rows.map((r) =>
-       `<div class="ptTeaserRow">
-          <span class="ptTeaserName">${esc(r.name)}</span>
-          ${bar(r.score, clsOf(r.score))}
-          <span class="ptTeaserScore">${r.score}%</span>
-        </div>`).join("")}</div>`;
-}
-
 function renderTypology(t) {
-  // Тизер обновляется вместе с полным блоком: один ответ — два места.
-  renderTypologyTeaser(t);
   const box = $("#typologyBox");
   if (!box) return;
   const kid = t.is_kid;
@@ -2275,20 +2234,14 @@ function ensureCosmos() {
   return cosmosLoad;
 }
 
-function switchView(name, opts) {
-  // Старые ссылки и сохранённые закладки могут звать удалённую вкладку —
-  // на неизвестное имя не реагируем, иначе страница останется пустой.
-  if (!$$(".tab").some((t) => t.dataset.view === name)) return;
-  opts = opts || {};
-  // Вкладка запоминается: кнопка «обновить» в браузере возвращает человека
-  // на ту же страницу, а не сбрасывает его на «Профиль» (boot читает её).
-  try { localStorage.setItem("careerlab.view", name); } catch (_) {}
-  if (!opts.silent) track("tab", name);
+// Переключить вкладки: класс .on у табов и .hidden у view. Ничего не грузит
+// и не считает — только показывает то, что уже лежит на странице. Вызывается
+// и до первого await в boot() (иначе человек на секунду видит «Профиль» и
+// только потом перепрыгивает на свою вкладку), и из switchView.
+function paintView(name) {
+  if (!$$(".tab").some((t) => t.dataset.view === name)) return false;
   $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
-  // Каждая вкладка начинается с самого начала: страница не должна оставаться
-  // прокрученной там, где человек остановился на предыдущей.
-  window.scrollTo(0, 0);
   // Космос — полноэкранный экран: панель данных рождения там только мешает.
   // На остальных вкладках, кроме «Профиля», она тоже не нужна.
   const layout = $(".layout");
@@ -2296,6 +2249,21 @@ function switchView(name, opts) {
     layout.classList.toggle("cosmos-mode", name === "cosmos");
     layout.classList.toggle("hide-sidebar", name !== "profile");
   }
+  return true;
+}
+
+function switchView(name, opts) {
+  // Старые ссылки и сохранённые закладки могут звать удалённую вкладку —
+  // на неизвестное имя не реагируем, иначе страница останется пустой.
+  if (!paintView(name)) return;
+  opts = opts || {};
+  // Вкладка запоминается: кнопка «обновить» в браузере возвращает человека
+  // на ту же страницу, а не сбрасывает его на «Профиль» (boot читает её).
+  try { localStorage.setItem("careerlab.view", name); } catch (_) {}
+  if (!opts.silent) track("tab", name);
+  // Каждая вкладка начинается с самого начала: страница не должна оставаться
+  // прокрученной там, где человек остановился на предыдущей.
+  window.scrollTo(0, 0);
   if (name === "portrait") { loadPortrait(); paintTeasers(); }
   if (name === "tests" && window.Tests) window.Tests.render();
   if (name === "professions") { initProfessions(); paintTeasers(); }
@@ -2464,6 +2432,20 @@ function shareApp() {
 }
 
 async function boot() {
+  // До первого запроса на сервер: показать сохранённую вкладку сразу.
+  // Иначе человек на секунду видит «Профиль» (он видим по разметке) и только
+  // потом, после загрузки анкет, перепрыгивает на свою страницу.
+  let earlyView = "";
+  try {
+    earlyView = new URLSearchParams(location.search).get("show")
+      || localStorage.getItem("careerlab.view") || "";
+  } catch (_) { earlyView = ""; }
+  if (earlyView && earlyView !== "profile") {
+    const tab = $$(".tab").find((t) => t.dataset.view === earlyView);
+    // Скрытую вкладку (например, «Семья» без семейного тарифа) не показываем.
+    if (tab && !tab.hidden) paintView(earlyView);
+  }
+
   const shareBtn = $("#shareBtn");
   if (shareBtn) shareBtn.onclick = shareApp;
   // Переход со страницы тарифов: ?plan=adult. Запоминаем до экрана входа —
@@ -2597,6 +2579,10 @@ async function boot() {
   if (typeof paintFormPane === "function") paintFormPane();
 
   if (!state.profiles.length) {
+    // Анкет нет: на других вкладках показывать нечего — возвращаем «Профиль»
+    // с его сообщением и забываем сохранённую вкладку.
+    try { localStorage.setItem("careerlab.view", "profile"); } catch (_) {}
+    paintView("profile");
     $("#view-profile").innerHTML = '<div class="empty">Нет профилей. Заполните форму слева.</div>';
     await loadPeople();
     if (planParam) startCheckout(planParam);

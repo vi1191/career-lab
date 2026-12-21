@@ -51,10 +51,10 @@ run.bat                  # то же через pythonw (без окна кон�
 | Колесо матрицы (canvas) | `web/matrix.js` |
 | Эфемериды, горизонт, космос-расчёт | `core/space.py`, `core/cosmos.py`, `core/cosmos_data.py` |
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
+| Липкая панель поиска и направления во вкладке «Профессии» | `web/index.html` (`.profSticky`), стили — `web/style.css` |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
-| Тизер «Темп и сила» под заголовком портрета | `web/app.js` (`renderTypologyTeaser`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «Матрица судьбы и профессия» (SEO, адрес `/matrica-professii`) | `web/matrica-professii.html` — таблица 22 арканов — сильные стороны — направления — примеры профессий; стили — `web/style.css` (`.arcTable`), аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
@@ -132,8 +132,8 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `renderTypologyTeaser` (три полоски под заголовком: числа сразу, вердикт остаётся в «Тестах и направлениях»), `traitRow`, `traitLine`, `axesBase`, `plainOf` |
-| Вкладки и профили | `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
+| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
 | Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица») |
@@ -156,7 +156,7 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Область | Функции |
 |---|---|
-| Загрузка и вход | `trySession`, `load`, `render` |
+| Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`) |
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
 | Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
@@ -170,7 +170,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Построение сцены | `initScene`, `buildSystem`, `buildStarField`, `buildConstellations`, `buildGalacticFlow`, `buildBirthMarks`, `buildSpaceLabels`, `buildZodiacBand`, `buildSkyDome`, `buildFire` |
 | Координаты | `eclToScene`, `radecToVec`, `altaz`, `azaltToScene`, `vecToRadec`, `constellationRadec` |
-| Камера и движение | `focusBody`, `resetView`, `flyStep`, `startGlide`, `glideStep`, `capturePositions`, `panBy`, `focusPoint`, `releaseFocus`, `animate`, `spin` |
+| Камера и движение | `focusBody`, `frameEarth` (стартовый вид: Земля, Луна, точка рождения), `snapCamera`, `saveView`, `applyView` (вид переживает смену даты), `resetView`, `flyStep`, `startGlide`, `glideStep`, `capturePositions`, `panBy`, `focusPoint`, `releaseFocus`, `animate`, `spin` |
 | Ввод мыши/клавиш | `bindPointer`, `pick`, `pickStar`, `bindCardActions` |
 | Подписи | `updateLabels`, `updateSpaceLabels`, `labelEl`, `labelSprite`, `textTexture` |
 | Карточки | `openBody`, `openConstellation`, `openStar`, `focusStar`, `openSign`, `openFlowCard`, `openFire`, `showCard`, `hideCard` |
@@ -284,7 +284,6 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_kid_tests.py      # наборы по возрасту, карточки 1–4 класса
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
-.venv\Scripts\python.exe tools\check_teaser.py         # тизер «Темп и сила»: полоски наверху, оговорок нет
 .venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, стрелка «ещё», страница /kuda
 .venv\Scripts\python.exe tools\check_arcana_link.py    # связка «Матрица ↔ Профессии»: словари направлений = таблица, карточка и блок видят аркан
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
@@ -388,11 +387,15 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Вкладка запоминается в `localStorage` (`careerlab.view`) и восстанавливается
   при загрузке (`restoreView` в `web/app.js`): F5 оставляет человека на той
   же странице. Восстановление без `track()` — обновление не новый переход.
-  После оплаты сохранённая вкладка стирается (`checkPaidOrder`): возврат —
-  в профиль с плашкой «Тариф активен». При выходе (`#logoutBtn`) вкладка
-  тоже стирается: гость возвращается на исходный экран «Профиль», а не
+  Классы вкладок переключаются до первого `await` в `boot()` (`paintView`):
+  иначе человек на секунду видит «Профиль» и только потом перепрыгивает на
+  свою вкладку. После оплаты сохранённая вкладка стирается (`checkPaidOrder`):
+  возврат — в профиль с плашкой «Тариф активен». При выходе (`#logoutBtn`)
+  вкладка тоже стирается: гость возвращается на исходный экран «Профиль», а не
   остаётся на последней вкладке (на нетехнических вкладках сайдбар с формой
   и `#guestLogin` скрыт через `hide-sidebar`).
+- Консоль владельца держит вкладку так же (`careerlab.adminTab`, `showTab` в
+  `web/admin.js`): F5 возвращает в ту же вкладку и перечитывает её данные.
 - Первый экран гостя — карточка с логотипом и честным объяснением, зачем
   приложение и зачем данные (`renderGuest`); кнопка «Ввести данные рождения»
   спускает к форме. На телефоне (`.layout.guestMode`) карточка стоит выше
@@ -418,14 +421,27 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Портрет рисуется в двух раскладках: от 861px — все группы одним потоком
   (`#ptGrp-<id>`) и оглавление-якоря (`.ptNav.ptJump`: клик прокручивает,
   контент не подменяется), до 860px — вкладки с `#ptPanel` и `selectGroup`.
-  Селекторы `#ptTab-<id>`, `.ptNav`, `#typologyTeaser`, `#typologyBox` есть
-  в обеих раскладках — на них держатся `tools/check_teaser.py` и
-  `tools/check_ux.py`. Группа «Тесты и направления» (`career`) не
+  Селекторы `#ptTab-<id>`, `.ptNav`, `#typologyBox` есть
+  в обеих раскладках — на них держатся `tools/check_ux.py` и
+  `tools/check.py`. Дублировать «Темп и сила» тизером под заголовком
+  портрета нельзя (убран по решению владельца): блок один — в группе
+  «Тесты и направления». Группа «Тесты и направления» (`career`) не
   отфильтровывается как пустая: в ней всегда живёт `#typologyBox`
   («Темп и сила»), даже если разделов тестов ещё нет (после удаления блока
   «Какие профессии тебе подходят» она иначе исчезала у анкет без тестов).
   Окна «Что из этого про тебя?» (самопроверки) в
   портрете нет: его убрали по решению владельца.
+- Космос пересобирается при смене даты (`goToDate`) и профиля (`onProfile`):
+  `teardown()` снимает сцену и DOM-подписи. Ловушки, уже стоившие бага:
+  `S._spaceLabels` обнуляется в `null`, а не в `[]` — пустой массив правдив,
+  и `buildSpaceLabels` решал, что подписи уже есть, после смены даты имена
+  звёзд пропадали навсегда; `bindPointer` и цикл `animate` ставятся один раз
+  (`S._bound`, `S.raf`), иначе после каждой смены даты слушателей и кадров
+  отрисовки становилось по две-три. Вид камеры переживает пересборку сцены
+  (`saveView`/`applyView` в `goToDate`): без этого камера оставалась в
+  пустом центре системы — внутри Солнца, — и все подписи звёзд прятались за
+  его диском. При открытии `frameEarth` + `snapCamera` сразу ставят камеру
+  на Землю с Луной и точкой рождения, без полёта из центра.
 - «Поделиться приложением» — кнопка `#shareBtn` в шапке (`shareApp` в
   `web/app.js`): на телефоне системное окно `navigator.share`, на компьютере
   ссылка копируется в буфер. Ведёт на главную, без личных данных.

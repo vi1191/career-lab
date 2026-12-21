@@ -478,6 +478,10 @@
         <!-- Аркан занятости: ведёт в карточку аркана на вкладке «Матрица»,
              где и показаны сильные стороны, направления и профессии. -->
         <div id="profMatrixNote" class="profMatrixNote" hidden></div>
+        <!-- Поиск и направление: липкая панель. Список длинный, поэтому
+             фильтры остаются на месте при прокрутке — не нужно возвращаться
+             наверх, чтобы сменить направление или вписать слово. -->
+        <div class="profSticky">
           <div class="profFilters">
             <input type="search" id="profSearch" placeholder="Поиск по названию…">
             <div class="dirPick" id="profDirPick">
@@ -490,6 +494,7 @@
           <!-- Семейства выбранного направления. Появляются сразу после выбора:
                направление выбрано — кнопки под ним, без отдельного режима. -->
           <div id="profFamPick" class="profFamPick" hidden></div>
+        </div>
         <div id="profTop" class="profTop"></div>
       </div>
       <div id="profTeaser" class="teaser" hidden>
