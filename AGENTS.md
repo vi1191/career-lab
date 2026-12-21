@@ -347,6 +347,10 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   сниппет из разметки, и расхождение с тем, что видит человек, — обман.
   Аккордеон — в `web/faq.js`, отдельным файлом: CSP не пропускает
   inline-скрипты, а новый файл обязан быть в `_ASSET_FILES` в `app.py`.
+- Лендинг под рекламу `/landing` (`web/landing.html`, маршрут в `PAGES`) — короткий
+  оффер для Директа: шаги, бейджи, цены и FAQ. Цены — метками `__PRICE_ADULT__` /
+  `__PRICE_FAMILY__`, вопросы `FAQPage` совпадают с видимыми `<summary>`. Поисковые
+  `/kuda` и `/matrica-professii` остаются отдельными: их тексты сюда не дублируем.
 - Таблица 22 арканов на `/matrica-professii` собрана из тех же данных, что и
   расчёт: `core.birth.ARCANA` (имя и значение), `core.traits.ARCANA_TRAITS`
   (сильные стороны) и `core.professions.match` с `_NEUTRAL` для незаполненных

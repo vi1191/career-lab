@@ -214,6 +214,39 @@ def main() -> int:
             check(wide <= 1, f"на телефоне таблица арканов не растягивает страницу ({wide} px)")
             page.set_viewport_size({"width": 1280, "height": 900})
 
+            # --------------------------------------- лендинг под рекламу
+            # Это единственная страница, которую видно в рекламе: она должна
+            # отдавать заголовок, шаги, цены и совпадающие вопросы FAQ.
+            page.goto(srv.base + "/landing", wait_until="networkidle")
+            check(page.locator("h1").inner_text()
+                  == "Выбери профессию: тесты, дата рождения и 645 профессий",
+                  "страница /landing открывается с поисковым заголовком")
+            steps = page.locator(".lpSteps li")
+            check(steps.count() == 3,
+                  f"на лендинге три шага (получено {steps.count()})")
+            check(page.locator('.priceBtn.lpCta[href="/"]').count() == 2,
+                  "на лендинге две кнопки «Пройти тесты бесплатно»")
+            check(page.locator('link[rel="canonical"]').count() == 1,
+                  "у лендинга есть canonical")
+            check(page.locator('meta[property="og:title"]').count() == 1,
+                  "у лендинга есть превью для мессенджеров")
+            ld3 = page.locator('script[type="application/ld+json"]').first
+            body3 = ld3.inner_text() if ld3.count() else ""
+            check('"@type": "FAQPage"' in body3, "на лендинге есть разметка FAQPage")
+            names3 = [s.strip() for s in
+                      page.locator(".faq details summary").all_inner_texts()]
+            try:
+                qs3 = [q["name"] for q in json.loads(body3)["mainEntity"]]
+            except (ValueError, KeyError):
+                qs3 = []
+            check(qs3 == names3 and len(names3) == 5,
+                  "вопросы FAQPage лендинга совпадают с видимыми вопросами")
+            # Цены подставляются сервером из billing: в разметке их быть не должно.
+            check("__PRICE_" not in page.content(),
+                  "цены лендинга подставлены сервером, а не остались метками")
+            check(page.locator(".legalFoot").inner_text().strip() != "",
+                  "на лендинге есть подвал с реквизитами")
+
             # Ссылка из подвала главной: страница должна находиться оттуда.
             page.goto(srv.base + "/", wait_until="networkidle")
             check(page.locator('.siteFoot a[href="/kuda"]').count() == 1,

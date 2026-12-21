@@ -424,6 +424,7 @@ PAGES = {
     "/about": "/about.html",
     "/kuda": "/faq.html",
     "/matrica-professii": "/matrica-professii.html",
+    "/landing": "/landing.html",
 }
 
 
