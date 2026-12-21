@@ -2240,6 +2240,13 @@ function ensureCosmos() {
 // только потом перепрыгивает на свою вкладку), и из switchView.
 function paintView(name) {
   if (!$$(".tab").some((t) => t.dataset.view === name)) return false;
+  // Снимаем раннюю вкладку из early.js: дальше всё решают классы .on/.hidden.
+  const earlyStyle = document.getElementById("earlyViewStyle");
+  if (earlyStyle) earlyStyle.remove();
+  const root = document.documentElement;
+  for (const c of Array.from(root.classList)) {
+    if (c.indexOf("early-") === 0) root.classList.remove(c);
+  }
   $$(".tab").forEach((t) => t.classList.toggle("on", t.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + name));
   // Космос — полноэкранный экран: панель данных рождения там только мешает.

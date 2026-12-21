@@ -129,7 +129,7 @@ def _cache_for(ext: str) -> str:
 
 
 # Файлы, чья версия попадает в адрес как ?v=…
-_ASSET_FILES = ("app.js", "account.js", "tests.js", "matrix.js", "cosmos.js",
+_ASSET_FILES = ("early.js", "app.js", "account.js", "tests.js", "matrix.js", "cosmos.js",
                 "cosmos.css", "style.css", "admin.js", "admin.html", "faq.js",
                 "favicon.svg", "favicon.ico", "apple-touch-icon.png",
                 "icon-192.png", "icon-512.png")

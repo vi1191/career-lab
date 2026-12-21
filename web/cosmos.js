@@ -1890,9 +1890,10 @@
         if (cam.target.distanceToSquared(want) < 1e-6) cam.target.copy(want);
         // Frame the body with room to breathe. At 1.7 radii the disc filled
         // the whole frame and the planet read as a flat wall of texture; 3.4
-        // keeps the body clearly in view with space around it, which is what
-        // «приблизиться» should look like.
-        const wantDist = Math.max(1.1, S.objs[S.focus].radius * 3.4);
+        // was still too close (the Sun filled the screen), so planets sit at
+        // 5 radii and the Sun at 6.5 — visible with space around.
+        const k = S.focus === "sun" ? 6.5 : 5.0;
+        const wantDist = Math.max(2.0, S.objs[S.focus].radius * k);
         cam.dist += (wantDist - cam.dist) * 0.08;
         if (Math.abs(wantDist - cam.dist) < 0.005) cam.dist = wantDist;
       }
