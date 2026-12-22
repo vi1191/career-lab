@@ -35,11 +35,12 @@ AXES = {
 SYMBOLIC_WEIGHT = 1.0
 MEASURED_WEIGHT = 0.25
 
-# Версия формулы слоёв. Анкета хранит готовые traits; если веса поменялись,
-# сохранённые раньше анкеты показывают старую сводку. Миграция
-# storage.migrate_traits пересчитывает их по текущим весам, сверяясь с этой
-# меткой. Меняйте число вместе с весами, иначе миграция не сработает.
-TRAITS_VERSION = 2
+# Версия формулы слоёв. Анкета хранит готовые traits; если веса или формула
+# согласованности поменялись, сохранённые раньше анкеты показывают старую
+# сводку. Миграция storage.migrate_traits пересчитывает их по текущим
+# правилам, сверяясь с этой меткой. Меняйте число вместе с формулой, иначе
+# миграция не сработает.
+TRAITS_VERSION = 3
 
 # Имена слоёв для человека. Ключи — внутренние метки из build_traits, а
 # значения идут в текст портрета: «один слой (riasec) говорит 22» читается
@@ -434,6 +435,15 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
         value = sum(v * w for _, v, w in per_layer) / total_w
         vals = [v for _, v, _ in per_layer]
 
+        # Согласованность — тоже с учётом веса слоёв: разброс считается по
+        # отклонениям от взвешенного среднего, умноженным на вес слоя.
+        # Тесты (0.25) — поправка, и один их выброс (8 против 88) не должен
+        # обваливать ось до 20 так же, как расхождение самих символов.
+        # min/max/spread остаются фактическими значениями слоёв: по ним
+        # портрет показывает, какие слои и на сколько разошлись.
+        weighted = [(v - value) * w for _, v, w in per_layer]
+        spread_w = max(weighted) - min(weighted)
+
         result.append({
             "axis": axis,
             "label": label,
@@ -441,7 +451,7 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
             "min": round(min(vals)),
             "max": round(max(vals)),
             "spread": round(max(vals) - min(vals)),
-            "agreement": max(0, min(100, round(100 - (max(vals) - min(vals))))),
+            "agreement": max(0, min(100, round(100 - spread_w))),
             "sources": [{"layer": l, "value": round(v)} for l, v, _ in per_layer],
         })
 

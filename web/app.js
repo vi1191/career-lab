@@ -2339,6 +2339,16 @@ async function selectProfile(id) {
   // Космос тоже привязан к человеку: без этого при смене профиля на сцене
   // оставалось небо предыдущего — со всеми его планетами и точкой рождения.
   if (window.Cosmos) window.Cosmos.onProfile();
+  // Селект анкеты в шапке виден на всех вкладках, поэтому смена профиля
+  // может застать «Профессии», «Портрет» или «Тесты». Их данные привязаны
+  // к человеку — перечитываем активную вкладку, иначе на экране оставался
+  // расчёт предыдущего профиля (выглядело как «у всех одно и то же»).
+  const shown = $$(".view").find((v) => !v.classList.contains("hidden"));
+  const view = shown ? shown.id.replace(/^view-/, "") : "";
+  if (view === "professions") { initProfessions(); paintTeasers(); }
+  if (view === "portrait") { loadPortrait(); paintTeasers(); }
+  if (view === "tests" && window.Tests) window.Tests.render();
+  if (view === "people") loadPeople();
   updateProfileSubmit();
 }
 
@@ -3167,6 +3177,12 @@ async function initProfessions() {
   const st = $("#profStatus");
   st.textContent = "загрузка";
   st.className = "tag";
+  // Пока идёт запрос, старый список (от прежнего профиля или прежнего
+  // чтения) не показываем: иначе человек успевает прочитать чужие проценты.
+  profMatchesAll = [];
+  profDirBest = {};
+  const top = $("#profTop");
+  if (top) top.innerHTML = '<div class="empty">Считаю…</div>';
   try {
     // Загружаем весь каталог (сейчас 645 профессий по 21 направлению)
     const d = await api.get(`/api/professions/match?profile=${state.profileId}`
