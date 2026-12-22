@@ -225,6 +225,11 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
 .ovRow .num{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}
 
 </style>
+<!-- Ранняя вкладка консоли: синхронно в <head>, до разбора body. CSP не
+     пропускает inline-скрипты, поэтому отдельным файлом (как early.js в
+     приложении). Без него при F5 консоль успевает показать «Обзор» и только
+     потом перепрыгивает на сохранённую вкладку. -->
+<script src="admin_early.js?v=__ASSET_V__"></script>
 </head>
 <body>
 

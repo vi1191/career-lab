@@ -59,11 +59,19 @@
     return j;
   }
 
+  // Аркан, выбранный при открытии вкладки: «Занятость» (работа). Вкладка про
+  // профессию, поэтому человек сразу видит свой аркан занятости, а не пустой
+  // выбор. Deeplink ?spaceArc= перекрывает этот выбор в open().
+  function defaultArcana() {
+    const career = matrixPositions().find((p) => p[0] === "career");
+    return career ? career[2] : null;
+  }
+
   async function load() {
     status("загрузка…", "warn");
     try {
       S.scene = await fetchScene();
-      S.matrixSel = null;
+      S.matrixSel = defaultArcana();
       renderInfo();
       status("готово", "ok");
     } catch (e) {

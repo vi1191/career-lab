@@ -1414,9 +1414,18 @@ def tree_for(name: str, n_lateral: int = 3, n_similar: int = 3) -> dict | None:
     }
 # ---------------------------------------------------------------------------
 
-def _profile_axes(profile: dict) -> dict[str, float]:
-    """12 axes 0..100 from the profile (tests included when present)."""
-    traits = profile.get("traits") or profile.get("traits_base") or {}
+def _profile_axes(profile: dict, with_tests: bool = True) -> dict[str, float]:
+    """12 осей 0..100 из профиля.
+
+    `with_tests=False` — чтение «по дате рождения»: только символические слои
+    (`traits_base`). Иначе берётся сводка с тестами (`traits`), где тесты
+    дают коррекцию формата и темпа, а не направление.
+    """
+    if with_tests:
+        traits = profile.get("traits") or profile.get("traits_base")
+    else:
+        traits = profile.get("traits_base") or profile.get("traits")
+    traits = traits or {}
     out = {a: _NEUTRAL for a in AXES}
     for item in traits.get("axes", []):
         if item.get("axis") in out:
@@ -1424,23 +1433,42 @@ def _profile_axes(profile: dict) -> dict[str, float]:
     return out
 
 
-def _profile_riasec(profile: dict) -> dict[str, float]:
-    """RIASEC 0..100. Falls back to a projection of the trait axes."""
+# Тестовый RIASEC смешивается с проекцией осей, а не подменяет её: оси дают
+# форму профиля (направление задают символы), тест добавляет свою долю —
+# формат и темп на сегодня. 25 % дают тестам около 20 % итогового процента:
+# 0,6 · ~0,18 (вклад тестов в оси) + 0,4 · 0,25 (вклад тестов в RIASEC).
+_RIASEC_TEST_SHARE = 0.25
+
+# Ось -> шкала интересов. Проекция нужна и без теста: у человека без тестов
+# RIASEC всё равно должен быть, иначе 40 % подбора считались бы по нулям.
+AXIS_TO_RIASEC = {
+    "physical": "R", "analysis": "I", "creativity": "A",
+    "empathy": "S", "leadership": "E", "structure": "C",
+}
+
+# Какой тест интересов считать: взрослый RIASEC или школьный набор.
+RIASEC_TEST_KEYS = ("riasec", "riasec_k1", "riasec_k2")
+
+
+def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float]:
+    """RIASEC 0..100: проекция осей, скорректированная тестом интересов."""
+    axes = _profile_axes(profile, with_tests)
+    out = {k: float(axes.get(axis, _NEUTRAL))
+           for axis, k in AXIS_TO_RIASEC.items()}
+
     tests = profile.get("tests") or {}
-    riasec = tests.get("riasec") or {}
-    out = {k: 0.0 for k in RIASEC}
-    if riasec:
-        for k in RIASEC:
-            out[k] = float(riasec.get(k, 0))
+    riasec = {}
+    if with_tests:
+        for key in RIASEC_TEST_KEYS:
+            if tests.get(key):
+                riasec = tests[key]
+                break
+    if not riasec:
         return out
-    # Fallback: project axes to RIASEC
-    axes = _profile_axes(profile)
-    AXIS_TO_RIASEC = {
-        "physical": "R", "analysis": "I", "creativity": "A",
-        "empathy": "S", "leadership": "E", "structure": "C",
-    }
-    for axis, code in AXIS_TO_RIASEC.items():
-        out[code] = axes.get(axis, _NEUTRAL)
+
+    share = _RIASEC_TEST_SHARE
+    for k in RIASEC:
+        out[k] = out[k] * (1.0 - share) + float(riasec.get(k, 0)) * share
     return out
 
 
@@ -1528,18 +1556,21 @@ def _match_scores(axes: dict, riasec: dict, prof: dict) -> tuple[int, int, int]:
 
 
 def match(profile: dict, direction_id: str | None = None,
-          limit: int = 50) -> list[dict]:
+          limit: int = 50, with_tests: bool = True) -> list[dict]:
     """Match a profile against all professions, return top matches.
 
     For each profession we compute cosine similarity between the person's
     axis vector and the profession's requirement vector. RIASEC similarity
     is computed separately and blended (60% axes + 40% RIASEC).
 
+    `with_tests=False` — чтение «по дате рождения»: оси берутся без тестов
+    (`traits_base`), а RIASEC остаётся проекцией этих осей.
+
     Returns list of {name, direction, direction_name, score, axes_score,
                      riasec_score, axes_breakdown, riasec_breakdown}.
     """
-    axes = _profile_axes(profile)
-    riasec = _profile_riasec(profile)
+    axes = _profile_axes(profile, with_tests)
+    riasec = _profile_riasec(profile, with_tests)
 
     results: list[dict] = []
 
@@ -1568,14 +1599,15 @@ def match(profile: dict, direction_id: str | None = None,
     return results[:limit]
 
 
-def match_by_name(profile: dict, profession_name: str) -> dict | None:
+def match_by_name(profile: dict, profession_name: str,
+                  with_tests: bool = True) -> dict | None:
     """Match a single profession against the profile."""
     prof = get_profession(profession_name)
     if not prof:
         return None
 
-    axes = _profile_axes(profile)
-    riasec = _profile_riasec(profile)
+    axes = _profile_axes(profile, with_tests)
+    riasec = _profile_riasec(profile, with_tests)
 
     total, axes_score, riasec_score = _match_scores(axes, riasec, prof)
 

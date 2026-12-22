@@ -144,10 +144,14 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   margin: 0 0 8px; font-size: 13px; line-height: 1.55; color: var(--muted);
 }
 /* «Школьникам до 18 лет — бесплатно» — главная выгода для школьника,
-   поэтому акцентным цветом и жирным, а не серым текстом. */
+   поэтому не серым текстом, а яркой пилюлей: фон, рамка и жирный шрифт —
+   фраза должна бросаться в глаза на первом экране гостя. */
 .guestFree {
-  margin: 0 0 12px; font-size: 14px; font-weight: 800;
-  color: var(--accent);
+  display: inline-block; margin: 0 0 12px; padding: 6px 13px;
+  font-size: 13.5px; font-weight: 800; color: var(--accent);
+  background: rgba(56, 189, 248, .12);
+  border: 1px solid rgba(56, 189, 248, .38);
+  border-radius: 999px;
 }
 
 /* Логотип целиком на первой странице: гость видит, куда пришёл. Фон
@@ -658,6 +662,10 @@ table.sens td:first-child { color: inherit; width: auto; }
   border-radius: 12px; padding: 13px 15px;
 }
 
+/* После «Дальше» экран встаёт на первый вопрос следующей страницы.
+   Отступ под прилипающей шапкой — чтобы номер вопроса не уезжал под неё. */
+.qblock .q { scroll-margin-top: calc(var(--topbar-h, 66px) + 14px); }
+
 .q .qt { font-size: 13.5px; margin-bottom: 10px; }
 .q .qt b { color: var(--accent); margin-right: 6px; }
 
@@ -686,6 +694,9 @@ table.sens td:first-child { color: inherit; width: auto; }
 .testGroupHdr:first-child { margin-top: 0; }
 .testGroupHdr.muted { color: var(--muted); }
 .testCard .tMeta { font-size: 11px; color: var(--muted); }
+/* Кнопки карточки: «Начать»/«Пройти заново» и «Сбросить» рядом, на узкой
+   карточке вторая кнопка уходит на новую строку. */
+.testCard .tFoot { display: flex; gap: 8px; flex-wrap: wrap; }
 .testCard.disabled { opacity: .45; }
 .testCard.disabled .t { color: var(--muted); }
 
@@ -1133,6 +1144,12 @@ table.sens td:first-child { color: inherit; width: auto; }
 
 .note { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .note b { color: var(--text); }
+
+/* Краткое пояснение переключателя «как читать» профессии: стоит сразу под
+   кнопками, чуть крупнее обычной заметки, чтобы его заметили. */
+.profModeHint {
+  margin: 0 0 8px; font-size: 12px; color: var(--muted); line-height: 1.55;
+}
 .muted { color: var(--muted); font-size: .92em; }
 
 /* ----------------------------------------------------------- tooltips */

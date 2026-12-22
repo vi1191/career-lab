@@ -1432,6 +1432,14 @@ const ADMIN_TABS = ["overview", "now", "money", "people", "actions"];
 // а не на «Обзор» — как это устроено в приложении (careerlab.view).
 function showTab(key) {
   if (ADMIN_TABS.indexOf(key) < 0) key = "overview";
+  // Снимаем раннюю вкладку из admin_early.js: дальше всё решают классы .on
+  // и .hide. Без этого CSS из <head> продолжал бы скрывать «Обзор» даже
+  // после клика по нему.
+  const earlyStyle = document.getElementById("earlyAdminStyle");
+  if (earlyStyle) earlyStyle.remove();
+  for (const c of Array.from(document.documentElement.classList)) {
+    if (c.indexOf("early-") === 0) document.documentElement.classList.remove(c);
+  }
   document.querySelectorAll(".tabs button").forEach((x) =>
     x.classList.toggle("on", x.dataset.tab === key));
   ADMIN_TABS.forEach((k) =>

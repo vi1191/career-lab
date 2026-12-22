@@ -83,9 +83,12 @@ def _check() -> int:
               f"{len(icon_links)} шт.")
         check("есть SVG-значок",
               any("svg" in (i["type"] or "") for i in icon_links))
-        check("есть .ico запасной", any(i["href"].endswith(".ico") for i in icon_links))
+        # Адреса значков идут с версией кэша (?v=…), поэтому сравниваем путь
+        # без запроса — иначе endswith(".ico") всегда ложный провал.
+        _path = lambda h: (h or "").split("?", 1)[0]
+        check("есть .ico запасной", any(_path(i["href"]).endswith(".ico") for i in icon_links))
         check("есть apple-touch-icon",
-              any(i["href"].endswith("apple-touch-icon.png") for i in icon_links))
+              any(_path(i["href"]).endswith("apple-touch-icon.png") for i in icon_links))
         check("есть manifest",
               page.evaluate("() => !!document.querySelector('link[rel=manifest]')"))
 

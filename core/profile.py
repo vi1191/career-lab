@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 from core.birth import matrix_of_destiny, celestial, ascendant_sensitivity, chinese, arcana
 from core.name import build as name_build, detect_gender
-from core.traits import build_traits
+from core.traits import build_traits, TRAITS_VERSION
 from core.place import CITIES, resolve, historical_utc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -219,11 +219,54 @@ def build(data: dict) -> dict:
         "tests": tests,
         "traits_base": traits_base,
         "traits": traits or traits_base,
+        "traits_v": TRAITS_VERSION,
         "confidence": confidence,
         "verdict": verdict,
         "top_axes": top,
         "saved_at": datetime.now().isoformat(timespec="seconds"),
     }
+
+
+def recompute_traits(prof: dict) -> dict:
+    """Пересчитать traits по текущим весам слоёв, не трогая остальную анкету.
+
+    Нужен миграции: анкеты, сохранённые до смены весов, хранят старые traits
+    (их видно в портрете и сводке черт). Небо, матрицу, китайский календарь и
+    имя пересчитывать не нужно — они от весов не зависят; меняется только
+    сводка слоёв и производные от неё поля (confidence, verdict, top_axes).
+    """
+    mat = (prof.get("matrix") or {}).get("raw") or {}
+    sky = prof.get("sky") or {}
+    ch = prof.get("chinese") or {}
+    nm = prof.get("name") or {}
+    bac = prof.get("bac")
+    tests = prof.get("tests") or {}
+
+    traits_base = build_traits(mat, sky, ch, nm, bac)
+    traits = build_traits(mat, sky, ch, nm, bac, tests) if tests else None
+    traits = traits or traits_base
+
+    confidence = traits.get("confidence", traits_base["confidence"]) \
+        if traits else traits_base["confidence"]
+    if confidence >= 70:
+        verdict = "высокая согласованность — данные подтверждают друг друга"
+    elif confidence >= 50:
+        verdict = "средняя согласованность — есть зоны неопределённости"
+    else:
+        verdict = "низкая согласованность — слои расходятся, данные противоречат"
+
+    axes_for_top = traits["axes"] if traits else traits_base["axes"]
+    top = [{"axis": a["axis"], "label": a["label"], "value": a["mean"],
+            "agreement": a["agreement"]} for a in axes_for_top[:5]]
+
+    out = dict(prof)
+    out["traits_base"] = traits_base
+    out["traits"] = traits
+    out["traits_v"] = TRAITS_VERSION
+    out["confidence"] = confidence
+    out["verdict"] = verdict
+    out["top_axes"] = top
+    return out
 
 
 def save(prof: dict):

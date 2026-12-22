@@ -129,8 +129,9 @@ def _cache_for(ext: str) -> str:
 
 
 # Файлы, чья версия попадает в адрес как ?v=…
-_ASSET_FILES = ("early.js", "app.js", "account.js", "tests.js", "matrix.js", "cosmos.js",
-                "cosmos.css", "style.css", "admin.js", "admin.html", "faq.js",
+_ASSET_FILES = ("early.js", "admin_early.js", "app.js", "account.js", "tests.js",
+                "matrix.js", "cosmos.js", "cosmos.css", "style.css", "admin.js",
+                "admin.html", "faq.js",
                 "favicon.svg", "favicon.ico", "apple-touch-icon.png",
                 "icon-192.png", "icon-512.png")
 
@@ -280,6 +281,15 @@ def _age_from(iso: str) -> int | None:
 
 def _is_kid(age: int | None) -> bool:
     return age is not None and age <= KID_MAX_AGE
+
+
+def _wants_tests(query) -> bool:
+    """Учитывать ли тесты в расчёте профессий.
+
+    По умолчанию — да: тесты дают коррекцию формата и темпа. `tests=0` —
+    чтение «по дате рождения»: только символические слои (traits_base).
+    """
+    return (query.get("tests", ["1"])[0] or "1") != "0"
 
 
 def _kid_tests_for(age: int | None) -> tuple[str, ...]:
@@ -1304,12 +1314,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error("профиль не найден", 404)
             direction_id = query.get("direction", [None])[0]
             limit = max(5, min(700, int(query.get("limit", ["50"])[0])))
-            results = professions.match(prof, direction_id, limit)
+            # tests=0 — чтение «по дате рождения»: только символические слои.
+            # По умолчанию тесты учитываются (коррекция формата и темпа).
+            with_tests = _wants_tests(query)
+            results = professions.match(prof, direction_id, limit, with_tests)
             return self._json({
                 "matches": results,
                 "count": len(results),
                 "total": len(professions.PROFESSIONS),
                 "directions": professions.get_directions(),
+                "tests": 1 if with_tests else 0,
             })
 
         if path == "/api/professions/axes":
@@ -1325,10 +1339,11 @@ class Handler(BaseHTTPRequestHandler):
             prof = self._profile(pid)
             if not prof:
                 return self._error("профиль не найден", 404)
-            result = professions.match_by_name(prof, pname)
+            with_tests = _wants_tests(query)
+            result = professions.match_by_name(prof, pname, with_tests)
             if not result:
                 return self._error(f"профессия не найдена: {pname}")
-            axes = professions._profile_axes(prof)
+            axes = professions._profile_axes(prof, with_tests)
             result["profile_axes"] = {k: round(v) for k, v in axes.items()}
             return self._json(result)
 
@@ -2325,6 +2340,14 @@ class Handler(BaseHTTPRequestHandler):
                 for key, payload in data.items():
                     if key not in known:
                         continue
+                    # null — сброс результата: тест убирается из анкеты, и
+                    # черты пересчитываются заново, как будто его не проходили.
+                    # Иначе сбросить старый снимок было нечем: POST только
+                    # перезаписывал, а «пересдать» оставляло прежние ответы.
+                    if payload is None:
+                        stored.pop(key, None)
+                        saved_keys.append(key)
+                        continue
                     scores = testbank.score_bank(key, payload)
                     scores["answered_at"] = now
                     scores["decode"] = testbank.decode(key, scores)
@@ -2492,6 +2515,11 @@ def main():
 
     storage._ensure()
     storage.migrate_legacy()
+    # Анкеты, сохранённые до смены весов слоёв, хранят старые traits —
+    # пересчитываем их, иначе портрет и черты показывают прежнюю сводку.
+    migrated = storage.migrate_traits()
+    if migrated:
+        print(f"  пересчитаны черты {migrated} анкет(и) под текущую формулу весов")
     accounts.purge_expired()
     # Журнал событий старше 12 месяцев удаляется: политика обещает этот
     # срок, и обещание должно выполняться самим сервером, а не рукой.

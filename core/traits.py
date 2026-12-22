@@ -1,9 +1,15 @@
-"""Trait synthesis: maps each layer onto a common axes space.
+"""Сведение слоёв в общее пространство осей.
 
-Layer weights matter. Symbolic layers (arcana, sky, Chinese, name) are
-consistent but unproven, so each gets 0.5. Measured layers (tests) get 1.0.
-Within a layer the sources are averaged first, so a layer with 13 arcana
-does not drown a layer with one test score.
+Роли слоёв разные, и это главное правило расчёта:
+
+* символы (матрица, небо, китайский календарь, имя) задают **направление** —
+  чего от человека ждать по складу;
+* тесты уточняют **формат и темп**: это состояние на сегодня, а не диагноз.
+  Они отвечают про знакомое и удобное и зависят от настроения, поэтому вес у
+  них небольшой — коррекция, а не фундамент.
+
+Внутри слоя источники сначала усредняются, поэтому слой из 13 арканов не
+топит слой из одного ответа теста.
 """
 from __future__ import annotations
 
@@ -22,8 +28,18 @@ AXES = {
     "physical": "Движение и тело",
 }
 
-SYMBOLIC_WEIGHT = 0.5
-MEASURED_WEIGHT = 1.0
+# Вес слоя в общей картине. Символы — направление (1.0), тесты — коррекция
+# формата и темпа на сегодня (0.25). Число 0.25 даёт тестам около 20 %
+# итогового процента в подборе профессий: больше — и подбор начинал
+# объясняться настроением дня, меньше — тесты переставали что-либо менять.
+SYMBOLIC_WEIGHT = 1.0
+MEASURED_WEIGHT = 0.25
+
+# Версия формулы слоёв. Анкета хранит готовые traits; если веса поменялись,
+# сохранённые раньше анкеты показывают старую сводку. Миграция
+# storage.migrate_traits пересчитывает их по текущим весам, сверяясь с этой
+# меткой. Меняйте число вместе с весами, иначе миграция не сработает.
+TRAITS_VERSION = 2
 
 # Имена слоёв для человека. Ключи — внутренние метки из build_traits, а
 # значения идут в текст портрета: «один слой (riasec) говорит 22» читается
@@ -392,6 +408,8 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
             if tests.get(kid_key):
                 add(kid_key, riasec_to_axes(tests[kid_key]))
 
+    # Символические слои в словаре не перечислены: им достаётся
+    # SYMBOLIC_WEIGHT. Тесты перечислены — это коррекция, а не направление.
     weight_of = {
         "bigfive": MEASURED_WEIGHT,
         "riasec": MEASURED_WEIGHT,

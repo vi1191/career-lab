@@ -112,3 +112,32 @@ def migrate_legacy():
     save_profile(prof)
     shutil.move(LEGACY, LEGACY + ".migrated")
     return pid
+
+
+def migrate_traits() -> int:
+    """Пересчитать traits анкет, сохранённых по старой формуле весов слоёв.
+
+    Возвращает число обновлённых анкет. Анкета хранит готовые traits; когда
+    веса слоёв меняются (см. traits.TRAITS_VERSION), сохранённые раньше
+    анкеты показывают старую сводку — в портрете и чертах. Здесь они
+    пересчитываются по текущим весам, только производные поля (небо, матрицу
+    и имя не трогаем — они от весов не зависят).
+
+    Ошибка одной анкеты не должна ронять запуск: пропускаем и идём дальше.
+    Миграция однократна: после пересчёта метка traits_v совпадает с текущей.
+    """
+    from core.profile import recompute_traits
+    from core.traits import TRAITS_VERSION
+
+    updated = 0
+    for entry in db.list_profiles(None):
+        pid = entry["id"]
+        try:
+            prof = db.load_profile(pid)
+            if not prof or prof.get("traits_v") == TRAITS_VERSION:
+                continue
+            db.save_profile(recompute_traits(prof))
+            updated += 1
+        except Exception:
+            continue
+    return updated

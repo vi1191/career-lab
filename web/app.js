@@ -213,6 +213,9 @@ const state = {
   familyView: false,
   ownProfileId: null,
   portraitMode: localStorage.getItem("careerlab.portraitTests") === "1",
+  // Как читать список профессий: true — «с учётом тестов» (по умолчанию),
+  // false — «по дате рождения». Выбор сохраняется, как у портрета.
+  profMode: localStorage.getItem("careerlab.profTests") !== "0",
   cities: {},
   citiesIndex: {},
   // Страны для поля «Страна» и текущий список городов выбранной страны.
@@ -1435,7 +1438,7 @@ function renderPortraitDiff(d) {
     : "Оси не сдвинулись: тесты подтвердили базовый профиль.");
   if (moved.length) parts.push(`Переписаны разделы: ${moved.map(esc).join(", ")}.`);
   if (added.length) parts.push(`Добавлены разделы: ${added.map(esc).join(", ")}.`);
-  parts.push("Совпадения с профессиями и подбор вакансий считаются по этим же осям, поэтому после тестов проценты меняются.");
+  parts.push("Совпадения с профессиями считаются по этим же осям, поэтому после тестов проценты меняются.");
 
   const body = document.createElement("div");
   body.className = "diffBody";
@@ -3082,7 +3085,9 @@ if ($("#profModal")) {
       showProfModal(known);
     } else {
       // Профессия вне текущего среза: берём совпадение по одному имени.
-      api.get(`/api/professions/compare?profile=${state.profileId}&name=${encodeURIComponent(name)}`)
+      // Читается так же, как список: тот же режим «по дате / с тестами».
+      api.get(`/api/professions/compare?profile=${state.profileId}&name=${encodeURIComponent(name)}`
+        + `&tests=${profTestsParam()}`)
         .then((m) => showProfModal(m))
         .catch((err) => { const s = $("#profModalBody .ptreeLoading"); if (s) s.textContent = err.message; });
     }
@@ -3109,15 +3114,63 @@ function paintMatrixCareerNote() {
   el.hidden = false;
 }
 
+// ---------------------------------------------- как читать список профессий
+//
+// Два чтения одних и тех же 645 профессий:
+//   * «по дате рождения» — только символические слои (матрица, небо, китайский
+//     календарь, имя): они задают направление;
+//   * «с учётом тестов» — то же направление плюс коррекция формата
+//     и темпа ответами. Тесты — состояние на сегодня, а не диагноз: они
+//     отвечают про знакомое и удобное и зависят от настроения.
+// Выбор человека сохраняется (careerlab.profTests), как режим портрета.
+
+function profileHasTests() {
+  const t = (state.profile && state.profile.tests) || {};
+  return Object.keys(t).length > 0;
+}
+
+// Параметр запроса: 1 — считать с тестами, 0 — по дате рождения. Без пройденных
+// тестов «с тестами» ничего не меняет, поэтому режим сам падает в «по дате».
+function profTestsParam() {
+  return (state.profMode && profileHasTests()) ? 1 : 0;
+}
+
+// Кнопка «с тестами» без пройденных тестов выключена с подсказкой — так же,
+// как у портрета: молчаливо показывать одно и то же под двумя названиями
+// нельзя. Подсветка соответствует тому, что реально пришло с сервера.
+function paintProfToggle(full) {
+  const has = profileHasTests();
+  $$("#profModeToggle button").forEach((b) => {
+    const wantTests = b.dataset.mode === "1";
+    if (wantTests) {
+      b.disabled = !has;
+      b.classList.toggle("off", !has);
+      b.title = has ? "" : "Сначала пройдите тесты — вкладка «Тесты»";
+    }
+    b.classList.toggle("on", wantTests === !!full);
+  });
+}
+
+$$("#profModeToggle button").forEach((b) => {
+  b.onclick = () => {
+    state.profMode = b.dataset.mode === "1";
+    try { localStorage.setItem("careerlab.profTests", state.profMode ? "1" : "0"); } catch (_) {}
+    paintProfToggle(state.profMode);
+    initProfessions();
+  };
+});
+
 async function initProfessions() {
   if (!state.profileId) return;
   paintMatrixCareerNote();
+  paintProfToggle(state.profMode);
   const st = $("#profStatus");
   st.textContent = "загрузка";
   st.className = "tag";
   try {
     // Загружаем весь каталог (сейчас 645 профессий по 21 направлению)
-    const d = await api.get(`/api/professions/match?profile=${state.profileId}&limit=700`);
+    const d = await api.get(`/api/professions/match?profile=${state.profileId}`
+      + `&limit=700&tests=${profTestsParam()}`);
     profMatchesAll = (d.matches || []);
 
     // Процент направления считается от уже загруженных совпадений — нового

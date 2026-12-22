@@ -31,10 +31,10 @@ run.bat                  # то же через pythonw (без окна кон�
 | Файл | Строк | Чем искать |
 |---|---|---|
 | `web/cosmos.js` | ~3340 | `grep_search` по имени функции |
-| `web/app.js` | ~2540 | `grep_search` по id элемента или имени функции |
+| `web/app.js` | ~3350 | `grep_search` по id элемента или имени функции |
 | `web/account.js` | ~1430 | `grep_search` по имени функции |
-| `app.py` | ~2330 | `grep_search` по пути `/api/...` |
-| `core/professions.py` | ~1470 | `grep_search` |
+| `app.py` | ~2600 | `grep_search` по пути `/api/...` |
+| `core/professions.py` | ~1630 | `grep_search` |
 | `core/tests.py`, `core/portrait.py` | ~1200 | `grep_search` |
 | `README.md` | ~1300 | раздел по заголовку `grep_search "^## "` |
 
@@ -52,6 +52,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Эфемериды, горизонт, космос-расчёт | `core/space.py`, `core/cosmos.py`, `core/cosmos_data.py` |
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
 | Липкая панель поиска и направления во вкладке «Профессии» | `web/index.html` (`.profSticky`), стили — `web/style.css` |
+| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
@@ -61,6 +62,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
+| Сброс результата теста (пересдача без старого снимка) | `app.py` (`POST /api/profiles/<id>/tests` с `null`), кнопка — `web/tests.js` (`resetTest`) |
 | Профессии (645, 21 направление, дерево) | `core/professions.py`, `core/_professions_gen.py` |
 | Города, координаты, часовой пояс | `core/place.py` (справочник `CITIES` важнее `data/cities.json`) |
 | Имена, нумерология | `core/name.py` |
@@ -70,6 +72,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Письма (коды, приглашения, напоминания) | `core/mailer.py` |
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
+| Ранняя вкладка консоли до первой отрисовки (без вспышки «Обзора» при F5) | `web/admin_early.js` — синхронно в `<head>`, стиль снимает showTab в `web/admin.js` |
 | Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС или больше трёх разных UA с одной /24); интерфейс — `web/admin.js`; период `today`/`week`/`month`/`year` — `app.py` (`/api/admin/visitors`) |
 | Журнал событий посещений (визиты, клики, источники) | `core/analytics.py` (`record`, `read_all`, `ua_kind`) |
 | Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
@@ -96,17 +99,18 @@ run.bat                  # то же через pythonw (без окна кон�
 | Модуль | Функции |
 |---|---|
 | `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь) |
-| `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа) |
-| `core/traits.py` | `build_traits` (12 осей), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы) |
+| `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв без пересчёта неба/матрицы/имени — для миграции старых анкет) |
+| `core/traits.py` | `build_traits` (12 осей), `TRAITS_VERSION` (метка формулы весов слоёв — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы) |
 | `core/portrait.py` | `build` (секции портрета) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила») |
 | `core/space.py` | `scene` (планеты и горизонт) |
 | `core/cosmos.py` | `cosmos` (payload вкладки «Космос»; у гостя без анкеты `birth.now` и `fire: None` — «небо сейчас» без метки «Вы родились здесь») |
-| `core/professions.py` | `match`, `tree_for`, `get_directions` |
+| `core/professions.py` | `match` (подбор с процентом; `with_tests=False` — чтение «по дате рождения», по символам, без тестов), `match_by_name`, `tree_for`, `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC |
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `close_thread` (закрыть соединение этого потока), `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша), `slots_used` / `use_slot` / `reset_slots` (счётчик созданных анкет: удаление место не возвращает) |
+| `core/storage.py` | `migrate_legacy` (перенос старых анкет), `migrate_traits` (пересчёт traits анкет, сохранённых по старой формуле весов слоёв; идемпотентна — сверяется с `traits.TRAITS_VERSION`) |
 | `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan` (сбрасывает счётчик анкет), `upgrade_plan` (доплата без продления срока), `slots_used`, `use_slot`, `set_birth_date` (дата рождения фиксируется один раз), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite` (только родитель; ребёнок, подключённый к семье, приглашать не может), `family_accept`, `family_decline`, `family_links_count` (предел `FAMILY_MAX_LINKS`), `family_state`, `family_children`, `family_can_view`, `family_unlink` |
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`, пометка тестового заказа при `KL_TEST_PRICE`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid`, `read_all` (все заказы за всё время), `latest_state` (последнее состояние каждого заказа); комиссия: `fee_rate` (ставка из файла `fees.json` в папке данных), `set_fee_rate`, `fee_of` (округление вверх до рубля), `net_of` («на руки») |
@@ -126,7 +130,7 @@ run.bat                  # то же через pythonw (без окна кон�
 
 ## Индекс JS-файлов (область → функция)
 
-`web/app.js` (~2540 строк, все функции верхнего уровня):
+`web/app.js` (~3350 строк, все функции верхнего уровня):
 
 | Область | Функции |
 |---|---|
@@ -136,7 +140,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица») |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -156,7 +160,7 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Область | Функции |
 |---|---|
-| Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`) |
+| Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`; снимает ранний стиль из `admin_early.js`) |
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
 | Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
@@ -320,6 +324,13 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   поэтому доступ открывается и без вебхука — экран возврата не «зависает».
 - Портрет и типология кэшируются (`core/cache.py`) по `updated_at` анкеты;
   повторный запрос отдаёт 304. Меняли формулу — поднять `CACHE_VERSION`.
+- Анкета хранит готовые `traits`, поэтому смена весов слоёв на сохранённых
+  анкетах сама по себе не действует. Метка `core/traits.TRAITS_VERSION` и поле
+  `traits_v` в анкете: при запуске `storage.migrate_traits()` пересчитывает
+  traits старых анкет через `profile.recompute_traits` (небо, матрицу и имя не
+  трогает) и проставляет `traits_v`, поэтому миграция идемпотентна. Меняли
+  веса — поднимите `TRAITS_VERSION`, иначе старые анкеты покажут прежнюю
+  сводку. Пересчёт задевает `saved_at`, значит кэш расчётов сбросится сам.
 - Секции портрета с оценками («С кем легче работать», «Как ты учишься»)
   сравнивают ось с **личным средним** человека (`_personal_mean`), а не с
   абстрактной нормой: символические слои дают всем похожий уровень 60–80,
@@ -363,10 +374,36 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   Формулировка — «разные способы описания одного человека, они складываются
   в одну картину»; предостережение остаётся одно и оно про человека: смотреть
   на собственный отклик и верить себе. Формула при этом настоящая
-  (`SYMBOLIC_WEIGHT` 0.5 против `MEASURED_WEIGHT` 1.0, в сумме доли примерно
-  равны) — меняется только текст на сайте, не расчёт. Ответы в `FAQPage` и в
-  видимом `<div class="a">` держим синхронно: `check_ux.py` сверяет только
-  вопросы.
+  (`SYMBOLIC_WEIGHT` 1.0 против `MEASURED_WEIGHT` 0.25: символы задают
+  направление, тесты — коррекцию формата и темпа, около 20–25% итогового
+  процента в подборе) — меняется только текст на сайте, не расчёт. Ответы
+  в `FAQPage` и в видимом `<div class="a">` держим синхронно: `check_ux.py`
+  сверяет только вопросы.
+- Роли слоёв закреплены: **символы** (матрица, небо, китайский календарь, имя)
+  задают направление, **тесты** — коррекцию формата и темпа на сегодня.
+  Тесты — снимок состояния, а не диагноз: отвечают про знакомое и удобное,
+  зависят от настроения, и их можно пересдать. Поэтому в `core/traits.py`
+  `MEASURED_WEIGHT` ниже `SYMBOLIC_WEIGHT`, а тестовый RIASEC в
+  `core/professions.py` смешивается с проекцией осей (75/25,
+  `_RIASEC_TEST_SHARE`), а не подменяет её. Слово «способности» с витрины
+  и из подписей о тестах убрано: тесты interests и темп, не способности.
+- Вкладка «Профессии» читается двумя способами и переключателем
+  `#profModeToggle` (`paintProfToggle` в `web/app.js`): «по дате рождения»
+  (`traits_base`) и «с учётом тестов» (по умолчанию). Выбор живёт в
+  `localStorage` (`careerlab.profTests`), как режим портрета
+  (`careerlab.portraitTests`). Параметр `tests=0/1` принимают
+  `/api/professions/match` и `/api/professions/compare` (по умолчанию 1,
+  решает `_wants_tests` в `app.py`); без пройденных тестов кнопка «с тестами»
+  выключена с подсказкой — показывать одно и то же под двумя названиями
+  нельзя. Список один: блока-дубля под второй режим нет.
+- Тесты: результат можно сбросить, а не только пересдать. `POST
+  /api/profiles/<id>/tests` с `null` убирает ключ из анкеты и пересобирает
+  черты (`resetTest` в `web/tests.js`, кнопка «Сбросить» на пройденной
+  карточке): без этого старый снимок оставался в расчёте навсегда. В
+  «обучаемости» ответ `0` — настоящий вариант, а не пропуск: счётчик,
+  прогресс-бар и проверка «без ответа осталось» считаются через
+  `isAnswered` (для шкал 1..5 пропуск — 0). После «Дальше» экран встаёт на
+  первый вопрос новой страницы (`focusFirstQuestion`), а не наверх списка.
 - Гость без регистрации видит профиль, черты, матрицу и небо; портрет и
   профессии с процентами — только после регистрации (`renderProfile` без
   `profileId` не зовёт `loadPortrait` и `initProfessions`). Тексты на `/kuda`,
@@ -405,6 +442,13 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   и `#guestLogin` скрыт через `hide-sidebar`).
 - Консоль владельца держит вкладку так же (`careerlab.adminTab`, `showTab` в
   `web/admin.js`): F5 возвращает в ту же вкладку и перечитывает её данные.
+  Раньше классов в `showTab` не хватало: до ответа `/api/admin/session`
+  браузер успевал показать «Обзор» (он активен в разметке) и только потом
+  перепрыгивал на сохранённую вкладку. Поэтому в `<head>` `web/admin.html`
+  синхронно подключается `web/admin_early.js`: он читает
+  `careerlab.adminTab` и до первой отрисовки скрывает `#tab-overview` и
+  показывает нужную секцию через `<style>` и класс `early-<имя>` на `<html>`;
+  `showTab` снимает этот стиль и классы.
 - Первый экран гостя — карточка с логотипом и честным объяснением, зачем
   приложение и зачем данные (`renderGuest`); кнопка «Ввести данные рождения»
   спускает к форме. На телефоне (`.layout.guestMode`) карточка стоит выше

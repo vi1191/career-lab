@@ -22,9 +22,9 @@
   ];
 
   const KID = [
-    { key: "riasec_k0", title: "Что мне нравится · 1–4 класс", desc: "24 коротких задания «нравится / не нравится» про игры и занятия. Показывает, что затягивает ребёнка: конструкторы, книги, рисование, игры с детьми, порядок или командные игры." },
-    { key: "riasec_k1", title: "Хочу пробовать · 5–8 класс", desc: "30 коротких заданий «нравится / не нравится» про дела и занятия. Показывает, к какому типу работы лежит душа: техника, люди, идеи, творчество, порядок, лидерство." },
-    { key: "riasec_k2", title: "Кем быть · 9–11 класс", desc: "36 заданий про настоящие профессии и форматы работы. Помогает выбрать профиль в старшей школе и направления ЕГЭ без «просто попробуй программиста»." },
+    { key: "riasec_k0", title: "Что мне нравится · 1–4 класс", desc: "24 коротких задания «нравится / не нравится» про игры и занятия. Заметишь, что тебе интересно: строить, рисовать, читать, играть с друзьями или наводить порядок." },
+    { key: "riasec_k1", title: "Хочу пробовать · 5–8 класс", desc: "30 заданий про дела и занятия: техника, люди, идеи, творчество, порядок. Поймёшь, к чему у тебя лежит душа." },
+    { key: "riasec_k2", title: "Кем быть · 9–11 класс", desc: "36 заданий про профессии и учёбу. Поможет выбрать, что тебе нравится, и кем ты хочешь быть после школы." },
   ];
 
   // ------------------------------------------------------------ helpers
@@ -118,6 +118,18 @@
     return t[key] ? 100 : 0;
   }
 
+  // Что считать ответом. В «обучаемости» варианты 0..3, и 0 — настоящий ответ
+  // (первый вариант), а не «пропуск»: раньше он попадал в счётчик неотвеченных,
+  // и человек, ответивший на все 12 задач, видел «отвечено 5 из 12» и окно
+  // «без ответа осталось 7». В шкалах 1..5 пропуск — 0.
+  function isAnswered(key, a) {
+    return key === "learning" ? a >= 0 : a > 0;
+  }
+
+  function missingCount(r) {
+    return r.answers.filter((a) => !isAnswered(r.key, a)).length;
+  }
+
   function hasTests() {
     const t = (state.profile && state.profile.tests) || {};
     return Object.keys(t).length > 0;
@@ -160,10 +172,24 @@
          <div class="d">${esc(def.desc)}</div>
          <div class="tMeta">${spec ? spec.items.length + " вопросов · ~" + mins + " мин" : ""}</div>
          <div class="progress"><i style="width:${done ? 100 : 0}%"></i></div>
-         <button class="${done ? "ghost" : "primary"}" data-k="${def.key}">
-           ${done ? "Пройти заново" : "Начать"}
-         </button>`;
+         <div class="tFoot">
+           <button class="${done ? "ghost" : "primary"}" data-k="${def.key}">
+             ${done ? "Пройти заново" : "Начать"}
+           </button>
+         </div>`;
       el.querySelector("button").onclick = () => start(def.key);
+      // Сброс результата. «Пройти заново» заменяет ответ только после сдачи:
+      // пока тест пройден, убрать его было нечем — карточка навсегда рисовала
+      // «пройдено», и старый снимок оставался в расчёте.
+      if (done) {
+        const reset = document.createElement("button");
+        reset.type = "button";
+        reset.className = "ghost";
+        reset.textContent = "Сбросить";
+        reset.title = "Убрать результат: тест перестанет учитываться в портрете и подборе";
+        reset.onclick = () => resetTest(def.key);
+        el.querySelector(".tFoot").appendChild(reset);
+      }
       box.appendChild(el);
     }
 
@@ -230,6 +256,19 @@
 
   // ------------------------------------------------------------ runner
 
+  // После смены страницы экран встаёт на первый вопрос новой страницы:
+  // window.scrollTo(0, 0) показывал бы шапку, и человек оставался бы там,
+  // где остановился, — не видно, с какого вопроса продолжать. Отступ под
+  // прилипающей шапкой задаёт scroll-margin-top у .q в CSS.
+  function focusFirstQuestion() {
+    const box = $("#testRunner");
+    const first = box && box.querySelector(".qblock .q");
+    const target = first || box;
+    if (target && target.scrollIntoView) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   function renderRunner() {
     const box = $("#testRunner");
     const r = T.running;
@@ -245,13 +284,13 @@
     const from = r.key === "learning" ? 0 : r.page * PAGE;
     const to = r.key === "learning" ? total : Math.min(total, from + PAGE);
 
-    const answered = r.answers.slice(from, to).filter((a) => a > 0).length;
+    const answered = r.answers.slice(from, to).filter((a) => isAnswered(r.key, a)).length;
 
     let html = `<div class="card">
       <h3>${esc(spec.title)} <span class="tag">${from + 1}–${to} из ${total}</span></h3>
       <p class="note" style="margin:0 0 12px">${esc(spec.intro)}</p>
       <div class="progress" style="margin-bottom:14px">
-        <i style="width:${Math.round((r.answers.filter((a) => a > 0).length / total) * 100)}%"></i>
+        <i style="width:${Math.round((r.answers.filter((a) => isAnswered(r.key, a)).length / total) * 100)}%"></i>
       </div>
       <div class="qblock">`;
 
@@ -303,10 +342,10 @@
     };
 
     const prev = box.querySelector("#tPrev");
-    if (prev) prev.onclick = () => { r.page--; renderRunner(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    if (prev) prev.onclick = () => { r.page--; renderRunner(); focusFirstQuestion(); };
 
     const next = box.querySelector("#tNext");
-    if (next) next.onclick = () => { r.page++; renderRunner(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    if (next) next.onclick = () => { r.page++; renderRunner(); focusFirstQuestion(); };
 
     const save = box.querySelector("#tSave");
     if (save) save.onclick = () => commit();
@@ -402,6 +441,30 @@
     box.appendChild(card);
   }
 
+  // Сброс результата на сервере: ключ уходит в null, анкета пересобирается без
+  // него. Портрет, типология и подбор профессий считаются дальше по символам —
+  // как будто тест не проходили. Тот же путь, что и после сдачи: save_profile
+  // меняет отметку анкеты, поэтому кэш расчётов сбрасывается сам.
+  async function resetTest(key) {
+    if (!state.profileId) return;
+    const ok = confirm("Убрать результат? Тест перестанет учитываться в портрете и подборе профессий. Пройти его заново можно в любой момент.");
+    if (!ok) return;
+    try {
+      const body = {};
+      body[key] = null;
+      const prof = await api.post(`/api/profiles/${state.profileId}/tests`, body);
+      state.profile = prof;
+      if (typeof invalidatePortraitCache === "function") invalidatePortraitCache();
+      T.lastDecode = null;
+      renderRunner();
+      renderCards();
+      renderProfile(prof);
+      $("#saved").textContent = "сохранено " + (prof.saved_at || "").replace("T", " ");
+    } catch (e) {
+      alert("Не удалось сбросить: " + e.message);
+    }
+  }
+
   // ------------------------------------------------------------ commit
 
   async function commit() {
@@ -410,9 +473,9 @@
     const spec = T.bank[r.key];
     const total = spec.items.length;
 
-    const missing = r.answers.findIndex((a) => a === 0 || a === -1);
+    const missing = r.answers.findIndex((a) => !isAnswered(r.key, a));
     if (missing !== -1) {
-      const go = confirm(`Без ответа осталось ${r.answers.filter((a) => a === 0 || a === -1).length} из ${total}. Сохранить как есть?`);
+      const go = confirm(`Без ответа осталось ${missingCount(r)} из ${total}. Сохранить как есть?`);
       if (!go) {
         if (r.key !== "learning") {
           r.page = Math.floor(missing / PAGE);
