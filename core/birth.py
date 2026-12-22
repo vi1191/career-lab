@@ -212,17 +212,55 @@ def sign_of(lon: float) -> tuple[str, float]:
     return ZODIAC[idx], lon - idx * 30
 
 
+def moon_phase_name(elong: float) -> str:
+    """Фаза Луны по элонгации Солнце–Луна (0..360°).
+
+    Названия — ключи `core.symbols.MOON_PHASES`: фаза отвечает за темп
+    цикла, а не за «какой я», поэтому и оси у неё свои.
+    """
+    e = elong % 360.0
+    if e < 22.5 or e >= 337.5:
+        return "Новолуние"
+    if e < 67.5:
+        return "Молодая растущая"
+    if e < 112.5:
+        return "Первая четверть"
+    if e < 157.5:
+        return "Растущая"
+    if e < 202.5:
+        return "Полнолуние"
+    if e < 247.5:
+        return "Убывающая"
+    if e < 292.5:
+        return "Последняя четверть"
+    return "Старая убывающая"
+
+
 def celestial(d: date, hh: int, mm: int, utc_offset: float,
               lat: float, lon: float) -> dict:
     jd = julian_day(d, hh + mm / 60 - utc_offset)
     ang = angles(jd, lat, lon)
     out = {}
+    lons = {}
     for key, lon_deg in (("sun", sun_longitude(jd)),
                          ("moon", moon_longitude(jd)),
                          ("asc", ang["asc"]),
                          ("mc", ang["mc"])):
         sign, deg = sign_of(lon_deg)
         out[key] = {"sign": sign, "degree": round(deg, 1)}
+        lons[key] = lon_deg
+
+    # Планеты в знаках — та же натальная карта, что и в космосе. Берём
+    # геоцентрические долготы из core.space (локальный импорт: space сам
+    # импортирует birth, на уровне модуля был бы цикл).
+    from core.space import PLANETS, _geo
+    for planet in PLANETS:
+        plon, _plat, _dist = _geo(planet["key"], jd)
+        sign, deg = sign_of(plon)
+        out[planet["key"]] = {"sign": sign, "degree": round(deg, 1)}
+
+    # Фаза Луны — аспект Солнце–Луна, темп цикла.
+    out["phase"] = moon_phase_name((lons["moon"] - lons["sun"]) % 360.0)
     return out
 
 
@@ -314,6 +352,21 @@ def chinese_new_year(year: int) -> date:
     return date(year, 2, 4)
 
 
+# Китайский год: ветвь (животное) задаёт сезон — время года, в котором
+# родился человек. Сезон — про общий тон и темп, а не про профессию.
+SEASONS_BY_ANIMAL = {
+    "Тигр": "весна", "Кролик": "весна", "Дракон": "весна",
+    "Змея": "лето", "Лошадь": "лето", "Коза": "лето",
+    "Обезьяна": "осень", "Петух": "осень", "Собака": "осень",
+    "Свинья": "зима", "Крыса": "зима", "Бык": "зима",
+}
+
+
+def season_of(animal: str) -> str:
+    """Сезон китайского года по животному (ветви)."""
+    return SEASONS_BY_ANIMAL.get(animal, "")
+
+
 def chinese(d: date) -> dict:
     cny = chinese_new_year(d.year)
     y = d.year if d >= cny else d.year - 1
@@ -325,6 +378,7 @@ def chinese(d: date) -> dict:
         "animal": ANIMALS[branch],
         "element": STEMS_RU[stem].split("-")[1],
         "yin_yang": "ян" if stem % 2 == 0 else "инь",
+        "season": season_of(ANIMALS[branch]),
         "stem": STEMS[stem],
         "branch": BRANCHES[branch],
         "pillar": f"{STEMS[stem]}{BRANCHES[branch]}",

@@ -13,9 +13,13 @@
 """
 from __future__ import annotations
 
+from core.birth import (ZODIAC as _ZODIAC_LIST, moon_phase_name,
+                        season_of)
 from core.symbols import (ANIMALS as _ANIMALS, ARCANA as _ARCANA,
-                          ELEMENTS as _ELEMENTS, NAME_NUMBERS as _NAME_NUMBERS,
-                          ZODIAC as _ZODIAC)
+                          ELEMENTS as _ELEMENTS, MOON_PHASES as _MOON_PHASES,
+                          NAME_NUMBERS as _NAME_NUMBERS,
+                          PLANETS as _PLANETS, SEASONS as _SEASONS,
+                          YIN_YANG as _YIN_YANG, ZODIAC as _ZODIAC)
 
 AXES = {
     "structure": "Структура и порядок",
@@ -39,12 +43,19 @@ AXES = {
 SYMBOLIC_WEIGHT = 1.0
 MEASURED_WEIGHT = 0.25
 
+# Планеты в знаках — дополнительный слой поверх основной карты: Солнце,
+# Луна, асцендент и MC остаются основой, а темы планет дают оттенок.
+# Вес вдвое меньше символического: восемь планет усредняются в один слой и
+# тянут оси к среднему, а сглаженная форма — это возвращение «универсальных
+# шаблонов» в топ подбора, с которыми формула уже боролась.
+PLANET_WEIGHT = 0.25
+
 # Версия формулы слоёв. Анкета хранит готовые traits; если веса или формула
 # согласованности поменялись, сохранённые раньше анкеты показывают старую
 # сводку. Миграция storage.migrate_traits пересчитывает их по текущим
 # правилам, сверяясь с этой меткой. Меняйте число вместе с формулой, иначе
 # миграция не сработает.
-TRAITS_VERSION = 3
+TRAITS_VERSION = 4
 
 # Имена слоёв для человека. Ключи — внутренние метки из build_traits, а
 # значения идут в текст портрета: «один слой (riasec) говорит 22» читается
@@ -52,6 +63,7 @@ TRAITS_VERSION = 3
 LAYER_NAMES = {
     "матрица": "матрица судьбы",
     "небо": "небо",
+    "планеты": "планеты",
     "китай": "китайский календарь",
     "имя": "имя",
     "b-ac": "базовые черты",
@@ -62,6 +74,7 @@ LAYER_NAMES = {
     "temperament": "психотип",
     "riasec_k1": "интересы, младший набор",
     "riasec_k2": "интересы, средний набор",
+    "riasec_k0": "интересы, начальный набор",
 }
 
 
@@ -194,6 +207,54 @@ ELEMENT_TRAITS = {name: s["axes"] for name, s in _ELEMENTS.items()}
 
 NAME_NUMBER_TRAITS = {n: s["axes"] for n, s in _NAME_NUMBERS.items()}
 
+# ---------------------------------------------- небо: фаза Луны и планеты
+# Фаза Луны (аспект Солнце–Луна) — темп цикла; планеты в знаках — тема
+# планеты поверх стиля знака. Оси снова срез паспорта (core.symbols).
+
+MOON_PHASE_TRAITS = {name: s["axes"] for name, s in _MOON_PHASES.items()}
+PLANET_TRAITS = {key: s["axes"] for key, s in _PLANETS.items()}
+
+# ------------------------------------------------- китай: полярность и сезон
+YINYANG_TRAITS = {name: s["axes"] for name, s in _YIN_YANG.items()}
+SEASON_TRAITS = {name: s["axes"] for name, s in _SEASONS.items()}
+
+
+def planet_sign_axes(sign: str, key: str) -> dict:
+    """Планета в знаке: стиль знака (70%) + тема планеты (30%).
+
+    Знак отвечает на «как», планета — на «что». Если ось есть только у
+    одного из двух, она берётся как есть: пустое место — не «ноль».
+    """
+    a = SIGN_TRAITS.get(sign, {})
+    b = PLANET_TRAITS.get(key, {})
+    out = {}
+    for axis in set(a) | set(b):
+        va, vb = a.get(axis), b.get(axis)
+        if va is None:
+            out[axis] = vb
+        elif vb is None:
+            out[axis] = va
+        else:
+            out[axis] = round(0.7 * va + 0.3 * vb)
+    return out
+
+
+def _moon_phase_of_sky(sky: dict) -> str:
+    """Фаза Луны: из sky["phase"] или по знакам и градусам Солнца и Луны.
+
+    Второй путь нужен старым анкетам: до версии 4 `sky` хранило только
+    четыре точки без фазы, но знак и градус в нём уже есть.
+    """
+    phase = sky.get("phase")
+    if phase:
+        return str(phase)
+    sun, moon = sky.get("sun") or {}, sky.get("moon") or {}
+    if sun.get("sign") in _ZODIAC_LIST and moon.get("sign") in _ZODIAC_LIST:
+        slon = _ZODIAC_LIST.index(sun["sign"]) * 30 + float(sun.get("degree") or 0)
+        mlon = _ZODIAC_LIST.index(moon["sign"]) * 30 + float(moon.get("degree") or 0)
+        return moon_phase_name((mlon - slon) % 360.0)
+    return ""
+
 
 # ---------------------------------------------------------- B-ac (ipsative)
 
@@ -319,13 +380,34 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
 
     for pos in ("sun", "moon", "asc", "mc"):
         add("небо", SIGN_TRAITS.get(sky.get(pos, {}).get("sign", ""), {}))
+    # Фаза Луны — аспект Солнце–Луна, темп цикла.
+    phase = _moon_phase_of_sky(sky)
+    if phase:
+        add("небо", MOON_PHASE_TRAITS.get(phase, {}))
+    # Планеты в знаках — отдельный слой, а не ещё восемь знаков в «небе»:
+    # Солнце, Луна, асцендент и MC остаются основой карты, планеты дают
+    # оттенок (тема планеты поверх стиля знака), не размывая её.
+    for pkey in _PLANETS:
+        planet = sky.get(pkey) or {}
+        if planet.get("sign"):
+            add("планеты", planet_sign_axes(planet["sign"], pkey))
 
     add("китай", ANIMAL_TRAITS.get(chinese_data.get("animal", ""), {}))
     add("китай", ELEMENT_TRAITS.get(chinese_data.get("element", ""), {}))
+    add("китай", YINYANG_TRAITS.get(chinese_data.get("yin_yang", ""), {}))
+    season = (chinese_data.get("season")
+              or season_of(chinese_data.get("animal", "")))
+    add("китай", SEASON_TRAITS.get(season, {}))
 
     stats = name.get("stats", {})
     for num_key in ("total_r", "soul_r", "personality_r"):
         add("имя", NAME_NUMBER_TRAITS.get(stats.get(num_key, 0), {}))
+    # Число первой буквы — «с чего начинается»: первая буква имени.
+    letters = name.get("letters") or []
+    if letters and isinstance(letters[0], dict):
+        first_val = letters[0].get("value")
+        if isinstance(first_val, int):
+            add("имя", NAME_NUMBER_TRAITS.get(first_val, {}))
 
     if bac:
         for k in bac:
@@ -335,22 +417,26 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
     if tests:
         if tests.get("bigfive"):
             add("bigfive", bigfive_to_axes(tests["bigfive"]))
-        if tests.get("riasec"):
-            add("riasec", riasec_to_axes(tests["riasec"]))
         if tests.get("learning"):
             add("learning", {"learning": tests["learning"].get("score", 50)})
         if tests.get("anchors"):
             add("anchors", anchors_to_axes(tests["anchors"]))
         if tests.get("temperament"):
             add("temperament", temperament_to_axes(tests["temperament"]))
+        # Один тест интересов на человека: взрослый RIASEC или школьный
+        # набор по приоритету. Если человек прошёл несколько (например,
+        # взрослый и школьный), в расчёт идёт только первый — иначе
+        # интересы получали бы в 2–4 раза больше веса, чем остальные тесты.
         # Школьные банки дают те же шесть шкал, что и взрослый RIASEC.
-        for kid_key in ("riasec_k1", "riasec_k2"):
-            if tests.get(kid_key):
-                add(kid_key, riasec_to_axes(tests[kid_key]))
+        for riasec_key in ("riasec", "riasec_k1", "riasec_k2", "riasec_k0"):
+            if tests.get(riasec_key):
+                add(riasec_key, riasec_to_axes(tests[riasec_key]))
+                break
 
     # Символические слои в словаре не перечислены: им достаётся
     # SYMBOLIC_WEIGHT. Тесты перечислены — это коррекция, а не направление.
     weight_of = {
+        "планеты": PLANET_WEIGHT,
         "bigfive": MEASURED_WEIGHT,
         "riasec": MEASURED_WEIGHT,
         "learning": MEASURED_WEIGHT,
@@ -358,6 +444,7 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
         "temperament": MEASURED_WEIGHT,
         "riasec_k1": MEASURED_WEIGHT,
         "riasec_k2": MEASURED_WEIGHT,
+        "riasec_k0": MEASURED_WEIGHT,
     }
 
     result = []

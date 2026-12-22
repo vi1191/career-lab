@@ -23,7 +23,7 @@ from datetime import date, datetime
 
 from core.birth import (julian_day, gmst_deg, sun_longitude, moon_longitude,
                         angles, sign_of, matrix_of_destiny, arcana, ZODIAC,
-                        matrix_steps)
+                        matrix_steps, moon_phase_name)
 from core.glossary import ARCANA as ARCANA_FULL, MATRIX_POINTS
 from core.traits import (arcana_directions, arcana_professions,
                          arcana_strengths)
@@ -375,25 +375,10 @@ def _sign(lon: float) -> dict:
 
 
 def _phase(elong: float) -> tuple[str, float]:
+    """Название фазы и доля освещённого диска. Названия — из core.birth,
+    чтобы неба и космос не расходились в подписи фазы."""
     illum = (1.0 - math.cos(math.radians(elong))) / 2.0
-    e = elong % 360.0
-    if e < 22.5 or e >= 337.5:
-        name = "Новолуние"
-    elif e < 67.5:
-        name = "Молодая растущая"
-    elif e < 112.5:
-        name = "Первая четверть"
-    elif e < 157.5:
-        name = "Растущая"
-    elif e < 202.5:
-        name = "Полнолуние"
-    elif e < 247.5:
-        name = "Убывающая"
-    elif e < 292.5:
-        name = "Последняя четверть"
-    else:
-        name = "Старая убывающая"
-    return name, round(illum, 3)
+    return moon_phase_name(elong), round(illum, 3)
 
 
 # ------------------------------------------------------------ scene

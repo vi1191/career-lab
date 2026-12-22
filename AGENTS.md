@@ -61,7 +61,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
 | Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
-| Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 12 животных, 5 стихий, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
+| Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 8 фаз Луны, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, MOON_PHASE_TRAITS, PLANET_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, YINYANG_TRAITS, SEASON_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Сброс результата теста (пересдача без старого снимка) | `app.py` (`POST /api/profiles/<id>/tests` с `null`), кнопка — `web/tests.js` (`resetTest`) |
 | Профессии (645, 21 направление, дерево) | `core/professions.py`, `core/_professions_gen.py` |
@@ -99,14 +99,14 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Модуль | Функции |
 |---|---|
-| `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь); `ARCANA` — имя и подпись аркана из паспорта смысла |
-| `core/symbols.py` | `ARCANA`, `ZODIAC`, `ANIMALS`, `ELEMENTS`, `NAME_NUMBERS` — паспорт смысла: у каждого символа смысл словами, оси 0..100 и объяснение «почему»; таблицы осей в `core/traits.py` — его срез, имена и подписи — в `core/birth.py`, тексты — в `core/glossary.py` |
-| `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв без пересчёта неба/матрицы/имени — для миграции старых анкет) |
-| `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв), `TRAITS_VERSION` (метка формулы весов и согласованности — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`) |
+| `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо: Солнце, Луна, ASC, MC, 8 планет в знаках и фаза Луны — ключ phase); `moon_phase_name` (имя фазы по элонгации 0..360° — одно на весь проект); `chinese` (календарь, отдаёт ключ season), `SEASONS_BY_ANIMAL`, `season_of` (сезон по животному); `ARCANA` — имя и подпись аркана из паспорта смысла |
+| `core/symbols.py` | `ARCANA`, `ZODIAC`, `MOON_PHASES`, `PLANETS`, `ANIMALS`, `ELEMENTS`, `YIN_YANG`, `SEASONS`, `NAME_NUMBERS` — паспорт смысла: у каждого символа смысл словами, оси 0..100 и объяснение «почему»; таблицы осей в `core/traits.py` — его срез, имена и подписи — в `core/birth.py`, тексты — в `core/glossary.py` |
+| `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв для миграции старых анкет; если в старой анкете нет планет/сезона — добирает небо и китайский календарь по дате рождения) |
+| `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв; один тест интересов на человека — первый из riasec, riasec_k1, riasec_k2, riasec_k0), `TRAITS_VERSION` (метка формулы весов и согласованности — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`); `planet_sign_axes` (планета в знаке: 70% стиль знака + 30% тема планеты), `PLANET_WEIGHT` (вес слоя планет — 0.25, чтобы восемь планет не размывали форму профиля) |
 | `core/portrait.py` | `build` (секции портрета) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила») |
-| `core/space.py` | `scene` (планеты и горизонт) |
+| `core/space.py` | `scene` (планеты и горизонт; имя фазы Луны — из `core.birth.moon_phase_name`) |
 | `core/cosmos.py` | `cosmos` (payload вкладки «Космос»; у гостя без анкеты `birth.now` и `fire: None` — «небо сейчас» без метки «Вы родились здесь») |
 | `core/professions.py` | `match` (подбор с процентом; `with_tests=False` — чтение «по дате рождения», по символам, без тестов), `match_by_name`, `tree_for`, `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC (`_profile_riasec` без теста интересов возвращает None, тогда `_match_scores` считает итог только по осям) |
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
@@ -393,12 +393,31 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   по всему профилю, а не по одному аркану.
 - Смыслы и числа символов — в одном месте: `core/symbols.py` (смысл словами →
   оси → «почему»). `core/traits.py` держит только срез
-  (`ARCANA_TRAITS`, `SIGN_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`,
+  (`ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`,
+  `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`,
   `NAME_NUMBER_TRAITS` = `s["axes"]`), `core/birth.ARCANA` — имя и подпись,
   `core/glossary.py` — тексты. Меняли смысл или оси — правьте паспорт;
   `tools/check_symbols.py` (запускается в `smoke.py`) сверяет, что таблицы,
-  имена и тексты не разошлись. Меняли числа осей — поднимите `TRAITS_VERSION`,
-  иначе сохранённые анкеты останутся со старой сводкой.
+  имена и тексты не разошлись, и что каждый слой покрыт (22 аркана, 12 знаков,
+  8 фаз, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел).
+  Меняли числа осей — поднимите `TRAITS_VERSION`, иначе сохранённые анкеты
+  останутся со старой сводкой.
+- Углубление слоёв (TRAITS_VERSION 4): к небу добавилась фаза Луны
+  (`moon_phase_name` по элонгации; у Луны и Солнца в `sky` — знак и градус),
+  к китайскому календарю — полярность (`yin_yang`) и сезон (`SEASONS_BY_ANIMAL`
+  / `season_of`, поле `chinese["season"]`), к имени — первая буква
+  (`name["letters"][0]["value"]`). Планеты в знаках считаются отдельным слоем
+  «планеты» с весом `PLANET_WEIGHT` 0.25: у Солнца, Луны, ASC и MC остаётся
+  основа карты, планеты дают оттенок. Сезон в `chinese` зависит от животного
+  (`Тигр/Кролик/Дракон` — весна и т.д.), поэтому старым анкетам
+  `recompute_traits` добирает планеты и сезон по дате рождения, если их нет.
+  Фазы Луны — одна таблица имён на проект (`birth.moon_phase_name`): её же
+  берёт `space._phase` и `traits._moon_phase_of_sky`, чтобы названия не
+  расходились.
+- Один тест интересов на человека: в `build_traits` берётся первый найденный
+  из `riasec`, `riasec_k1`, `riasec_k2`, `riasec_k0` (и дальше цикл
+  прерывается), чтобы два RIASEC-набора не складывались в слой дважды.
+  `riasec_k0` теперь есть в `weight_of` и `LAYER_NAMES`.
 - RIASEC-составляющая (40 % итога) включается только при наличии теста
   интересов: `_profile_riasec` без теста возвращает None, и `_match_scores`
   считает итог только по осям. Без теста проекция тех же осей на 6 шкал

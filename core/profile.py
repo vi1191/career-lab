@@ -242,6 +242,24 @@ def recompute_traits(prof: dict) -> dict:
     bac = prof.get("bac")
     tests = prof.get("tests") or {}
 
+    # Анкеты до версии 4 хранили небо из четырёх точек и китайский год без
+    # сезона. Формулы от даты не зависят от весов, поэтому недостающие поля
+    # добираем по дате рождения — иначе после миграции старые анкеты
+    # считались бы по неполной карте, а новые по полной.
+    b = prof.get("birth") or {}
+    if b.get("date") and ("mercury" not in sky or "season" not in ch):
+        try:
+            d = date.fromisoformat(b["date"])
+            hh, mm = _parse_time(b.get("time") or "")
+            if "mercury" not in sky:
+                sky = celestial(d, hh, mm, float(b.get("utc") or 0),
+                                float(b.get("lat") or 55.7558),
+                                float(b.get("lon") or 37.6173))
+            if "season" not in ch:
+                ch = chinese(d)
+        except (ValueError, TypeError):
+            pass
+
     traits_base = build_traits(mat, sky, ch, nm, bac)
     traits = build_traits(mat, sky, ch, nm, bac, tests) if tests else None
     traits = traits or traits_base
