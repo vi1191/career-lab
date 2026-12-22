@@ -17,7 +17,9 @@ r"""Паспорт смысла (`core/symbols.py`): слова и числа н
     4. `core.birth.ARCANA` совпадает с именем и подписью паспорта;
     5. `core.glossary` знает те же символы: текст аркана начинается с его
        имени, у знаков/животных/стихий есть short и full, числа имени на месте;
-    6. смыслы внутри слоя не повторяются (копипаста видна сразу).
+    6. смыслы внутри слоя не повторяются (копипаста видна сразу);
+    7. подводки портрета (`portrait.ZODIAC_LEAD`, `portrait.ANIMAL_LEAD`) —
+       тот же смысл из паспорта, а не вторая правда.
 
 Запуск:
     python tools\check_symbols.py
@@ -37,6 +39,7 @@ from _harness import check, summary  # noqa: E402
 
 import core.birth as birth  # noqa: E402
 import core.glossary as glossary  # noqa: E402
+import core.portrait as portrait  # noqa: E402
 import core.space as space  # noqa: E402
 import core.symbols as symbols  # noqa: E402
 import core.traits as traits  # noqa: E402
@@ -157,6 +160,21 @@ def main() -> int:
         meanings = [str(v.get("meaning", "")).strip() for v in data.values()]
         check(len(meanings) == len(set(meanings)),
               f"{title}: смыслы не повторяются")
+
+    # 7. Подводки портрета — из паспорта, а не вторая правда: смысл словами
+    #    из паспорта с заглавной буквы и точкой в конце.
+    for title, leads, data in (("знаки", portrait.ZODIAC_LEAD, symbols.ZODIAC),
+                               ("животные", portrait.ANIMAL_LEAD, symbols.ANIMALS)):
+        bad = []
+        for key, item in data.items():
+            meaning = str(item.get("meaning", "")).strip()
+            want = meaning[:1].upper() + meaning[1:]
+            if not want.endswith((".", "!", "?")):
+                want += "."
+            if str(leads.get(key, "")).strip() != want:
+                bad.append(key)
+        check(not bad, f"портрет: подводки {title} — из паспорта "
+              + (f"(расходятся: {bad})" if bad else ""))
 
     return summary("паспорт смысла")
 

@@ -61,7 +61,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
 | Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
-| Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 8 фаз Луны, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, MOON_PHASE_TRAITS, PLANET_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, YINYANG_TRAITS, SEASON_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
+| Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 8 фаз Луны, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, MOON_PHASE_TRAITS, PLANET_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, YINYANG_TRAITS, SEASON_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), подводки портрета в `core/portrait.py` (ZODIAC_LEAD, ANIMAL_LEAD), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Сброс результата теста (пересдача без старого снимка) | `app.py` (`POST /api/profiles/<id>/tests` с `null`), кнопка — `web/tests.js` (`resetTest`) |
 | Профессии (645, 21 направление, дерево) | `core/professions.py`, `core/_professions_gen.py` |
@@ -396,6 +396,8 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   (`ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`,
   `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`,
   `NAME_NUMBER_TRAITS` = `s["axes"]`), `core/birth.ARCANA` — имя и подпись,
+  `core/portrait.ZODIAC_LEAD` / `ANIMAL_LEAD` — подводки портрета (собираются
+  из `meaning` паспорта, второй раз текст знака или животного не пишут),
   `core/glossary.py` — тексты. Меняли смысл или оси — правьте паспорт;
   `tools/check_symbols.py` (запускается в `smoke.py`) сверяет, что таблицы,
   имена и тексты не разошлись, и что каждый слой покрыт (22 аркана, 12 знаков,
@@ -427,7 +429,8 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   эмпатия, физика, а не медицинский шаблон. При чистке каталога
   (`core/_professions_gen.py`) заодно разведены транспорт, рабочие, творческие
   и обслуживающие профессии — разные по смыслу роли больше не делят один
-  вектор (уникальных векторов осей 352 на 645 профессий вместо 306).
+  вектор. Сейчас у каждой из 645 профессий свой вектор осей (было 306
+  уникальных на 645: 60 групп дублей держали 353 профессии на общих шаблонах).
 - В текстах сайта не объяснять человеку **вес слоёв** («тесты весят больше,
   символические — меньше», «научно не доказаны»): это информация для
   разработчика, а читателю от неё становится, что половина расчёта — ерунда.
