@@ -134,7 +134,10 @@ def check_new_python(text: str, bad: list[str]) -> int:
     if diff is None:
         return 0
     seen = 0
-    for name in sorted(set(re.findall(r"^\+\s*def\s+([A-Za-z_]\w*)", diff, re.M))):
+    # [ \t]*, а не \s*: \s* переходит через перевод строки, и пустая
+    # добавленная строка «+» перед контекстной « def …» делала старую
+    # функцию новой (ложный провал на сервере).
+    for name in sorted(set(re.findall(r"^\+[ \t]*def[ \t]+([A-Za-z_]\w*)", diff, re.M))):
         if name.startswith("_"):
             continue
         seen += 1
