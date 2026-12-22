@@ -61,6 +61,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
 | Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
+| Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 12 животных, 5 стихий, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Сброс результата теста (пересдача без старого снимка) | `app.py` (`POST /api/profiles/<id>/tests` с `null`), кнопка — `web/tests.js` (`resetTest`) |
 | Профессии (645, 21 направление, дерево) | `core/professions.py`, `core/_professions_gen.py` |
@@ -98,15 +99,16 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Модуль | Функции |
 |---|---|
-| `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь) |
+| `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо); `chinese` (календарь); `ARCANA` — имя и подпись аркана из паспорта смысла |
+| `core/symbols.py` | `ARCANA`, `ZODIAC`, `ANIMALS`, `ELEMENTS`, `NAME_NUMBERS` — паспорт смысла: у каждого символа смысл словами, оси 0..100 и объяснение «почему»; таблицы осей в `core/traits.py` — его срез, имена и подписи — в `core/birth.py`, тексты — в `core/glossary.py` |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв без пересчёта неба/матрицы/имени — для миграции старых анкет) |
-| `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв), `TRAITS_VERSION` (метка формулы весов и согласованности — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы) |
+| `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв), `TRAITS_VERSION` (метка формулы весов и согласованности — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`) |
 | `core/portrait.py` | `build` (секции портрета) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила») |
 | `core/space.py` | `scene` (планеты и горизонт) |
 | `core/cosmos.py` | `cosmos` (payload вкладки «Космос»; у гостя без анкеты `birth.now` и `fire: None` — «небо сейчас» без метки «Вы родились здесь») |
-| `core/professions.py` | `match` (подбор с процентом; `with_tests=False` — чтение «по дате рождения», по символам, без тестов), `match_by_name`, `tree_for`, `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC |
+| `core/professions.py` | `match` (подбор с процентом; `with_tests=False` — чтение «по дате рождения», по символам, без тестов), `match_by_name`, `tree_for`, `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC (`_profile_riasec` без теста интересов возвращает None, тогда `_match_scores` считает итог только по осям) |
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode` |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `close_thread` (закрыть соединение этого потока), `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша), `slots_used` / `use_slot` / `reset_slots` (счётчик созданных анкет: удаление место не возвращает) |
@@ -244,12 +246,13 @@ run.bat                  # то же через pythonw (без окна кон�
 **Быстрые, секунды (по умолчанию после любой правки):**
 
 ```
-python tools\smoke.py     # синтаксис + карта AGENTS.md + расчёт calc.py со сверкой чисел
+python tools\smoke.py     # синтаксис + карта AGENTS.md + паспорт смысла + расчёт calc.py со сверкой чисел
 ```
 
 Отдельно, если нужно:
 
 ```
+python tools\check_symbols.py   # паспорт смысла: смыслы, оси, имена и тексты символов не разошлись
 python -m py_compile app.py calc.py launcher.py (Get-ChildItem core\*.py).FullName
 python calc.py --name Алексей --date 1989-11-18 --place Москва
 ```
@@ -382,11 +385,30 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   `__PRICE_FAMILY__`, вопросы `FAQPage` совпадают с видимыми `<summary>`. Поисковые
   `/kuda` и `/matrica-professii` остаются отдельными: их тексты сюда не дублируем.
 - Таблица 22 арканов на `/matrica-professii` собрана из тех же данных, что и
-  расчёт: `core.birth.ARCANA` (имя и значение), `core.traits.ARCANA_TRAITS`
+  расчёт: `core.symbols.ARCANA` (паспорт смысла: имя, подпись, смысл, оси),
+  его срез `core.birth.ARCANA` (имя и подпись) и `core.traits.ARCANA_TRAITS`
   (сильные стороны) и `core.professions.match` с `_NEUTRAL` для незаполненных
   осей. Меняли оси или каталог — пересобирайте строки, иначе страница начнёт
   расходиться с приложением. Проценты в таблице не показываются: они считаются
   по всему профилю, а не по одному аркану.
+- Смыслы и числа символов — в одном месте: `core/symbols.py` (смысл словами →
+  оси → «почему»). `core/traits.py` держит только срез
+  (`ARCANA_TRAITS`, `SIGN_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`,
+  `NAME_NUMBER_TRAITS` = `s["axes"]`), `core/birth.ARCANA` — имя и подпись,
+  `core/glossary.py` — тексты. Меняли смысл или оси — правьте паспорт;
+  `tools/check_symbols.py` (запускается в `smoke.py`) сверяет, что таблицы,
+  имена и тексты не разошлись. Меняли числа осей — поднимите `TRAITS_VERSION`,
+  иначе сохранённые анкеты останутся со старой сводкой.
+- RIASEC-составляющая (40 % итога) включается только при наличии теста
+  интересов: `_profile_riasec` без теста возвращает None, и `_match_scores`
+  считает итог только по осям. Без теста проекция тех же осей на 6 шкал
+  давала бы второй раз тот же косинус. В интерфейсе `riasec_score == null`
+  скрывает «ри=…%» и «interests …%».
+- Векторы профессий «Красоты и стиля» (`beauty`) — свои: творчество, детали,
+  эмпатия, физика, а не медицинский шаблон. При чистке каталога
+  (`core/_professions_gen.py`) заодно разведены транспорт, рабочие, творческие
+  и обслуживающие профессии — разные по смыслу роли больше не делят один
+  вектор (уникальных векторов осей 352 на 645 профессий вместо 306).
 - В текстах сайта не объяснять человеку **вес слоёв** («тесты весят больше,
   символические — меньше», «научно не доказаны»): это информация для
   разработчика, а читателю от неё становится, что половина расчёта — ерунда.

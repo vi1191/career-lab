@@ -138,10 +138,12 @@ def check_map() -> tuple[bool, str]:
 
 # ------------------------------------------------------------------ наборы
 
-# Три набора, которые ловят то, что не видно в синтаксисе и расчёте: права
-# на анкеты, лимиты тарифа и приём оплаты. Идут секунды, поэтому запускаются
-# по умолчанию — иначе расхождение живёт до ближайшего ручного прогона.
-QUICK_SUITES = ["check_auth.py", "check_limits.py", "check_payments.py"]
+# Наборы, которые ловят то, что не видно в синтаксисе и расчёте: паспорт
+# смысла (слова и числа символов не разошлись), права на анкеты, лимиты
+# тарифа и приём оплаты. Идут секунды, поэтому запускаются по умолчанию —
+# иначе расхождение живёт до ближайшего ручного прогона.
+QUICK_SUITES = ["check_symbols.py", "check_auth.py", "check_limits.py",
+                "check_payments.py"]
 
 
 def check_suites() -> tuple[bool, str]:
@@ -205,7 +207,7 @@ def main() -> int:
     ok = _stage("карта AGENTS.md", check_map) and ok
     ok = _stage("расчёт calc.py", check_calc) and ok
     if not args.skip_suites:
-        ok = _stage("наборы: права, лимиты, оплата", check_suites) and ok
+        ok = _stage("наборы: символы, права, лимиты, оплата", check_suites) and ok
 
     if args.ui is not None:
         suites = args.ui or ["tabs"]

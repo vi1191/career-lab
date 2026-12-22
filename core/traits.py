@@ -13,6 +13,10 @@
 """
 from __future__ import annotations
 
+from core.symbols import (ANIMALS as _ANIMALS, ARCANA as _ARCANA,
+                          ELEMENTS as _ELEMENTS, NAME_NUMBERS as _NAME_NUMBERS,
+                          ZODIAC as _ZODIAC)
+
 AXES = {
     "structure": "Структура и порядок",
     "analysis": "Анализ и глубина",
@@ -67,31 +71,11 @@ def layer_name(layer: str) -> str:
 
 
 # ---------------------------------------------------------------- arcana
+# Числа берутся из паспорта смысла (core.symbols): там сначала смысл словами,
+# потом оси и объяснение, почему именно они. Здесь — только срез «символ →
+# оси» для расчёта, чтобы у чисел и текста был один источник.
 
-ARCANA_TRAITS = {
-    1:  {"leadership": 80, "communication": 75, "creativity": 70, "learning": 70, "autonomy": 75},
-    2:  {"analysis": 80, "empathy": 75, "autonomy": 70, "detail": 65, "learning": 70},
-    3:  {"creativity": 75, "empathy": 80, "communication": 70, "stability": 65, "physical": 55},
-    4:  {"structure": 90, "leadership": 80, "detail": 75, "stability": 80, "autonomy": 70},
-    5:  {"structure": 75, "communication": 70, "learning": 75, "stability": 70, "analysis": 65},
-    6:  {"empathy": 80, "communication": 80, "creativity": 65, "risk": 60},
-    7:  {"leadership": 85, "risk": 80, "physical": 70, "autonomy": 80, "communication": 60},
-    8:  {"structure": 80, "analysis": 75, "detail": 80, "stability": 70, "autonomy": 65},
-    9:  {"analysis": 90, "autonomy": 85, "detail": 75, "learning": 80, "communication": 30},
-    10: {"risk": 75, "communication": 65, "creativity": 70, "learning": 70},
-    11: {"leadership": 85, "physical": 75, "empathy": 65, "risk": 70, "stability": 60},
-    12: {"analysis": 75, "empathy": 70, "creativity": 65, "risk": 35, "autonomy": 60},
-    13: {"analysis": 70, "risk": 70, "autonomy": 75, "detail": 60, "stability": 40},
-    14: {"stability": 80, "empathy": 70, "detail": 70, "structure": 65, "risk": 40},
-    15: {"leadership": 70, "risk": 75, "structure": 60, "physical": 65, "autonomy": 70},
-    16: {"structure": 65, "risk": 75, "leadership": 65, "stability": 35, "analysis": 60},
-    17: {"creativity": 85, "communication": 70, "empathy": 70, "learning": 70},
-    18: {"creativity": 80, "empathy": 75, "analysis": 65, "detail": 60, "stability": 50},
-    19: {"leadership": 80, "communication": 80, "creativity": 70, "physical": 65},
-    20: {"learning": 80, "leadership": 70, "autonomy": 70, "empathy": 65, "communication": 65},
-    21: {"structure": 70, "communication": 75, "learning": 70, "stability": 70, "creativity": 65},
-    22: {"risk": 85, "creativity": 80, "autonomy": 75, "communication": 65, "stability": 25},
-}
+ARCANA_TRAITS = {n: s["axes"] for n, s in _ARCANA.items()}
 
 
 def arcana_strengths(n: int, top: int = 3) -> list[str]:
@@ -193,67 +177,22 @@ def arcana_professions(n: int) -> list[str]:
 
 
 # ------------------------------------------------------------------- signs
+# Знаки, животные, стихии и числа имени — тоже срез паспорта смысла
+# (core.symbols): числа и объяснения живут вместе, а не в разных файлах.
 
-SIGN_TRAITS = {
-    "Овен":     {"leadership": 80, "risk": 85, "physical": 75, "communication": 60, "detail": 40, "stability": 40},
-    "Телец":    {"stability": 85, "structure": 70, "physical": 60, "detail": 65, "risk": 35, "empathy": 60},
-    "Близнецы": {"communication": 85, "learning": 80, "creativity": 70, "detail": 50, "stability": 40},
-    "Рак":      {"empathy": 85, "stability": 70, "creativity": 65, "analysis": 55, "risk": 40},
-    "Лев":      {"leadership": 85, "creativity": 75, "communication": 75, "physical": 65, "detail": 45},
-    "Дева":     {"analysis": 85, "detail": 90, "structure": 75, "learning": 70, "risk": 40, "empathy": 55},
-    "Весы":     {"communication": 80, "empathy": 70, "creativity": 65, "structure": 60, "risk": 50},
-    "Скорпион": {"analysis": 80, "leadership": 70, "autonomy": 75, "risk": 65, "empathy": 60},
-    "Стрелец":  {"risk": 80, "learning": 80, "communication": 70, "physical": 70, "detail": 40},
-    "Козерог":  {"structure": 85, "stability": 80, "leadership": 70, "detail": 75, "risk": 40},
-    "Водолей":  {"creativity": 80, "autonomy": 80, "learning": 75, "analysis": 65, "communication": 60},
-    "Рыбы":     {"empathy": 85, "creativity": 80, "analysis": 60, "stability": 45, "risk": 50},
-}
-
+SIGN_TRAITS = {name: s["axes"] for name, s in _ZODIAC.items()}
 
 # ------------------------------------------------------------- animals
 
-ANIMAL_TRAITS = {
-    "Крыса":    {"communication": 70, "analysis": 70, "learning": 75, "risk": 60},
-    "Бык":      {"structure": 80, "stability": 80, "physical": 65, "detail": 70},
-    "Тигр":     {"leadership": 80, "risk": 80, "physical": 75, "autonomy": 70},
-    "Кролик":   {"empathy": 75, "stability": 65, "detail": 65, "communication": 65},
-    "Дракон":   {"leadership": 80, "creativity": 75, "risk": 70, "learning": 70},
-    "Змея":     {"analysis": 80, "autonomy": 70, "creativity": 65, "detail": 65},
-    "Лошадь":   {"physical": 80, "risk": 70, "communication": 70, "autonomy": 65},
-    "Коза":     {"creativity": 75, "empathy": 75, "communication": 65, "stability": 50},
-    "Обезьяна": {"learning": 85, "creativity": 75, "communication": 70, "risk": 60},
-    "Петух":    {"detail": 80, "structure": 75, "analysis": 70, "communication": 65},
-    "Собака":   {"stability": 80, "empathy": 75, "detail": 70, "structure": 65},
-    "Свинья":   {"empathy": 75, "stability": 70, "communication": 65, "detail": 60},
-}
-
+ANIMAL_TRAITS = {name: s["axes"] for name, s in _ANIMALS.items()}
 
 # --------------------------------------------------------------- elements
 
-ELEMENT_TRAITS = {
-    "Дерево":  {"learning": 75, "creativity": 65, "physical": 60},
-    "Огонь":   {"leadership": 75, "risk": 75, "communication": 70},
-    "Земля":   {"structure": 80, "stability": 75, "detail": 70},
-    "Металл":  {"analysis": 75, "detail": 80, "autonomy": 70},
-    "Вода":    {"empathy": 75, "creativity": 70, "analysis": 65},
-}
-
+ELEMENT_TRAITS = {name: s["axes"] for name, s in _ELEMENTS.items()}
 
 # -------------------------------------------------------- name numbers
 
-NAME_NUMBER_TRAITS = {
-    1:  {"leadership": 80, "autonomy": 75, "risk": 65, "communication": 60},
-    2:  {"empathy": 75, "communication": 70, "detail": 65, "stability": 60},
-    3:  {"creativity": 75, "communication": 80, "learning": 70},
-    4:  {"structure": 85, "detail": 75, "stability": 75, "analysis": 60},
-    5:  {"risk": 80, "communication": 70, "learning": 75, "creativity": 65},
-    6:  {"empathy": 85, "stability": 70, "creativity": 65},
-    7:  {"analysis": 85, "autonomy": 75, "learning": 75},
-    8:  {"leadership": 80, "structure": 75, "risk": 65, "detail": 65},
-    9:  {"empathy": 75, "creativity": 70, "leadership": 65, "communication": 70},
-    11: {"empathy": 85, "creativity": 80, "learning": 80, "analysis": 70},
-    22: {"structure": 85, "leadership": 80, "analysis": 75, "detail": 75},
-}
+NAME_NUMBER_TRAITS = {n: s["axes"] for n, s in _NAME_NUMBERS.items()}
 
 
 # ---------------------------------------------------------- B-ac (ipsative)

@@ -1439,8 +1439,10 @@ def _profile_axes(profile: dict, with_tests: bool = True) -> dict[str, float]:
 # 0,6 · ~0,18 (вклад тестов в оси) + 0,4 · 0,25 (вклад тестов в RIASEC).
 _RIASEC_TEST_SHARE = 0.25
 
-# Ось -> шкала интересов. Проекция нужна и без теста: у человека без тестов
-# RIASEC всё равно должен быть, иначе 40 % подбора считались бы по нулям.
+# Ось -> шкала интересов. Нужна только как основа для смешивания с тестом:
+# без теста интересов RIASEC-составляющую не считаем вовсе. Иначе проекция
+# тех же осей на 6 шкал давала бы второй раз тот же косинус, и 40 % итога
+# дублировали бы 60 % — подбор дважды мерил одно и то же.
 AXIS_TO_RIASEC = {
     "physical": "R", "analysis": "I", "creativity": "A",
     "empathy": "S", "leadership": "E", "structure": "C",
@@ -1451,12 +1453,14 @@ AXIS_TO_RIASEC = {
 RIASEC_TEST_KEYS = ("riasec", "riasec_k1", "riasec_k2", "riasec_k0")
 
 
-def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float]:
-    """RIASEC 0..100: проекция осей, скорректированная тестом интересов."""
-    axes = _profile_axes(profile, with_tests)
-    out = {k: float(axes.get(axis, _NEUTRAL))
-           for axis, k in AXIS_TO_RIASEC.items()}
+def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float] | None:
+    """RIASEC 0..100 или None, если теста интересов нет.
 
+    С тестом — проекция осей, скорректированная тестом (75/25). Без теста
+    возвращаем None: RIASEC-составляющая тогда не считается, и итог идёт
+    только по осям (см. `_match_scores`). `with_tests=False` — чтение
+    «по дате рождения»: тесты не берём, значит и RIASEC нет.
+    """
     tests = profile.get("tests") or {}
     riasec = {}
     if with_tests:
@@ -1465,8 +1469,11 @@ def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float]:
                 riasec = tests[key]
                 break
     if not riasec:
-        return out
+        return None
 
+    axes = _profile_axes(profile, with_tests)
+    out = {k: float(axes.get(axis, _NEUTRAL))
+           for axis, k in AXIS_TO_RIASEC.items()}
     share = _RIASEC_TEST_SHARE
     for k in RIASEC:
         out[k] = out[k] * (1.0 - share) + float(riasec.get(k, 0)) * share
@@ -1566,16 +1573,17 @@ def _sim_percent(cos: float) -> int:
     return int(round(max(0.0, min(100.0, v))))
 
 
-def _match_scores(axes: dict, riasec: dict, prof: dict) -> tuple[int, int, int | None]:
+def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int, int | None]:
     """(итог, оси, RIASEC) в процентах 0..100 по косинусу форм.
 
-    `riasec_score = None`, если у профессии описано меньше `_RIASEC_MIN_FILLED`
-    шкал RIASEC: тогда итог считается только по осям.
+    `riasec_score = None` в двух случаях: у человека нет теста интересов
+    (`riasec is None`) или у профессии описано меньше `_RIASEC_MIN_FILLED`
+    шкал RIASEC. Тогда итог считается только по осям.
     """
     ca = _centered_cos(axes, prof["axes"], tuple(AXES))
     a_pct = _sim_percent(ca)
     filled_riasec = len([k for k in RIASEC if prof["riasec"].get(k)])
-    if filled_riasec >= _RIASEC_MIN_FILLED:
+    if riasec is not None and filled_riasec >= _RIASEC_MIN_FILLED:
         cr = _centered_cos(riasec, prof["riasec"], tuple(RIASEC))
         r_pct: int | None = _sim_percent(cr)
     else:
@@ -1595,10 +1603,11 @@ def match(profile: dict, direction_id: str | None = None,
 
     For each profession we compute cosine similarity between the person's
     axis vector and the profession's requirement vector. RIASEC similarity
-    is computed separately and blended (60% axes + 40% RIASEC).
+    is computed separately and blended (60% axes + 40% RIASEC) только когда
+    есть тест интересов; без него итог идёт только по осям.
 
     `with_tests=False` — чтение «по дате рождения»: оси берутся без тестов
-    (`traits_base`), а RIASEC остаётся проекцией этих осей.
+    (`traits_base`), RIASEC не считается.
 
     Returns list of {name, direction, direction_name, score, axes_score,
                      riasec_score, axes_breakdown, riasec_breakdown}.
