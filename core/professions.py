@@ -1446,8 +1446,9 @@ AXIS_TO_RIASEC = {
     "empathy": "S", "leadership": "E", "structure": "C",
 }
 
-# Какой тест интересов считать: взрослый RIASEC или школьный набор.
-RIASEC_TEST_KEYS = ("riasec", "riasec_k1", "riasec_k2")
+# Какой тест интересов считать: взрослый RIASEC или школьный набор
+# (k1 — 5–8 класс, k2 — 9–11 класс, k0 — младший набор 1–4 класс).
+RIASEC_TEST_KEYS = ("riasec", "riasec_k1", "riasec_k2", "riasec_k0")
 
 
 def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float]:
@@ -1510,22 +1511,31 @@ def _dot_product(a: dict, b: dict, keys: tuple) -> float:
 # Диапазон ±0,9 наблюдаемых значений растягивается на 0..100: 0 % —
 # профиль не похож на требования, 100 % — очень похож.
 #
-# Незаполненные оси профессии (в каталоге у части профессий задано 6–7 осей
-# из 12) подставляются нейтральными 50. После центрирования они становятся
-# «требованиями ниже среднего», которых на самом деле никто не задавал:
-# у Светланы так наверх лезли «Бровист» и «Визажист». Поэтому косинус
-# умножается на корень из доли заполненных осей: профессия с 6 осями из 12
-# получает вдвое меньший вес формы, чем полностью описанная.
+# Незаполненные оси профессии (в каталоге у большинства профессий задано
+# 5–7 осей из 12) подставляются нейтральными 50. После центрирования они
+# становятся «требованиями ниже среднего», которых на самом деле никто не
+# задавал: у Светланы так наверх лезли «Бровист» и «Визажист». Поэтому к
+# положительному косинусу применяется мягкий штраф за неполноту: профессия
+# с 6 осями из 12 получает 0,925, с 12 — 1,0. Раньше штраф был жёстким
+# (корень из доли), и профессии с 6–7 осями проигрывали почти всем, а
+# «средние» шаблоны вылезали наверх. Отрицательный косинус не штрафуем:
+# умножение на <1 сделало бы его ближе к нулю и завысило процент.
 
-# Границы растяжки. 0,9 — замер по живым профилям уже после центрирования
-# по личному среднему: косинусы форм лежат примерно в ±0,9.
-_SIM_SPAN = 0.9
+# Границы растяжки. 0,8 — замер по живым профилям после центрирования
+# по личному среднему: косинусы форм лежат примерно в ±0,8.
+_SIM_SPAN = 0.8
+
+# RIASEC-составляющую учитываем, только если у профессии описано хотя бы
+# 4 шкалы из 6: при 2–3 шкалах косинус шумный, а незаполненные шкалы —
+# неполнота каталога, а не «низкий интерес». Раньше штраф за них занижал
+# IT-профессии (у «Архитектора ПО» описано 3 шкалы) и поднимал PR/HR.
+_RIASEC_MIN_FILLED = 4
 
 
 def _centered_cos(a: dict, b: dict, keys: tuple) -> float:
     """Косинус форм: каждый вектор центрируется своим средним. -1..1.
 
-    Штраф за незаполненные оси профессии — см. комментарий выше.
+    Мягкий штраф за незаполненные оси профессии — см. комментарий выше.
     """
     ma = sum(a.get(k, _NEUTRAL) for k in keys) / len(keys)
     mb = sum(b.get(k, _NEUTRAL) for k in keys) / len(keys)
@@ -1545,21 +1555,37 @@ def _centered_cos(a: dict, b: dict, keys: tuple) -> float:
     if na <= 0 or nb <= 0:
         return 0.0
     cos = dot / (na ** 0.5 * nb ** 0.5)
-    return cos * (filled / len(keys)) ** 0.5
+    if cos <= 0:
+        return cos
+    return cos * (0.85 + 0.15 * filled / len(keys))
 
 
 def _sim_percent(cos: float) -> int:
-    """-0,9..0,9 → 0..100. Низкие числа — норма, а не ошибка."""
+    """-0,8..0,8 → 0..100. Низкие числа — норма, а не ошибка."""
     v = (cos + _SIM_SPAN) / (2 * _SIM_SPAN) * 100.0
     return int(round(max(0.0, min(100.0, v))))
 
 
-def _match_scores(axes: dict, riasec: dict, prof: dict) -> tuple[int, int, int]:
-    """(итог, оси, RIASEC) в процентах 0..100 по косинусу форм."""
+def _match_scores(axes: dict, riasec: dict, prof: dict) -> tuple[int, int, int | None]:
+    """(итог, оси, RIASEC) в процентах 0..100 по косинусу форм.
+
+    `riasec_score = None`, если у профессии описано меньше `_RIASEC_MIN_FILLED`
+    шкал RIASEC: тогда итог считается только по осям.
+    """
     ca = _centered_cos(axes, prof["axes"], tuple(AXES))
-    cr = _centered_cos(riasec, prof["riasec"], tuple(RIASEC))
-    a_pct, r_pct = _sim_percent(ca), _sim_percent(cr)
-    total = round(0.6 * a_pct + 0.4 * r_pct) if prof["axes"] else r_pct
+    a_pct = _sim_percent(ca)
+    filled_riasec = len([k for k in RIASEC if prof["riasec"].get(k)])
+    if filled_riasec >= _RIASEC_MIN_FILLED:
+        cr = _centered_cos(riasec, prof["riasec"], tuple(RIASEC))
+        r_pct: int | None = _sim_percent(cr)
+    else:
+        r_pct = None
+    if prof["axes"] and r_pct is not None:
+        total = round(0.6 * a_pct + 0.4 * r_pct)
+    elif prof["axes"]:
+        total = a_pct
+    else:
+        total = r_pct or 0
     return total, a_pct, r_pct
 
 

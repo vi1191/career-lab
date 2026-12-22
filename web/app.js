@@ -2920,14 +2920,15 @@ function renderProfMatches(matches) {
       .slice(0, 5)
       .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: ${v}%</span>`)
       .join("");
-    // Процент — «похожесть на требования профессии», а не «доля требуемого,
-    // которую человек закрывает»: сравнение идёт с усреднённым профилем
-    // каталога. Поэтому 20 % — обычное дело, а не ошибка.
-    return `<div class="profMatch" data-idx="${i}" title="Похожесть профиля на требования профессии. Низкие числа нормальны: сравнивается со средней профессией каталога">
+    // Процент — «похожесть формы профиля на форму требований профессии»:
+    // сравниваются отклонения от личного среднего, а не абсолютные значения.
+    // Это не «доля требуемого», которую человек закрывает.
+    const riPart = m.riasec_score == null ? "" : ` ри=${m.riasec_score}%`;
+    return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии (отклонения от личного среднего)">
       <div class="profMatchHead">
         <span class="profScore" style="color:${color}">${m.score}%</span>
         <span class="profName">${esc(m.name)}</span>
-        <span class="profScore" style="color:#888;font-size:12px">оси=${m.axes_score}% ри=${m.riasec_score}%</span>
+        <span class="profScore" style="color:#888;font-size:12px">оси=${m.axes_score}%${riPart}</span>
       </div>
       <div class="profBar"><i style="width:${bar}%;background:${color}"></i></div>
       <div class="profChips">${axes}</div>
@@ -3041,7 +3042,7 @@ function showProfModal(m) {
     <div class="profModalMeta">
       <span class="chip" style="color:#38bdf8">совпадение ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
-      <span class="chip">оси ${m.axes_score}% · interests ${m.riasec_score}%</span>
+      <span class="chip">оси ${m.axes_score}%${m.riasec_score == null ? "" : ` · interests ${m.riasec_score}%`}</span>
     </div>
     ${duties}
     <div class="profModalSection"><h4>Что здесь ценится</h4>
