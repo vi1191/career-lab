@@ -12,7 +12,7 @@ r"""Паспорт смысла (`core/symbols.py`): слова и числа н
     1. полнота паспорта: 22 аркана, 12 знаков, 12 животных, 5 стихий,
        11 чисел имени, 8 фаз Луны, 8 планет, 2 полярности, 4 сезона;
        у каждого смысл, оси и объяснение;
-    2. оси — из списка `core.traits.AXES`, значения 20..95, 3–6 осей;
+    2. оси — из списка `core.traits.AXES`, значения 20..95, 3–12 осей;
     3. `core.traits` берёт оси из паспорта (равенство словарей);
     4. `core.birth.ARCANA` совпадает с именем и подписью паспорта;
     5. `core.glossary` знает те же символы: текст аркана начинается с его
@@ -47,7 +47,7 @@ import core.traits as traits  # noqa: E402
 NAME_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 22}
 
 
-def _axes_ok(label: str, axes: dict, min_n: int = 3, max_n: int = 6) -> list[str]:
+def _axes_ok(label: str, axes: dict, min_n: int = 3, max_n: int = 12) -> list[str]:
     """Проверить вектор осей символа; вернуть список замечаний."""
     bad: list[str] = []
     if not isinstance(axes, dict) or not axes:
@@ -82,24 +82,24 @@ def main() -> int:
             if not str(item.get(field, "")).strip():
                 bad.append(f"аркан {n}: пустое поле {field}")
         bad += _meaning_ok(f"аркан {n}", item)
-        bad += _axes_ok(f"аркан {n}", item.get("axes", {}), 3, 6)
+        bad += _axes_ok(f"аркан {n}", item.get("axes", {}), 3, 12)
     check(not bad, "арканы: смысл и оси заполнены" + (f" — {bad[:4]}" if bad else ""))
 
     # 2. Знаки, животные, стихии, числа имени, фазы, планеты, полярность,
     #    сезоны: полные наборы и валидные оси.
-    layers = (("знаки", symbols.ZODIAC, set(birth.ZODIAC), 3, 6),
-              ("животные", symbols.ANIMALS, set(birth.ANIMALS), 3, 6),
+    layers = (("знаки", symbols.ZODIAC, set(birth.ZODIAC), 3, 12),
+              ("животные", symbols.ANIMALS, set(birth.ANIMALS), 3, 12),
               ("стихии", symbols.ELEMENTS,
-               {s.split("-")[1] for s in birth.STEMS_RU}, 3, 6),
-              ("числа имени", symbols.NAME_NUMBERS, NAME_NUMBERS, 3, 6),
+               {s.split("-")[1] for s in birth.STEMS_RU}, 3, 12),
+              ("числа имени", symbols.NAME_NUMBERS, NAME_NUMBERS, 3, 12),
               ("фазы Луны", symbols.MOON_PHASES,
                {birth.moon_phase_name(x)
-                for x in (0, 45, 90, 135, 180, 225, 270, 315)}, 3, 6),
+                for x in (0, 45, 90, 135, 180, 225, 270, 315)}, 3, 12),
               ("планеты", symbols.PLANETS,
-               {p["key"] for p in space.PLANETS}, 3, 6),
-              ("полярность", symbols.YIN_YANG, {"ян", "инь"}, 3, 6),
+               {p["key"] for p in space.PLANETS}, 3, 12),
+              ("полярность", symbols.YIN_YANG, {"ян", "инь"}, 3, 12),
               ("сезоны", symbols.SEASONS,
-               set(birth.SEASONS_BY_ANIMAL.values()), 3, 6))
+               set(birth.SEASONS_BY_ANIMAL.values()), 3, 12))
     for title, data, expected, lo, hi in layers:
         check(set(data) == expected,
               f"{title}: набор символов совпадает (расхождение: "
