@@ -214,6 +214,60 @@ def main() -> int:
             check(wide <= 1, f"на телефоне таблица арканов не растягивает страницу ({wide} px)")
             page.set_viewport_size({"width": 1280, "height": 900})
 
+            # --------------------------------------- новые поисковые страницы
+            # Каждая — под свой запрос: «кем стать после 9 класса», «после
+            # 11 класса», «профессии для интровертов», «сменить профессию».
+            # Проверяем, что страница открывается, заголовок про свой запрос,
+            # canonical свой, FAQPage совпадает с видимыми вопросами, есть
+            # подвал, ссылка в приложение и нет неподставленных меток.
+            for addr, h1_prefix in [
+                ("/kuda-9-klass", "Кем стать после 9 класса"),
+                ("/kuda-11-klass", "Кем стать после 11 класса"),
+                ("/professii-dlya-introvertov", "Профессии для интровертов"),
+                ("/smena-professii", "Сменить профессию"),
+            ]:
+                page.goto(srv.base + addr, wait_until="networkidle")
+                h1 = page.locator("h1").inner_text().strip()
+                check(h1.startswith(h1_prefix),
+                      f"{addr}: заголовок про свой запрос ({h1[:40]})")
+                can = page.locator('link[rel="canonical"]')
+                check(can.count() == 1 and (can.get_attribute("href") or "")
+                      .endswith(addr),
+                      f"{addr}: canonical ведёт на свой адрес")
+                check(page.locator('meta[property="og:title"]').count() == 1,
+                      f"{addr}: есть превью для мессенджеров")
+                ld4 = page.locator('script[type="application/ld+json"]').first
+                body4 = ld4.inner_text() if ld4.count() else ""
+                names4 = [s.strip() for s in
+                          page.locator(".faq details summary")
+                          .all_inner_texts()]
+                try:
+                    qs4 = [q["name"] for q in json.loads(body4)["mainEntity"]]
+                except (ValueError, KeyError):
+                    qs4 = []
+                check('"@type": "FAQPage"' in body4 and qs4 == names4
+                      and len(names4) >= 5,
+                      f"{addr}: вопросы FAQPage совпадают с видимыми")
+                check(page.locator("script[src*='faq.js']").count() == 1,
+                      f"{addr}: аккордеон подключён файлом (CSP)")
+                check(page.locator('.legal a.priceBtn[href="/"]').count() >= 1,
+                      f"{addr}: есть кнопка в приложение")
+                check(page.locator(".legalFoot").inner_text().strip() != "",
+                      f"{addr}: есть подвал с реквизитами")
+                check("__PRICE_" not in page.content()
+                      and "__ASSET_V__" not in page.content()
+                      and "__ORIGIN__" not in page.content(),
+                      f"{addr}: метки подставлены сервером")
+                # Страница не должна растягиваться вбок на телефоне.
+                page.set_viewport_size({"width": 390, "height": 844})
+                wide4 = page.evaluate(
+                    "() => document.documentElement.scrollWidth"
+                    " - document.documentElement.clientWidth")
+                check(wide4 <= 1,
+                      f"{addr}: на телефоне без горизонтальной прокрутки "
+                      f"({wide4} px)")
+                page.set_viewport_size({"width": 1280, "height": 900})
+
             # --------------------------------------- лендинг под рекламу
             # Это единственная страница, которую видно в рекламе: она должна
             # отдавать заголовок, шаги, цены и совпадающие вопросы FAQ.
@@ -244,6 +298,16 @@ def main() -> int:
             # Цены подставляются сервером из billing: в разметке их быть не должно.
             check("__PRICE_" not in page.content(),
                   "цены лендинга подставлены сервером, а не остались метками")
+            # Примеры результата: две картинки, обе загрузились, а метка
+            # версии файла заменена сервером (иначе браузер кэширует старое).
+            shots = page.eval_on_selector_all(
+                ".lpShots img",
+                "els => els.map(e => ({src: e.getAttribute('src'),"
+                " w: e.naturalWidth}))")
+            check(len(shots) == 2 and all(s["w"] > 0 for s in shots),
+                  f"на лендинге два примера результата ({shots})")
+            check("__ASSET_V__" not in page.content(),
+                  "метка версии картинок заменена сервером")
             check(page.locator(".legalFoot").inner_text().strip() != "",
                   "на лендинге есть подвал с реквизитами")
 

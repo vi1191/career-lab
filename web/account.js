@@ -378,7 +378,7 @@ function renderGuest() {
            ему что-то предлагают. Файл из tools/make_logo.py, фон
            прозрачный — вписан в цвет сайта. -->
       <img class="guestLogo" src="img/logo-full.png" alt="Career Lab — Карьерная лаборатория">
-      <h3 class="guestTitle">Узнайте, что вам подходит</h3>
+      <h1 class="guestTitle">Узнайте, какая профессия вам подходит</h1>
       <p class="guestLead">
         Профиль, матрица и карта неба — по дате рождения.
         Сразу и бесплатно, без регистрации.

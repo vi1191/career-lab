@@ -18,6 +18,26 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://kariernayalab.ru/kuda-9-klass</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://kariernayalab.ru/kuda-11-klass</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://kariernayalab.ru/professii-dlya-introvertov</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://kariernayalab.ru/smena-professii</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://kariernayalab.ru/landing</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>

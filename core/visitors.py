@@ -76,6 +76,78 @@ _UA_PER_IP_MAX = 1
 # когда IP за период менялся, а браузеры крутились те же.
 _UA_PER_NET_MAX = 3
 
+# Облачные сети, откуда чаще ходят боты и сканеры, а не люди: Amazon, Google,
+# Microsoft, DigitalOcean, Hetzner, OVH, Oracle, Cloudflare, Alibaba, Selectel,
+# Yandex Cloud, Timeweb. Список не полный, но покрывает то, что реально видно
+# в консоли (35.x, 34.x, 45.x, 69.5.169.x, 167.172.x, 66.102.9.x и т.п.).
+# Живой человек тоже может зайти через VPN из такой сети, поэтому сам по себе
+# адрес — не приговор: шумом считаем гостя без регистрации, без единого клика
+# и без захода на страницы с текстом (см. _kind_guest).
+_RE_CLOUD = re.compile(
+    r"^(?:"
+    # Amazon AWS
+    r"3\.|13\.(?:3[2-9]|[4-9]\d|1\d\d|2[0-5]\d)\.|18\.(?:1[6-9]\d|2\d\d)\.|"
+    r"44\.(?:19[2-9]|[2-5]\d\d)\.|52\.|54\.|"
+    # Google Cloud и сервисы Google
+    r"34\.(?:6[4-9]|[7-9]\d|1[0-2]\d)\.|35\.|64\.233\.|66\.102\.|72\.14\.|"
+    r"74\.125\.|108\.177\.|130\.211\.|142\.250\.|146\.148\.|162\.21[68]\.|"
+    r"172\.217\.|173\.194\.|199\.223\.|209\.85\.|216\.(?:58|239)\.|"
+    # Microsoft Azure
+    r"13\.(?:6[4-9]|[7-9]\d|10[0-7])\.|20\.|23\.(?:9[6-9]|10[0-3])\.|40\.|"
+    r"104\.4[0-7]\.|168\.6[1-3]\.|"
+    # DigitalOcean
+    r"64\.227\.|104\.131\.|107\.170\.|128\.199\.|134\.209\.|137\.184\.|"
+    r"138\.68\.|142\.93\.|143\.198\.|144\.126\.|146\.190\.|157\.230\.|"
+    r"159\.89\.|159\.203\.|161\.35\.|164\.90\.|165\.227\.|167\.99\.|"
+    r"167\.172\.|174\.138\.|178\.62\.|178\.128\.|188\.166\.|192\.241\.|"
+    r"198\.199\.|206\.189\.|"
+    # Hetzner
+    r"5\.9\.|23\.88\.|65\.10[89]\.|78\.4[67]\.|88\.99\.|91\.99\.|94\.130\.|"
+    r"95\.216\.|116\.20[23]\.|135\.181\.|138\.201\.|144\.76\.|148\.251\.|"
+    r"157\.90\.|159\.69\.|162\.55\.|167\.235\.|168\.119\.|176\.9\.|178\.63\.|"
+    r"188\.40\.|195\.201\.|213\.239\.|"
+    # OVH
+    r"51\.(?:38|68|75|77|79|83|89|91|161|178|195|210|222|254|255)\.|"
+    r"57\.1(?:2[89]|3[0-5])\.|91\.121\.|137\.74\.|139\.99\.|141\.94\.|"
+    r"144\.217\.|145\.239\.|147\.135\.|149\.56\.|151\.80\.|158\.69\.|"
+    r"167\.114\.|176\.31\.|178\.32\.|192\.95\.|193\.70\.|198\.27\.|"
+    r"198\.100\.|"
+    # Oracle Cloud
+    r"129\.146\.|129\.151\.|129\.213\.|130\.35\.|130\.61\.|130\.162\.|"
+    r"132\.145\.|134\.65\.|134\.70\.|137\.131\.|138\.[123]\.|140\.238\.|"
+    r"140\.245\.|141\.14[4-8]\.|143\.47\.|144\.24\.|146\.56\.|147\.154\.|"
+    r"150\.136\.|150\.230\.|152\.67\.|152\.69\.|155\.248\.|158\.101\.|"
+    r"158\.178\.|158\.179\.|168\.75\.|168\.129\.|168\.138\.|169\.144\.|"
+    r"192\.18\.|192\.29\.|193\.122\.|193\.123\.|204\.216\.|207\.211\.|"
+    r"209\.17\.|213\.35\.|217\.142\.|"
+    # Cloudflare
+    r"104\.(?:1[6-9]|2\d|3[01])\.|108\.162\.|141\.101\.|162\.158\.|"
+    r"172\.(?:6[4-9]|7[01])\.|173\.245\.|"
+    # Alibaba Cloud
+    r"8\.2(?:09|10|11|12|13|14|15|16|17|18|19)\.|"
+    r"47\.(?:7[4-9]|8\d|9\d|10\d|11[0-7]|23[5-9]|24\d|25[0-4])\.|"
+    # Selectel, Yandex Cloud, Timeweb
+    r"95\.213\.|188\.120\.|84\.201\.|89\.169\.|51\.250\.|62\.84\.|"
+    r"130\.193\.|158\.160\.|178\.154\.|193\.32\.|217\.28\.|"
+    r"217\.71\.|188\.225\.|194\.58\.|"
+           # прочий хостинг, замеченный в логах (69.5.169.x)
+           r"69\.5\.169\."
+    r")"
+)
+
+# Страницы, которые не считаются «содержательными»: главная и служебный трек.
+_NOT_CONTENT = ("/", "/index.html", "/index.htm", "/api/track")
+
+
+def _is_cloud(ip: str) -> bool:
+    """Адрес из облачной сети, где чаще ходят боты, а не живые люди."""
+    return bool(_RE_CLOUD.match((ip or "").strip()))
+
+
+def _has_content(pages: Counter) -> bool:
+    """Был ли гость на странице с текстом (статья, тарифы, лендинг)."""
+    return any(p and p not in _NOT_CONTENT for p in pages)
+
 
 def _empty_stats() -> dict:
     """Накопитель событий одного cid."""
@@ -84,6 +156,7 @@ def _empty_stats() -> dict:
         "events": Counter(), "dates": set(), "daily": Counter(),
         "sources": Counter(), "devices": Counter(), "tabs": Counter(),
         "click_targets": Counter(), "paths": Counter(),
+        "camps": Counter(), "refs": Counter(), "visit_pages": Counter(),
         "ips": [], "ua": "", "uid": "", "first": "", "last": "",
         "last_cid": "",
     }
@@ -118,6 +191,12 @@ def _collect(events: list[dict], today_iso: str) -> dict[str, dict]:
                 s["sources"][row["src"]] += 1
             if row.get("dev"):
                 s["devices"][row["dev"]] += 1
+            if row.get("utm"):
+                s["camps"][row["utm"]] += 1
+            if row.get("ref"):
+                s["refs"][row["ref"]] += 1
+            if row.get("path"):
+                s["visit_pages"][row["path"]] += 1
         ip = row.get("ip")
         if ip and (not s["ips"] or s["ips"][-1] != ip):
             s["ips"].append(ip)
@@ -157,6 +236,9 @@ def _merge(stats: dict[str, dict], cids: set[str]) -> dict:
         out["tabs"].update(s["tabs"])
         out["click_targets"].update(s["click_targets"])
         out["paths"].update(s["paths"])
+        out["camps"].update(s["camps"])
+        out["refs"].update(s["refs"])
+        out["visit_pages"].update(s["visit_pages"])
         for ip in s["ips"]:
             if ip not in seen_ips:
                 seen_ips.add(ip)
@@ -207,7 +289,8 @@ def _net(ip: str) -> str:
 
 
 def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
-                ip: str = "", clicks: int = 0, visits: int = 0) -> str:
+                ip: str = "", clicks: int = 0, visits: int = 0,
+                content: bool = False) -> str:
     """Кто гость: человек, бот, ИИ, сканер или неизвестно.
 
     У одного IP может быть несколько User-Agent (сканер крутит список,
@@ -219,6 +302,8 @@ def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
     (compatible)», «Windows NT 7_1_2»), по нереалистично старой ОС, по
     тому, что с одного IP ходит больше одного браузера, или по поведению:
     сканер зашёл и ушёл — ни одного клика. Живой человек тыкает.
+    Облачный адрес без кликов и без захода на страницы с текстом — тоже
+    шум (боты и сканеры из AWS, Google Cloud, DigitalOcean и т.п.).
     """
     kinds = {analytics.ua_kind(u) for u in uas}
     # Известный бот или ИИ важнее всего остального: строка узнаётся.
@@ -246,6 +331,11 @@ def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
     # открывает страницу и уходит. Заходы повторные (2+) не считаем: живой
     # человек мог вернуться и просто почитать, а не тыкать.
     if clicks == 0 and visits <= 1:
+        return "scanner"
+    # Облачный адрес, ни одного клика и только главная — это бот или сканер,
+    # даже если заходов несколько. Живой человек за VPN хотя бы раз нажмёт
+    # кнопку или откроет статью (тогда content=True и он остаётся человеком).
+    if clicks == 0 and not content and _is_cloud(ip):
         return "scanner"
     return "human"
 
@@ -439,6 +529,9 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
                 for (el, tab), n in agg["click_targets"].most_common(40)],
             "tabs": _list(agg["tabs"], "tab"),
             "sources": _list(agg["sources"], "src"),
+            "campaigns": _list(agg["camps"], "utm", 10),
+            "refs": _list(agg["refs"], "ref", 10),
+            "visit_pages": _list(agg["visit_pages"], "path", 10),
             "devices": _list(agg["devices"], "dev"),
             "paths": _list(agg["paths"], "path", 10),
             "events": dict(agg["events"]),
@@ -483,8 +576,10 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         # вывод делается по ним всем, а не по последнему.
         uas = sorted({stats[c]["ua"] for c in cids if stats[c]["ua"]})
         last_ip = agg["ips"][-1] if agg["ips"] else ""
+        content = _has_content(agg["visit_pages"])
         kind = _kind_guest(uas, ua_per_net, last_ip,
-                           clicks=agg["clicks"], visits=agg["visits"])
+                           clicks=agg["clicks"], visits=agg["visits"],
+                           content=content)
         dates = set(agg["dates"])
         if frm and (not dates or max(dates) < frm):
             continue
@@ -534,11 +629,15 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
                 for (el, tab), n in agg["click_targets"].most_common(40)],
             "tabs": _list(agg["tabs"], "tab"),
             "sources": _list(agg["sources"], "src"),
+            "campaigns": _list(agg["camps"], "utm", 10),
+            "refs": _list(agg["refs"], "ref", 10),
+            "visit_pages": _list(agg["visit_pages"], "path", 10),
             "devices": _list(agg["devices"], "dev"),
             "paths": _list(agg["paths"], "path", 10),
             "events": dict(agg["events"]),
             "orders": order_list[:20],
             "child": False,
+            "content": content,
             **money,
         }
         guest_all.append(row)

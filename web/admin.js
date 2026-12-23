@@ -31,7 +31,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
 
 const SRC_NAMES = { vk: "ВКонтакте", tg: "Telegram", yandex: "Яндекс",
   google: "Google", direct: "Прямой заход", other: "Другие сайты",
-  school: "Школа" };
+  school: "Школа", share: "Поделились" };
 const TAB_NAMES = { profile: "Профиль", tests: "Тесты", portrait: "Портрет",
   professions: "Профессии", people: "Люди", matrix: "Матрица", cosmos: "Космос" };
 
@@ -1058,6 +1058,23 @@ function rowVisitorDetail(u) {
         `<span class="tag">${esc(SRC_NAMES[s.src] || s.src)} <b>${
           fmt(s.n)}</b></span>`).join("")}</div>`
     : `<span class="muted">—</span>`;
+  // Кампании (utm_source/utm_medium/utm_campaign) и ref: по ним видно, какая
+  // реклама, пост или партнёрская ссылка привели человека.
+  const camps = u.campaigns || [];
+  const campHtml = camps.length
+    ? `<div class="chips" style="margin-top:8px">${camps.map((c) =>
+        `<span class="tag">${esc(c.utm)} <b>${fmt(c.n)}</b></span>`).join("")}</div>`
+    : "";
+  const refs = u.refs || [];
+  const refHtml = refs.length
+    ? `<div class="chips" style="margin-top:8px">${refs.map((r) =>
+        `<span class="tag">ref: ${esc(r.ref)} <b>${fmt(r.n)}</b></span>`).join("")}</div>`
+    : "";
+  const vpages = u.visit_pages || [];
+  const pagesHtml = vpages.length
+    ? `<div class="chips" style="margin-top:8px">${vpages.map((p) =>
+        `<span class="tag">${esc(p.path)} <b>${fmt(p.n)}</b></span>`).join("")}</div>`
+    : `<span class="muted">—</span>`;
   const devNames = { phone: "телефон", tablet: "планшет", desktop: "компьютер" };
   const devHtml = (u.devices || []).length
     ? `<div class="chips">${u.devices.map((d) =>
@@ -1092,6 +1109,8 @@ function rowVisitorDetail(u) {
         <h4>Визиты по дням</h4>
         ${visitRows.join("")}
         <div style="margin-top:8px">${dailyHtml}</div>
+        <h4 style="margin-top:12px">Страницы</h4>
+        ${pagesHtml}
         <h4 style="margin-top:12px">События</h4>
         ${evHtml}
       </div>
@@ -1104,6 +1123,8 @@ function rowVisitorDetail(u) {
       <div>
         <h4>Источники и устройства</h4>
         ${srcHtml}
+        ${campHtml}
+        ${refHtml}
         <div style="margin-top:8px">${devHtml}</div>
         <h4 style="margin-top:12px">Оплаты</h4>
         ${moneyRows.join("")}

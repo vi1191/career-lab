@@ -45,7 +45,9 @@ EVENTS = {"visit", "tab", "test", "buy_click", "pay", "signup", "export",
           "click"}
 
 # Метки источников: короткие, чтобы не раздувать журнал.
-SOURCES = {"vk", "tg", "yandex", "google", "direct", "other", "school"}
+# «share» — переход по ссылке, которой человек поделился (кнопка «Поделиться»).
+SOURCES = {"vk", "tg", "yandex", "google", "direct", "other", "school",
+           "share"}
 
 TABS = {"profile", "tests", "portrait", "professions", "people",
         "matrix", "cosmos", "plans"}
@@ -95,6 +97,9 @@ def _append(line: str, when: datetime | None = None):
 _FIELDS = {
     "src": 40, "dev": 40, "tab": 40, "id": 40, "from": 40, "to": 40,
     "days": 40, "ip": 45, "ua": 200, "uid": 12, "path": 100, "el": 80,
+    # Метка кампании из адреса: utm_source/utm_medium/utm_campaign одной
+    # строкой и ref (кто поделился ссылкой или откуда перешли).
+    "utm": 160, "ref": 80,
 }
 
 
@@ -271,6 +276,16 @@ def summary(days: int = 30) -> dict:
     sources = [{"src": k, "people": v}
                for k, v in src_counts.most_common()]
 
+    # Кампании: первый заход человека с utm-меткой за период. Нужно, чтобы
+    # сравнивать между собой рекламу, посты и партнёрские ссылки.
+    first_camp = {}
+    for r in visits:
+        if r["cid"] not in first_camp and r.get("utm"):
+            first_camp[r["cid"]] = r["utm"]
+    camp_counts = Counter(first_camp.values())
+    campaigns = [{"utm": k, "people": v}
+                 for k, v in camp_counts.most_common()]
+
     devices = Counter(_device(r.get("dev", "")) for r in visits)
 
     # Воронка: сколько людей дошло до каждого шага.
@@ -329,6 +344,7 @@ def summary(days: int = 30) -> dict:
         },
         "series": series,
         "sources": sources,
+        "campaigns": campaigns,
         "devices": [{"name": k, "people": v} for k, v in devices.most_common()],
         "funnel": funnel,
         "tabs": tab_rows,

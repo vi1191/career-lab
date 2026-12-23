@@ -192,12 +192,22 @@ SOURCE_HOSTS = (
 )
 
 
+# Метки utm_source, которые узнаём в адресе. Сравниваем по вхождению, а не
+# по первому слову домена: иначе «t.me» ловил бы любую метку с буквой «t».
+_UTM_SOURCES = (
+    ("vk", "vk"), ("vkontakte", "vk"), ("tg", "tg"), ("telegram", "tg"),
+    ("yandex", "yandex"), ("google", "google"), ("direct", "direct"),
+    ("share", "share"), ("school", "school"),
+)
+
+
 def _source_of(referer: str, host: str, utm: str) -> str:
     if utm:
-        for needle, name in SOURCE_HOSTS:
-            if needle.split(".")[0] in utm:
+        u = utm.strip().lower()
+        for needle, name in _UTM_SOURCES:
+            if needle in u:
                 return name
-        return "other" if utm != "direct" else "direct"
+        return "other"
     if not referer:
         return "direct"
     ref = referer.lower()
@@ -207,6 +217,25 @@ def _source_of(referer: str, host: str, utm: str) -> str:
         if needle in ref:
             return name
     return "other"
+
+
+def _utm_of(query: dict) -> str:
+    """Метка кампании из адреса одной строкой: utm_source/utm_medium/utm_campaign.
+
+    Пустые части пропускаем, всё вместе обрезаем до 160 символов — это предел
+    поля utm в журнале аналитики.
+    """
+    parts = []
+    for key in ("utm_source", "utm_medium", "utm_campaign"):
+        value = (query.get(key) or [""])[0].strip()
+        if value:
+            parts.append(value[:60])
+    return "/".join(parts)[:160]
+
+
+def _ref_of(query: dict) -> str:
+    """Кто поделился ссылкой или откуда пришли: ?ref=... (до 80 символов)."""
+    return (query.get("ref") or [""])[0].strip()[:80]
 
 
 def _device_of(user_agent: str) -> str:
@@ -435,7 +464,17 @@ PAGES = {
     "/kuda": "/faq.html",
     "/matrica-professii": "/matrica-professii.html",
     "/landing": "/landing.html",
+    # Поисковые страницы под конкретные запросы: «кем стать после 9/11
+    # класса», «профессии для интровертов», «сменить профессию».
+    "/kuda-9-klass": "/kuda-9-klass.html",
+    "/kuda-11-klass": "/kuda-11-klass.html",
+    "/professii-dlya-introvertov": "/professii-dlya-introvertov.html",
+    "/smena-professii": "/smena-professii.html",
 }
+
+# Публичные HTML-страницы, на которых считается визит: главная и всё из PAGES.
+# Консоль (/admin) сюда не входит — её заходы владельца не статистика.
+_VISIT_PAGES = {"/index.html", *PAGES.values()}
 
 
 
@@ -979,6 +1018,8 @@ class Handler(BaseHTTPRequestHandler):
         referer = self.headers.get("Referer") or ""
         utm = (query.get("utm_source") or [""])[0]
         src = _source_of(referer, self.server.server_name, utm)
+        camp = _utm_of(query)
+        ref = _ref_of(query)
         dev = _device_of(self.headers.get("User-Agent") or "")
         cookie = None
         if not cid or not analytics.valid_cid(cid):
@@ -996,6 +1037,8 @@ class Handler(BaseHTTPRequestHandler):
             user = self._user()
             if not accounts.is_owner(user):
                 analytics.record("visit", cid, src=src, dev=dev,
+                                 utm=camp, ref=ref,
+                                 path=(self.path or "").split("?", 1)[0],
                                  ip=self._ip(),
                                  ua=self.headers.get("User-Agent") or "",
                                  uid=(user or {}).get("id") or "")
@@ -1477,10 +1520,11 @@ class Handler(BaseHTTPRequestHandler):
         if path in PAGES:
             path = PAGES[path]
 
-        # Визит считаем на сервере, при выдаче главной страницы: так заход
-        # виден даже у человека с отключённым JavaScript или блокировщиком.
+        # Визит считаем на сервере, при выдаче любой публичной HTML-страницы:
+        # так заход виден даже у человека с отключённым JavaScript или
+        # блокировщиком, а UTM-метка из адреса не теряется при переходах.
         extra = []
-        if path == "/index.html":
+        if path in _VISIT_PAGES:
             _, cookie = self._visitor(query)
             if cookie:
                 extra = [("Set-Cookie", cookie)]
@@ -2003,6 +2047,7 @@ class Handler(BaseHTTPRequestHandler):
                                  src=data.get("src"), tab=data.get("tab"),
                                  id=data.get("id"), el=data.get("el"),
                                  path=data.get("path"),
+                                 utm=data.get("utm"), ref=data.get("ref"),
                                  ip=self._ip(),
                                  ua=self.headers.get("User-Agent") or "",
                                  uid=(user or {}).get("id") or "")

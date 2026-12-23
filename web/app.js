@@ -143,8 +143,28 @@ function download(url) {
 // на другую страницу и не оставляет в журнале оборванных запросов. Если
 // браузер старый — обычный fetch, тоже молча. props — дополнительные поля
 // события (например, куда кликнули: el).
+// Метка кампании из адреса страницы: utm_source/utm_medium/utm_campaign одной
+// строкой и ref (кто поделился ссылкой). Нужна, чтобы события вкладок, тестов
+// и кликов знали, из какой рекламы или от какого партнёра пришёл человек.
+function campaignParams() {
+  const out = {};
+  try {
+    const q = new URLSearchParams(location.search);
+    const parts = [];
+    for (const key of ["utm_source", "utm_medium", "utm_campaign"]) {
+      const v = (q.get(key) || "").trim();
+      if (v) parts.push(v.slice(0, 60));
+    }
+    if (parts.length) out.utm = parts.join("/").slice(0, 160);
+    const ref = (q.get("ref") || "").trim();
+    if (ref) out.ref = ref.slice(0, 80);
+  } catch (_) { /* старый браузер */ }
+  return out;
+}
+
 function track(ev, tab, props) {
-  const body = Object.assign({ ev, tab, path: location.pathname }, props || {});
+  const body = Object.assign(
+    { ev, tab, path: location.pathname }, campaignParams(), props || {});
   const payload = JSON.stringify(body);
   try {
     if (navigator.sendBeacon) {
@@ -2409,10 +2429,12 @@ async function openFamilyProfile(id) {
 // на компьютере — копируем ссылку и говорим об этом. Ссылка ведёт на главную:
 // личный профиль и параметры в адрес не попадают.
 function shareApp() {
-  const url = location.origin + "/";
+  // Ссылка с меткой: в консоли видно, сколько людей пришло по кнопке
+  // «Поделиться». ref=share отличает её от других ссылок с utm_source=share.
+  const url = location.origin + "/?utm_source=share&utm_medium=button&ref=share";
   const data = {
-    title: "Career Lab — портрет, профессии и космос",
-    text: "Профиль по дате рождения и тестам: сильные стороны, подходящие профессии и настоящая карта неба.",
+    title: "Профориентация онлайн — тесты и выбор профессии | Career Lab",
+    text: "Профориентация онлайн: тесты, портрет по дате рождения, 645 профессий с процентом совпадения и матрица судьбы. Бесплатно и без регистрации.",
     url,
   };
   const copy = () => {

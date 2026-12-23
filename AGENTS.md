@@ -58,8 +58,9 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «Матрица судьбы и профессия» (SEO, адрес `/matrica-professii`) | `web/matrica-professii.html` — таблица 22 арканов — сильные стороны — направления — примеры профессий; стили — `web/style.css` (`.arcTable`), аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
+| Поисковые страницы под запросы: `/kuda-9-klass` (кем стать после 9 класса), `/kuda-11-klass` (после 11 класса), `/professii-dlya-introvertov`, `/smena-professii` | `web/kuda-9-klass.html`, `web/kuda-11-klass.html`, `web/professii-dlya-introvertov.html`, `web/smena-professii.html`; маршруты — `PAGES` в `app.py`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml`, ссылки — подвал главной и `/kuda` |
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
-| Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
+| Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html`, `web/kuda-9-klass.html`, `web/kuda-11-klass.html`, `web/professii-dlya-introvertov.html`, `web/smena-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
 | Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 8 фаз Луны, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, MOON_PHASE_TRAITS, PLANET_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, YINYANG_TRAITS, SEASON_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), подводки портрета в `core/portrait.py` (ZODIAC_LEAD, ANIMAL_LEAD), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
@@ -74,8 +75,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
 | Ранняя вкладка консоли до первой отрисовки (без вспышки «Обзора» при F5) | `web/admin_early.js` — синхронно в `<head>`, стиль снимает showTab в `web/admin.js` |
-| Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС или больше трёх разных UA с одной /24); интерфейс — `web/admin.js`; период `today`/`week`/`month`/`year` — `app.py` (`/api/admin/visitors`) |
-| Журнал событий посещений (визиты, клики, источники) | `core/analytics.py` (`record`, `read_all`, `ua_kind`) |
+| Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС, больше трёх разных UA с одной /24 или облачный адрес без кликов и без захода на страницы с текстом); интерфейс — `web/admin.js`; период `today`/`week`/`month`/`year` — `app.py` (`/api/admin/visitors`) |
+| Журнал событий посещений (визиты, клики, источники, utm-метки, страницы) | `core/analytics.py` (`record`, `read_all`, `ua_kind`, `summary`) |
 | Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
 | Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` — `list_payments`, `snapshot` |
@@ -117,7 +118,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`, пометка тестового заказа при `KL_TEST_PRICE`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid`, `read_all` (все заказы за всё время), `latest_state` (последнее состояние каждого заказа); комиссия: `fee_rate` (ставка из файла `fees.json` в папке данных), `set_fee_rate`, `fee_of` (округление вверх до рубля), `net_of` («на руки») |
 | `core/visitors.py` | `build` (сводная таблица посетителей: аккаунты + гости, клики, оплаты, тип человек/бот/ИИ), `KIND_LABELS` |
-| `core/analytics.py` | `record` (событие visit/tab/test/click/buy_click/pay/signup/export с ip, ua, uid), `read_all` (все события), `ua_kind` (бот/ИИ/человек), `summary` |
+| `core/analytics.py` | `record` (событие visit/tab/test/click/buy_click/pay/signup/export с ip, ua, uid, utm, ref), `read_all` (все события), `ua_kind` (бот/ИИ/человек), `summary` (с `campaigns`) |
 | `core/audience.py` | `summary` (взрослые и дети раздельно, регистрации по дням, взрослые без оплаты), `LOW_CONVERSION` (порог тревоги) |
 | `core/alerts.py` | `expiring`, `abandoned`, `alerts` (включая тревогу «взрослые приходят, но не платят»), `feed`, `overview` (деньги с комиссией, `audience`) |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
@@ -146,7 +147,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
-| Утилиты | `apiFail`, `notify`, `download`, `track`, `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight`, `esc` (полное экранирование текста), `shareApp` (кнопка «Поделиться приложением») |
+| Утилиты | `apiFail`, `notify`, `download`, `track`, `campaignParams` (utm/ref из адреса для событий), `bindClickTracking`, `tip`, `tipSpan`, `initTooltips`, `g`, `syncTopbarHeight`, `esc` (полное экранирование текста), `shareApp` (кнопка «Поделиться приложением») |
 
 `web/account.js` (~1430 строк, подключается после `app.js`; наружу — `window.Account`, конец файла зовёт `initTooltips` и `boot`):
 
@@ -398,16 +399,20 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   Цена в статичном HTML пишется меткой `__PRICE_ADULT__` / `__PERMONTH_ADULT__`
   (заполняет `_inject_prices`), а не числом: на `/kuda` число разойтись с
   витриной, особенно при `KL_TEST_PRICE=1`.
-- На `/kuda` (файл `web/faq.html`) и `/matrica-professii`
-  (`web/matrica-professii.html`) вопросы в разметке `FAQPage` обязаны
-  совпадать по тексту и порядку с видимыми `<summary>`: поисковик строит
-  сниппет из разметки, и расхождение с тем, что видит человек, — обман.
+- На `/kuda` (файл `web/faq.html`), `/matrica-professii`
+  (`web/matrica-professii.html`) и четырёх новых поисковых страницах
+  (`/kuda-9-klass`, `/kuda-11-klass`, `/professii-dlya-introvertov`,
+  `/smena-professii`) вопросы в разметке `FAQPage` обязаны совпадать по
+  тексту и порядку с видимыми `<summary>`: поисковик строит сниппет из
+  разметки, и расхождение с тем, что видит человек, — обман.
   Аккордеон — в `web/faq.js`, отдельным файлом: CSP не пропускает
   inline-скрипты, а новый файл обязан быть в `_ASSET_FILES` в `app.py`.
 - Лендинг под рекламу `/landing` (`web/landing.html`, маршрут в `PAGES`) — короткий
-  оффер для Директа: шаги, бейджи, цены и FAQ. Цены — метками `__PRICE_ADULT__` /
-  `__PRICE_FAMILY__`, вопросы `FAQPage` совпадают с видимыми `<summary>`. Поисковые
-  `/kuda` и `/matrica-professii` остаются отдельными: их тексты сюда не дублируем.
+  оффер для Директа: шаги, бейджи, цены, два скриншота результата (`web/img/
+  demo-portrait.jpg`, `demo-professions.jpg`, блок `.lpShots`) и FAQ. Цены —
+  метками `__PRICE_ADULT__` / `__PRICE_FAMILY__`, вопросы `FAQPage` совпадают с
+  видимыми `<summary>`. Поисковые `/kuda` и `/matrica-professii` остаются
+  отдельными: их тексты сюда не дублируем.
 - Таблица 22 арканов на `/matrica-professii` собрана из тех же данных, что и
   расчёт: `core.symbols.ARCANA` (паспорт смысла: имя, подпись, смысл, оси),
   его срез `core.birth.ARCANA` (имя и подпись) и `core.traits.ARCANA_TRAITS`
@@ -603,7 +608,9 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   «К рождению» у него появляются.
 - «Поделиться приложением» — кнопка `#shareBtn` в шапке (`shareApp` в
   `web/app.js`): на телефоне системное окно `navigator.share`, на компьютере
-  ссылка копируется в буфер. Ведёт на главную, без личных данных.
+  ссылка копируется в буфер. Ведёт на главную, без личных данных. В ссылке
+  метка `?utm_source=share&utm_medium=button&ref=share`: в консоли видно,
+  сколько людей пришло по «Поделиться» (`analytics.SOURCES` содержит `share`).
 - «У меня есть аккаунт» (`#guestLogin`) живёт в форме под «Показать
   результат», а не в карточке справа; показывается только гостю.
 - Статистика считает только людей: боты, ИИ, сканеры и скрипты (проверки
@@ -618,7 +625,23 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   User-Agent. Поэтому в `visitors.py` сканером считается ещё и браузерный
   UA с нереалистично старой ОС (iOS/Android, которых в 2026 не бывает), битая
   строка («Mozilla/5.0 (compatible)», «Windows NT 7_1_2»), больше одного
-  браузера с одного IP и заход без единого клика. Гости группируются по IP
-  (один IP — один посетитель): сканер не хранит cookie, и каждый заход —
-  новый cid с тем же адресом, по cid такие строки дублировались. Проверка —
-  `tools/check_admin.py` (фильтр «Сканеры», в списке людей их нет).
+  браузера с одного IP и заход без единого клика. Отдельный признак — облачный
+  адрес (`_RE_CLOUD`: Amazon, Google, Microsoft, DigitalOcean, Hetzner, OVH,
+  Oracle, Cloudflare, Alibaba, Selectel, Yandex Cloud, Timeweb): гость без
+  регистрации, без кликов и без захода на страницы с текстом из такой сети —
+  шум, даже если заходов несколько. Живой человек за VPN хотя бы раз нажмёт
+  кнопку или откроет статью (`_has_content` по `visit_pages`). Гости
+  группируются по IP (один IP — один посетитель): сканер не хранит cookie, и
+  каждый заход — новый cid с тем же адресом, по cid такие строки
+  дублировались. Проверка — `tools/check_admin.py` (фильтр «Сканеры», в
+  списке людей их нет).
+- Откуда пришёл человек, видно по трём меткам в журнале (`analytics`):
+  `src` (vk/tg/yandex/google/direct/other/school/share), `utm`
+  (`utm_source/utm_medium/utm_campaign` из адреса одной строкой) и `ref`
+  (кто поделился ссылкой). Сервер их пишет сам: `_utm_of`/`_ref_of` в
+  `app.py` при визите, `campaignParams` в `web/app.js` — при событиях
+  вкладок, тестов и кликов. Визиты считаются на всех публичных HTML-страницах
+  (`_VISIT_PAGES`: главная и `PAGES`), а не только на `/`, — иначе заходы на
+  `/landing`, `/kuda` и `/matrica-professii` терялись. В консоли: блок
+  «Источники и устройства» в детализации строки и «Страницы» в «Визитах по
+  дням»; `analytics.summary` отдаёт `campaigns`.

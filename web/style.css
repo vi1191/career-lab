@@ -128,7 +128,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 
 /* -------------------------------------------------------- гость и подсказки */
 
-.guestCard h3 { margin-top: 0; }
+.guestCard h1, .guestCard h3 { margin-top: 0; }
 
 /* Первый экран гостя: крупно и коротко, в самую цель. Длинные абзацы
    мелким шрифтом дочитывали немногие (особенно школьники). */
@@ -2719,6 +2719,31 @@ label.check input[type="checkbox"] {
   font-size: 12.5px; font-weight: 600;
 }
 .lpHeroCta { margin: 20px 0 0; }
+.lpShots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin: 14px 0 4px;
+}
+.lpShots figure {
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.lpShots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-bottom: 1px solid var(--line);
+}
+.lpShots figcaption {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
 .lpSteps {
   list-style: none;
   padding: 0;

@@ -99,7 +99,8 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
          "src": "direct", "dev": "desktop", "ip": "9.9.9.2",
          "ua": "Mozilla/5.0 (compatible; GPTBot/1.0)"},
         {"t": now, "cid": "cccccccccccccccc", "ev": "visit",
-         "src": "direct", "dev": "desktop", "ip": "9.9.9.3", "ua": human},
+         "src": "yandex", "dev": "desktop", "ip": "9.9.9.3", "ua": human,
+         "utm": "yandex/cpc/brand", "ref": "partner-1", "path": "/kuda"},
         {"t": now, "cid": "cccccccccccccccc", "ev": "click",
          "src": "direct", "tab": "profile", "ip": "9.9.9.3", "ua": human,
          "el": "button#save «Сохранить профиль»", "path": "/"},
@@ -132,6 +133,23 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
         # входит: настоящий посетитель хоть раз нажимает.
         {"t": now, "cid": "8888888888888888", "ev": "visit",
          "src": "direct", "dev": "desktop", "ip": "9.9.3.1", "ua": human},
+        # Сканер №7: облачный адрес (Amazon) и два захода только на главную
+        # без единого клика. По одному визиту правило «без клика» не
+        # срабатывает, поэтому раньше такой шум попадал в люди.
+        {"t": now, "cid": "9999999999999991", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "35.254.43.230",
+         "ua": human, "path": "/"},
+        {"t": now, "cid": "9999999999999992", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "35.254.43.230",
+         "ua": human, "path": "/"},
+        # Облачный адрес, но живой человек: два захода без кликов, зато
+        # открыл страницы с текстом (/kuda и /landing) — остаётся человеком.
+        {"t": now, "cid": "eeeeeeeeeeeeeeee", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "34.120.5.6",
+         "ua": human, "path": "/kuda"},
+        {"t": now, "cid": "eeeeeeeeeeeeeeef", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "34.120.5.6",
+         "ua": human, "path": "/landing"},
     ]
     # Сканер №1: один IP под четырьмя разными Android-моделями. Сканер не
     # хранит cookie — каждый заход новый cid с тем же адресом, и строки
@@ -383,12 +401,13 @@ def _run(srv: "_harness.Server") -> int:
         # Сканеры: поддельная iOS 13.2.3, «один IP под четырьмя разными
         # Android» (сливаются в одну строку), битая строка
         # «Mozilla/5.0 (compatible)», один IP под двумя браузерами (тоже
-        # одна строка) и заход без клика — в люди не попадают, но видны
-        # по своему фильтру. Censys — это бот, он в фильтре «Боты».
+        # одна строка), заход без клика и облачный адрес без кликов и без
+        # страниц с текстом — в люди не попадают, но видны по своему
+        # фильтру. Censys — это бот, он в фильтре «Боты».
         page.click('#visWho .chip[data-who="scanner"]')
         page.wait_for_timeout(900)
         scanned = page.locator('#visTable tr.visRow').count()
-        check(scanned == 5, f"сканеры видны по своему фильтру ({scanned})")
+        check(scanned == 6, f"сканеры видны по своему фильтру ({scanned})")
         check("сканер" in page.inner_text("#visTable"),
               "тип «сканер» подписан в колонке «Тип»")
         # Один IP под двумя браузерами — одна строка, а не две: сканер
@@ -443,6 +462,37 @@ def _run(srv: "_harness.Server") -> int:
                       for x in items),
               "входы владельца не попадают в таблицу")
 
+        # Кампании и страницы: у гостя из подложенного журнала видны
+        # utm-метка, ref и страницы, а не только источник.
+        fake = next((x for x in items if x.get("cid") == "cccccccccccccccc"),
+                    {})
+        camps = [c.get("utm") for c in (fake.get("campaigns") or [])]
+        refs = [r.get("ref") for r in (fake.get("refs") or [])]
+        pages = [p.get("path") for p in (fake.get("visit_pages") or [])]
+        check("yandex/cpc/brand" in camps and "partner-1" in refs
+              and "/kuda" in pages,
+              f"у гостя видны кампания, ref и страница ({camps}, {refs}, "
+              f"{pages})")
+        # Живой человек с облачного адреса, открывший статью, — не сканер.
+        cloud_human = next((x for x in items
+                            if "34.120.5.6" in (x.get("ips") or [])), {})
+        check(cloud_human.get("kind") == "human",
+              f"облачный адрес со страницей с текстом остаётся человеком "
+              f"({cloud_human.get('kind')})")
+        # Визит считается не только на главной: заход на /kuda с рекламной
+        # меткой пишется в журнал с путём, utm и ref.
+        code, _, kuda_cookie, _ = _harness.call(
+            "/kuda?utm_source=yandex&utm_medium=cpc&utm_campaign=brand"
+            "&ref=partner-1", forwarded="198.51.100.9",
+            headers_extra={"User-Agent": ua}, raw=True)
+        check(code == 200 and "kl_cid=" in kuda_cookie,
+              "заход на /kuda выдал cookie посетителя")
+        ev = _visit_event(srv, _cid_of(kuda_cookie))
+        check(ev.get("path") == "/kuda" and ev.get("src") == "yandex"
+              and ev.get("utm") == "yandex/cpc/brand"
+              and ev.get("ref") == "partner-1",
+              f"визит на /kuda записал путь, источник, utm и ref ({ev})")
+
         page.click(f'button.visDel[data-email="{EMAIL}"]')
         page.wait_for_timeout(1200)
         check(EMAIL not in page.inner_text("#visTable"),
@@ -496,6 +546,33 @@ def admin_cookie(page) -> str:
     """Куки консоли из браузера: второй вход не нужен."""
     jar = page.context.cookies()
     return "; ".join(f"{c['name']}={c['value']}" for c in jar)
+
+
+def _cid_of(cookie: str) -> str:
+    """Номер посетителя kl_cid из строки Set-Cookie."""
+    for part in (cookie or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == "kl_cid":
+            return value
+    return ""
+
+
+def _visit_event(srv: "_harness.Server", cid: str) -> dict:
+    """Последнее событие визита гостя с таким cid в журнале аналитики."""
+    month = datetime.now().strftime("%Y-%m")
+    path = os.path.join(srv.dir, "analytics", f"events-{month}.jsonl")
+    found: dict = {}
+    if not cid or not os.path.exists(path):
+        return found
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get("ev") == "visit" and r.get("cid") == cid:
+                found = r
+    return found
 
 
 if __name__ == "__main__":
