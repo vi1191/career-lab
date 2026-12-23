@@ -2337,9 +2337,19 @@ class Handler(BaseHTTPRequestHandler):
                 # anchors / learning и школьные riasec_k0 / k1 / k2 отличаются
                 # только ключом, поэтому ветвления по имени больше нет.
                 known = testbank.bank()
+                # Набор по возрасту проверяем и здесь, а не только при выдаче
+                # банка: иначе школьник мог бы сохранить взрослый тест прямым
+                # POST в обход интерфейса (банк в браузере — не защита).
+                allow = None
+                user = self._user()
+                if MULTIUSER and user and not accounts.is_owner(user):
+                    age = _age_from(user.get("birth_date") or "")
+                    allow = _kid_tests_for(age) if _is_kid(age) else ADULT_TESTS
                 for key, payload in data.items():
                     if key not in known:
                         continue
+                    if allow is not None and key not in allow:
+                        return self._error("этот тест не входит в набор по возрасту", 403)
                     # null — сброс результата: тест убирается из анкеты, и
                     # черты пересчитываются заново, как будто его не проходили.
                     # Иначе сбросить старый снимок было нечем: POST только

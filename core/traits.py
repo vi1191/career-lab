@@ -55,7 +55,7 @@ PLANET_WEIGHT = 0.25
 # сводку. Миграция storage.migrate_traits пересчитывает их по текущим
 # правилам, сверяясь с этой меткой. Меняйте число вместе с формулой, иначе
 # миграция не сработает.
-TRAITS_VERSION = 4
+TRAITS_VERSION = 5
 
 # Имена слоёв для человека. Ключи — внутренние метки из build_traits, а
 # значения идут в текст портрета: «один слой (riasec) говорит 22» читается
@@ -373,9 +373,16 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
     # Symbolic layers
     for key in ("day", "month", "year", "karma", "center", "comfort", "career", "money"):
         add("матрица", ARCANA_TRAITS.get(matrix[key], {}))
-    for t in matrix.get("talents", []):
+    # Таланты: talents[0] — это день (уже добавлен выше), берём только второй.
+    talents = matrix.get("talents") or []
+    for t in talents:
+        if t == matrix.get("day"):
+            continue
         add("матрица", ARCANA_TRAITS.get(t, {}))
-    for v in matrix.get("ancestral", {}).values():
+    # Родовые линии: father_female — это money (уже добавлен выше), берём три.
+    for k, v in (matrix.get("ancestral") or {}).items():
+        if k == "father_female":
+            continue
         add("матрица", ARCANA_TRAITS.get(v, {}))
 
     for pos in ("sun", "moon", "asc", "mc"):

@@ -367,9 +367,21 @@ def season_of(animal: str) -> str:
     return SEASONS_BY_ANIMAL.get(animal, "")
 
 
-def chinese(d: date) -> dict:
-    cny = chinese_new_year(d.year)
-    y = d.year if d >= cny else d.year - 1
+def chinese(d: date, hh: int | None = None, mm: int | None = None,
+            utc: float | None = None) -> dict:
+    """Китайский год по дате рождения.
+
+    Если переданы время и часовой пояс, дата переводится в пекинское время
+    (UTC+8): китайский календарь привязан к Пекину, и родившийся, например,
+    28 января в Москве вечером по Пекину может быть уже в следующем году.
+    Без времени и пояса (например, для даты на небе) берётся переданная дата.
+    """
+    eff = d
+    if hh is not None and utc is not None:
+        jd = julian_day(d, (hh or 0) + (mm or 0) / 60.0 - float(utc))
+        eff = jd_to_date(jd + 8 / 24)
+    cny = chinese_new_year(eff.year)
+    y = eff.year if eff >= cny else eff.year - 1
     stem = (y - 4) % 10
     branch = (y - 4) % 12
     return {

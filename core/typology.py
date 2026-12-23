@@ -49,7 +49,9 @@ def _axes_map(prof: dict) -> dict:
 
 
 def _mean(vals: list) -> float:
-    vals = [float(v) for v in vals if v]
+    # Ноль — настоящее значение шкалы (все ответы «1»), а не пропуск:
+    # раньше `if v` выбрасывал 0, и RIASEC=0 превращался в «середину» 50.
+    vals = [float(v) for v in vals if v is not None]
     return sum(vals) / len(vals) if vals else 50.0
 
 
@@ -73,19 +75,20 @@ def signals(prof: dict) -> dict[str, dict[str, Any]]:
         return ax.get(key, 50)
 
     # --- Темп: измеренные шкалы перекрывают символику
-    temp_measured = [v for v in (lr.get("speed"), tp.get("mo")) if v]
+    temp_measured = [v for v in (lr.get("speed"), tp.get("mo")) if v is not None]
     temp = _pole(temp_measured + [g("risk"), g("physical"), g("communication")],
                  [], bool(temp_measured))
 
     # --- Сила: нервная система и эмоциональная устойчивость
-    force_measured = [v for v in (tp.get("fo"), tp.get("eq")) if v]
-    if bf.get("N"):
+    force_measured = [v for v in (tp.get("fo"), tp.get("eq")) if v is not None]
+    if bf.get("N") is not None:
         force_measured.append(100 - int(bf["N"]))
     force = _pole(force_measured + [g("stability"), g("leadership")],
                   [], bool(force_measured))
 
     # --- Способность: обучаемость, точность, скорость
-    ability_measured = [v for v in (lr.get("score"), lr.get("accuracy")) if v]
+    ability_measured = [v for v in (lr.get("score"), lr.get("accuracy"))
+                        if v is not None]
     ability = _pole(ability_measured + [g("learning"), g("analysis")],
                     [], bool(ability_measured))
 

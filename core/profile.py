@@ -158,7 +158,7 @@ def build(data: dict) -> dict:
     mat = matrix_of_destiny(d)
     sky = celestial(d, hh, mm, utc, lat, lon)
     sky_sens = ascendant_sensitivity(d, hh, mm, utc, lat, lon)
-    ch = chinese(d)
+    ch = chinese(d, hh, mm, utc)
     nm = name_build(name)
     gender = (data.get("gender") or nm.get("gender") or "male").lower()
     if gender not in ("male", "female"):
@@ -246,17 +246,20 @@ def recompute_traits(prof: dict) -> dict:
     # сезона. Формулы от даты не зависят от весов, поэтому недостающие поля
     # добираем по дате рождения — иначе после миграции старые анкеты
     # считались бы по неполной карте, а новые по полной.
+    # Китайский год пересчитываем всегда: он теперь зависит от времени и
+    # пояса (дата по Пекину), а старые анкеты хранят год «по календарной
+    # дате» — для родившихся в начале года это другой год.
     b = prof.get("birth") or {}
-    if b.get("date") and ("mercury" not in sky or "season" not in ch):
+    if b.get("date"):
         try:
             d = date.fromisoformat(b["date"])
             hh, mm = _parse_time(b.get("time") or "")
+            utc = float(b.get("utc") or 0)
             if "mercury" not in sky:
-                sky = celestial(d, hh, mm, float(b.get("utc") or 0),
+                sky = celestial(d, hh, mm, utc,
                                 float(b.get("lat") or 55.7558),
                                 float(b.get("lon") or 37.6173))
-            if "season" not in ch:
-                ch = chinese(d)
+            ch = chinese(d, hh, mm, utc)
         except (ValueError, TypeError):
             pass
 

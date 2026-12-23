@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -63,6 +64,24 @@ def api(path, payload=None, token=None):
         return json.loads(r.read().decode())
 
 
+def api_code(path, payload=None, token=None):
+    """(код, тело) — не бросать на 4xx/5xx, а возвращать ответ."""
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{PORT}{path}",
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Content-Type": "application/json",
+                 "Cookie": f"kl_session={token}"} if token else
+        {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode())
+        except Exception:
+            return e.code, {}
+
+
 def main() -> int:
     fails: list[str] = []
 
@@ -99,6 +118,26 @@ def main() -> int:
         check("сервер отдаёт школьнику только детские наборы",
               sorted(bank_kid.keys()) == ["riasec_k1", "riasec_k2"],
               str(sorted(bank_kid.keys())))
+
+        # POST .../tests: банк в браузере — не защита. Прямой POST взрослого
+        # теста школьнику должен отклоняться сервером (403), а школьный —
+        # сохраняться.
+        st, prof = api_code("/api/profiles", {"name": "Миша",
+                                              "date": "2015-11-11",
+                                              "time": "12:00",
+                                              "place": "Москва"}, token=token)
+        pid = (prof or {}).get("id")
+        check("анкета школьника создана", st == 200 and bool(pid), f"код {st}")
+        if pid:
+            st, r = api_code(f"/api/profiles/{pid}/tests",
+                             {"bigfive": [3] * 50}, token=token)
+            check("POST .../tests: взрослый тест школьнику закрыт (403)",
+                  st == 403, f"код {st}")
+            st, r = api_code(f"/api/profiles/{pid}/tests",
+                             {"riasec_k1": [3] * 30}, token=token)
+            check("POST .../tests: школьный набор сохраняется",
+                  st == 200 and "riasec_k1" in (r or {}).get("saved_tests", []),
+                  f"код {st}")
 
         # Второй ребёнок: 7 лет (1–4 класс). По возрасту положен только
         # младший набор — формулировки про профессии и ЕГЭ ему не по адресу.

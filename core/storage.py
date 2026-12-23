@@ -115,18 +115,23 @@ def migrate_legacy():
 
 
 def migrate_traits() -> int:
-    """Пересчитать traits анкет, сохранённых по старой формуле весов слоёв.
+    """Пересчитать traits и сохранённую «Обучаемость» по текущим формулам.
 
-    Возвращает число обновлённых анкет. Анкета хранит готовые traits; когда
-    веса слоёв меняются (см. traits.TRAITS_VERSION), сохранённые раньше
-    анкеты показывают старую сводку — в портрете и чертах. Здесь они
-    пересчитываются по текущим весам, только производные поля (небо, матрицу
-    и имя не трогаем — они от весов не зависят).
+    Анкета хранит готовые traits и результат теста `learning`; когда веса
+    слоёв или формула скорости меняются (см. traits.TRAITS_VERSION), старые
+    анкеты показывают прежнюю сводку. Здесь они пересчитываются по текущим
+    правилам, только производные поля (небо, матрицу и имя не трогаем — они
+    от весов не зависят).
+
+    «Обучаемость» пересчитывается из сохранённых correct/total/seconds:
+    раньше скорость всегда получалась 50 из-за ловушки в `_pct(25, 4)`,
+    и старые анкеты хранят завышенный score. Пересчёт идемпотентен:
+    повторный запуск даёт тот же результат и ничего не сохраняет.
 
     Ошибка одной анкеты не должна ронять запуск: пропускаем и идём дальше.
-    Миграция однократна: после пересчёта метка traits_v совпадает с текущей.
     """
     from core.profile import recompute_traits
+    from core.tests import rescore_learning
     from core.traits import TRAITS_VERSION
 
     updated = 0
@@ -134,10 +139,22 @@ def migrate_traits() -> int:
         pid = entry["id"]
         try:
             prof = db.load_profile(pid)
-            if not prof or prof.get("traits_v") == TRAITS_VERSION:
+            if not prof:
                 continue
-            db.save_profile(recompute_traits(prof))
-            updated += 1
+            changed = False
+            tests = prof.get("tests") or {}
+            if tests.get("learning"):
+                fixed = rescore_learning(tests["learning"])
+                if fixed != tests["learning"]:
+                    tests["learning"] = fixed
+                    prof["tests"] = tests
+                    changed = True
+            if prof.get("traits_v") != TRAITS_VERSION:
+                prof = recompute_traits(prof)
+                changed = True
+            if changed:
+                db.save_profile(prof)
+                updated += 1
         except Exception:
             continue
     return updated
