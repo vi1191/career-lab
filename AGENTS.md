@@ -52,7 +52,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Эфемериды, горизонт, космос-расчёт | `core/space.py`, `core/cosmos.py`, `core/cosmos_data.py` |
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
 | Липкая панель поиска и направления во вкладке «Профессии» | `web/index.html` (`.profSticky`), стили — `web/style.css` |
-| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
+| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasInterests`), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
@@ -143,7 +143,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasInterests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -166,7 +166,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`; снимает ранний стиль из `admin_early.js`) |
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
-| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
+| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorSrc` (источник перехода в столбце таблицы), `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit` |
@@ -367,7 +367,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   датой рождения. Подбор профессий сравнивает **форму** профиля
   (`_centered_cos` в `core/professions.py`): из осей человека вычитается его
   личное среднее по всем 12, из требований профессии — её личное среднее
-  только по **заполненным** осям; `_SIM_SPAN` = 0,8. Раньше вычиталось
+  только по **заполненным** осям; `_PCT_TOP_MAX` = 97. Раньше вычиталось
   среднее по каталогу, но у людей все оси выше него — и у всех побеждали
   профессии «сильные по всем осям» (Архитектор ПО, Прораб): у миши, Ольги и
   Валерия топ совпадал. Незаполненные оси профессии больше не подставляются
@@ -485,9 +485,14 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   `localStorage` (`careerlab.profTests`), как режим портрета
   (`careerlab.portraitTests`). Параметр `tests=0/1` принимают
   `/api/professions/match` и `/api/professions/compare` (по умолчанию 1,
-  решает `_wants_tests` в `app.py`); без пройденных тестов кнопка «с тестами»
-  выключена с подсказкой — показывать одно и то же под двумя названиями
-  нельзя. Список один: блока-дубля под второй режим нет.
+  решает `_wants_tests` в `app.py`); без теста интересов кнопка «с тестами»
+  выключена с подсказкой — остальные тесты лишь слегка корректируют оси, и два
+  режима давали бы один список, а показывать одно и то же под двумя
+  названиями нельзя (`profileHasInterests`). Список один: блока-дубля под
+  второй режим нет. При смене анкеты фильтр направления сбрасывается
+  (`selectProfile`): он привязан к прошлому человеку и показывал чужой срез
+  («Прораб» у Юлии — остаток фильтра «Строительство»). Проценты — похожесть
+  формы (`_sim_percent`), потолок 97 %, 100 % не показывается.
 - Тесты: результат можно сбросить, а не только пересдать. `POST
   /api/profiles/<id>/tests` с `null` убирает ключ из анкеты и пересобирает
   черты (`resetTest` в `web/tests.js`, кнопка «Сбросить» на пройденной
@@ -642,6 +647,8 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   `app.py` при визите, `campaignParams` в `web/app.js` — при событиях
   вкладок, тестов и кликов. Визиты считаются на всех публичных HTML-страницах
   (`_VISIT_PAGES`: главная и `PAGES`), а не только на `/`, — иначе заходы на
-  `/landing`, `/kuda` и `/matrica-professii` терялись. В консоли: блок
-  «Источники и устройства» в детализации строки и «Страницы» в «Визитах по
-  дням»; `analytics.summary` отдаёт `campaigns`.
+  `/landing`, `/kuda` и `/matrica-professii` терялись. В консоли: столбец
+  «Источник» прямо в таблице посетителей (первая по частоте метка, остальные —
+  «+N» и в подсказке; `visitorSrc`), блок «Источники и устройства» в
+  детализации строки и «Страницы» в «Визитах по дням»; `analytics.summary`
+  отдаёт `campaigns`.

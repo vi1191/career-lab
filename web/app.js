@@ -2363,6 +2363,10 @@ async function selectProfile(id) {
   // может застать «Профессии», «Портрет» или «Тесты». Их данные привязаны
   // к человеку — перечитываем активную вкладку, иначе на экране оставался
   // расчёт предыдущего профиля (выглядело как «у всех одно и то же»).
+  // Фильтр направления — срез прошлого человека: при смене анкеты сбрасываем,
+  // иначе список показывает чужой срез (остаток фильтра от другой анкеты).
+  profDir = "";
+  profFam = "";
   const shown = $$(".view").find((v) => !v.classList.contains("hidden"));
   const view = shown ? shown.id.replace(/^view-/, "") : "";
   if (view === "professions") { initProfessions(); paintTeasers(); }
@@ -3062,7 +3066,7 @@ function showProfModal(m) {
   body.innerHTML = `
     <h3 class="profModalTitle">${esc(m.name)}</h3>
     <div class="profModalMeta">
-      <span class="chip" style="color:#38bdf8">совпадение ${m.score}%</span>
+      <span class="chip" style="color:#38bdf8">похожесть ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
       <span class="chip">оси ${m.axes_score}%${m.riasec_score == null ? "" : ` · interests ${m.riasec_score}%`}</span>
     </div>
@@ -3157,30 +3161,41 @@ function paintMatrixCareerNote() {
 //     отвечают про знакомое и удобное и зависят от настроения.
 // Выбор человека сохраняется (careerlab.profTests), как режим портрета.
 
-function profileHasTests() {
+// Тест интересов (RIASEC) — единственный тест, который заметно меняет
+// подбор: остальные (Биг Файв, темперамент, якоря) лишь слегка корректируют
+// оси. Без теста интересов два режима дают почти один список — показывать
+// одно и то же под двумя названиями нельзя, поэтому «с тестами» выключен.
+const RIASEC_KEYS = ["riasec", "riasec_k1", "riasec_k2", "riasec_k0"];
+
+function profileHasInterests() {
   const t = (state.profile && state.profile.tests) || {};
-  return Object.keys(t).length > 0;
+  return RIASEC_KEYS.some((k) => t[k]);
 }
 
-// Параметр запроса: 1 — считать с тестами, 0 — по дате рождения. Без пройденных
-// тестов «с тестами» ничего не меняет, поэтому режим сам падает в «по дате».
+// Параметр запроса: 1 — считать с тестами, 0 — по дате рождения. Без теста
+// интересов «с тестами» ничего не меняет, поэтому режим сам падает в «по дате».
 function profTestsParam() {
-  return (state.profMode && profileHasTests()) ? 1 : 0;
+  return (state.profMode && profileHasInterests()) ? 1 : 0;
 }
 
-// Кнопка «с тестами» без пройденных тестов выключена с подсказкой — так же,
+// Кнопка «с тестами» без теста интересов выключена с подсказкой — так же,
 // как у портрета: молчаливо показывать одно и то же под двумя названиями
 // нельзя. Подсветка соответствует тому, что реально пришло с сервера.
 function paintProfToggle(full) {
-  const has = profileHasTests();
+  const has = profileHasInterests();
+  // Без теста интересов «с тестами» не работает: подсветка и запрос идут
+  // в режим «по дате», даже если в localStorage сохранено «с тестами».
+  const effective = has ? !!full : false;
   $$("#profModeToggle button").forEach((b) => {
     const wantTests = b.dataset.mode === "1";
     if (wantTests) {
       b.disabled = !has;
       b.classList.toggle("off", !has);
-      b.title = has ? "" : "Сначала пройдите тесты — вкладка «Тесты»";
+      b.title = has
+        ? "Направление задают символы, тесты дают небольшую поправку: формат и темп"
+        : "Сначала пройдите тест интересов — вкладка «Тесты»";
     }
-    b.classList.toggle("on", wantTests === !!full);
+    b.classList.toggle("on", wantTests === effective);
   });
 }
 
