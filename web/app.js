@@ -2363,6 +2363,10 @@ async function selectProfile(id) {
   // может застать «Профессии», «Портрет» или «Тесты». Их данные привязаны
   // к человеку — перечитываем активную вкладку, иначе на экране оставался
   // расчёт предыдущего профиля (выглядело как «у всех одно и то же»).
+  // Фильтр направления — срез прошлого человека: при смене анкеты сбрасываем,
+  // иначе список показывает чужой срез (остаток фильтра от другой анкеты).
+  profDir = "";
+  profFam = "";
   const shown = $$(".view").find((v) => !v.classList.contains("hidden"));
   const view = shown ? shown.id.replace(/^view-/, "") : "";
   if (view === "professions") { initProfessions(); paintTeasers(); }
@@ -2924,6 +2928,10 @@ const AXIS_RU_SHORT = {
   learning: "Обучаемость", stability: "Устойчивость", physical: "Движение",
 };
 
+// Процент — это похожесть формы профиля на форму требований, а не «доля
+// требуемого»: 50 % значит «нейтрально» (профиль не похож на требования и
+// не противоположен им), а не «половина подходит». Это объясняют подсказка
+// (title) у карточки и текст на странице «Профессии».
 function renderProfMatches(matches) {
   const box = $("#profTop");
   profShown = matches;
@@ -2946,7 +2954,7 @@ function renderProfMatches(matches) {
     // сравниваются отклонения от личного среднего, а не абсолютные значения.
     // Это не «доля требуемого», которую человек закрывает.
     const riPart = m.riasec_score == null ? "" : ` ри=${m.riasec_score}%`;
-    return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии (отклонения от личного среднего)">
+    return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии (отклонения от личного среднего). 100 % — полное совпадение, 50 % — нейтрально (не похоже и не противоположно), 0 % — противоположность. Это не доля требований, которую человек закрывает.">
       <div class="profMatchHead">
         <span class="profScore" style="color:${color}">${m.score}%</span>
         <span class="profName">${esc(m.name)}</span>
@@ -3062,7 +3070,7 @@ function showProfModal(m) {
   body.innerHTML = `
     <h3 class="profModalTitle">${esc(m.name)}</h3>
     <div class="profModalMeta">
-      <span class="chip" style="color:#38bdf8">совпадение ${m.score}%</span>
+      <span class="chip" style="color:#38bdf8" title="Похожесть формы профиля на форму требований. 50 % — нейтрально, а не половина. 100 % не бывает: потолок 97 %.">похожесть ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
       <span class="chip">оси ${m.axes_score}%${m.riasec_score == null ? "" : ` · interests ${m.riasec_score}%`}</span>
     </div>
@@ -3168,17 +3176,34 @@ function profTestsParam() {
   return (state.profMode && profileHasTests()) ? 1 : 0;
 }
 
+// Тест интересов (RIASEC) — единственный тест, который заметно меняет подбор
+// (он даёт 40 % итога). Остальные (Биг Файв, темперамент, якоря) лишь слегка
+// корректируют оси (25 % веса). Поэтому режим «с тестами» работает при любых
+// тестах, но без RIASEC подсказываем, чего не хватает: человек проходил тесты
+// и не должен думать, что они не учитываются.
+const RIASEC_KEYS = ["riasec", "riasec_k1", "riasec_k2", "riasec_k0"];
+
+function profileHasInterests() {
+  const t = (state.profile && state.profile.tests) || {};
+  return RIASEC_KEYS.some((k) => t[k]);
+}
+
 // Кнопка «с тестами» без пройденных тестов выключена с подсказкой — так же,
 // как у портрета: молчаливо показывать одно и то же под двумя названиями
 // нельзя. Подсветка соответствует тому, что реально пришло с сервера.
 function paintProfToggle(full) {
   const has = profileHasTests();
+  const hasRi = profileHasInterests();
   $$("#profModeToggle button").forEach((b) => {
     const wantTests = b.dataset.mode === "1";
     if (wantTests) {
       b.disabled = !has;
       b.classList.toggle("off", !has);
-      b.title = has ? "" : "Сначала пройдите тесты — вкладка «Тесты»";
+      b.title = !has
+        ? "Сначала пройдите тесты — вкладка «Тесты»"
+        : hasRi
+          ? "Направление задают символы, тесты дают небольшую поправку: формат и темп"
+          : "Без теста интересов поправка небольшая — пройдите тест интересов во вкладке «Тесты»";
     }
     b.classList.toggle("on", wantTests === !!full);
   });

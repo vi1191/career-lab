@@ -52,7 +52,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Эфемериды, горизонт, космос-расчёт | `core/space.py`, `core/cosmos.py`, `core/cosmos_data.py` |
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
 | Липкая панель поиска и направления во вкладке «Профессии» | `web/index.html` (`.profSticky`), стили — `web/style.css` |
-| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
+| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`, `profileHasInterests` — подсказка про RIASEC), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
@@ -143,7 +143,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -166,7 +166,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`; снимает ранний стиль из `admin_early.js`) |
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
-| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
+| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `visitorSrc` (источник перехода — самая частая метка из `u.sources`), `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit` |
@@ -367,7 +367,9 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   датой рождения. Подбор профессий сравнивает **форму** профиля
   (`_centered_cos` в `core/professions.py`): из осей человека вычитается его
   личное среднее по всем 12, из требований профессии — её личное среднее
-  только по **заполненным** осям; `_SIM_SPAN` = 0,8. Раньше вычиталось
+  только по **заполненным** осям; шкала линейная: `_SIM_SPAN` = 1,0,
+  потолок `_SIM_MAX` = 97 (косинус −1…+1 → 0…97 %, 0 — нейтрально, один
+  процент = одна разница похожести на всём диапазоне). Раньше вычиталось
   среднее по каталогу, но у людей все оси выше него — и у всех побеждали
   профессии «сильные по всем осям» (Архитектор ПО, Прораб): у миши, Ольги и
   Валерия топ совпадал. Незаполненные оси профессии больше не подставляются
@@ -377,7 +379,16 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   мягкий штраф 0,85 + 0,15·доля заполненных осей (с 6 осями из 12 — 0,925;
   отрицательный не штрафуется, иначе процент завышался). Жёсткий штраф
   (корень из доли) занижал профессии с 5–7 осями и поднимал «средние»
-  шаблоны. **Каталог заполнен до 12 осей у всех 645 профессий:** `_fill_axes`
+  шаблоны. Растяжка была ±0,8 — всё выше 0,8 показывалось как 100 %, и у
+  человека набегало по 16 профессий «со 100 %»; теперь шкала честная, а
+  100 % не показывается вовсе.
+  **50 % — нейтрально, а не «половина»:** косинус 0 значит «профиль не
+  похож на требования и не противоположен им». Словесных меток рядом с
+  процентом нет (владелец попросил убрать — не красиво); смысл объясняют
+  подсказка `title` у карточки и текст на странице «Профессии» («50 % —
+  нейтрально, а не „половина подходит“», «100 % не бывает: максимум 97 %»).
+  В модалке профессии слово — «похожесть», а не «совпадение».
+  **Каталог заполнен до 12 осей у всех 645 профессий:** `_fill_axes`
   при сборке каталога дополняет недостающие оси базовым профилем направления
   (`DIRECTION_AXES` — у стройки physical 70, у бухгалтерии detail 85, у
   соцработы empathy 85), а `AXIS_OVERRIDES` точечно правит явные ошибки
@@ -538,7 +549,10 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   Селект анкеты в шапке (`#who`) виден на всех вкладках, поэтому
   `selectProfile` перечитывает активную вкладку («Профессии», «Портрет»,
   «Тесты», «Семья»): иначе на экране оставался расчёт прежнего профиля —
-  выглядело как «у всех людей один и тот же подбор».
+  выглядело как «у всех людей один и тот же подбор». Там же сбрасываются
+  `profDir` и `profFam` — фильтр направления был срезом прошлого человека и
+  показывал чужие профессии (именно это выводило «Прораба» на первое место
+  у Юлии, если до этого смотрели другую анкету в «Строительстве»).
   Раньше классов в `boot()` не хватало: браузер успевал нарисовать «Профиль»
   до загрузки скриптов. Поэтому в `<head>` синхронно подключается
   `web/early.js`: он читает `?show=`/`careerlab.view` и до первой отрисовки

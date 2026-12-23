@@ -738,6 +738,7 @@ function renderAudit() {
 const VIS_COLS = [
   { key: "kind", label: "Тип" },
   { key: "visitor", label: "Посетитель" },
+  { key: "src", label: "Источник" },
   { key: "ip", label: "IP" },
   { key: "visits_today", label: "Сег.", num: true },
   { key: "visits", label: "Входов", num: true },
@@ -794,8 +795,18 @@ function visitorKey(u) {
   return u.key || (u.id != null ? "u" + u.id : "c" + (u.cid || u.email || ""));
 }
 
+// Источник, с которого пришёл человек: самая частая метка из журнала
+// (analytics пишет src на каждом визите). Пустая строка — заход без метки
+// (прямой заход или старый журнал, до меток).
+function visitorSrc(u) {
+  const s = (u.sources || [])[0];
+  if (!s) return "";
+  return SRC_NAMES[s.src] || s.src;
+}
+
 function visitorMatches(u, q) {
-  return [u.name, u.email, u.ip, u.cid, u.kind_label, u.plan_name]
+  return [u.name, u.email, u.ip, u.cid, u.kind_label, u.plan_name,
+    visitorSrc(u)]
     .some((x) => String(x || "").toLowerCase().includes(q));
 }
 
@@ -804,6 +815,7 @@ function visSortValue(u, key) {
     return ((u.name || "") + " " + (u.email || "") + " " + (u.ip || ""))
       .toLowerCase();
   }
+  if (key === "src") return visitorSrc(u).toLowerCase();
   if (key === "kind") return String(u.kind_label || u.kind || "").toLowerCase();
   if (key === "plan") return String(u.plan_name || u.plan || "").toLowerCase();
   const v = u[key];
@@ -966,6 +978,14 @@ const top = (u.click_targets && u.click_targets[0])
   const money = `<span class="${u.paid_sum ? "money" : "muted"}">${
     rub(u.paid_sum || 0)}</span>`;
   const key = esc(visitorKey(u));
+  // Источник перехода — прямо в строке: видно, откуда пришёл человек,
+  // без раскрытия подробностей. Если меток несколько, первая — самая частая.
+  const srcs = u.sources || [];
+  const src = visitorSrc(u);
+  const srcCell = src
+    ? `${esc(src)}${srcs.length > 1 ? ` <span class="muted">+${srcs.length - 1}</span>` : ""}`
+    : "—";
+  const srcTitle = srcs.map((s) => `${SRC_NAMES[s.src] || s.src} ×${s.n}`).join("\n");
   // Удаление: человек просит стереть аккаунт, а сам войти уже не может.
   // Кнопка в строке — чтобы не искать почту в другом поле и не промахнуться.
   const del = u.email
@@ -975,6 +995,7 @@ const top = (u.click_targets && u.click_targets[0])
   return `<tr class="visRow${open ? " open" : ""}" data-key="${key}">
     <td>${kindPill(u)}</td>
     <td class="name">${name}${who}</td>
+    <td class="muted" title="${esc(srcTitle)}">${srcCell}</td>
     <td class="muted">${ipCell}</td>
     <td class="num">${fmt(u.visits_today)}</td>
     <td class="num">${fmt(u.visits)}</td>
