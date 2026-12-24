@@ -102,6 +102,139 @@ DIRECTIONS = [
 ]
 
 # ---------------------------------------------------------------------------
+# Базовый профиль направления — чем дополнить профессию, где ось не задана
+# ---------------------------------------------------------------------------
+#
+# В каталоге у многих профессий описано 6–7 осей из 12. Раньше недостающие
+# подставлялись нейтральными 50 — и выходило, что «прорабу не нужна физическая
+# работа» (у него physical было 35, остальное — 50). Человек с низким
+# physical получал 100 % с прорабом: форма профиля совпадала с формой
+# профессии по несуществующим требованиям.
+#
+# Теперь недостающие оси берутся из типового профиля направления: стройка
+# получает physical 70, бухгалтерия — detail 85 и structure 80, соцработа —
+# empathy 85. Явно заданные оси профессии не трогаются: профиль направления
+# только заполняет пробелы. Если у профессии своё значение расходится с
+# направлением (например, «Прораб / Строительный мастер» с physical 35) —
+# это правится в AXIS_OVERRIDES ниже, а не здесь.
+
+DIRECTION_AXES: dict[str, dict[str, int]] = {
+    "it": {
+        "structure": 70, "analysis": 85, "creativity": 60, "communication": 50,
+        "leadership": 45, "empathy": 45, "risk": 45, "detail": 75,
+        "autonomy": 70, "learning": 85, "stability": 55, "physical": 30,
+    },
+    "science": {
+        "structure": 70, "analysis": 90, "creativity": 70, "communication": 55,
+        "leadership": 40, "empathy": 45, "risk": 45, "detail": 80,
+        "autonomy": 75, "learning": 90, "stability": 55, "physical": 30,
+    },
+    "engineering": {
+        "structure": 75, "analysis": 75, "creativity": 55, "communication": 50,
+        "leadership": 45, "empathy": 40, "risk": 50, "detail": 75,
+        "autonomy": 55, "learning": 65, "stability": 60, "physical": 60,
+    },
+    "medicine": {
+        "structure": 75, "analysis": 80, "creativity": 45, "communication": 70,
+        "leadership": 45, "empathy": 85, "risk": 50, "detail": 80,
+        "autonomy": 55, "learning": 80, "stability": 60, "physical": 65,
+    },
+    "beauty": {
+        "structure": 55, "analysis": 40, "creativity": 75, "communication": 75,
+        "leadership": 40, "empathy": 75, "risk": 35, "detail": 65,
+        "autonomy": 55, "learning": 55, "stability": 50, "physical": 60,
+    },
+    "management": {
+        "structure": 70, "analysis": 70, "creativity": 55, "communication": 75,
+        "leadership": 85, "empathy": 60, "risk": 60, "detail": 60,
+        "autonomy": 70, "learning": 65, "stability": 55, "physical": 40,
+    },
+    "finance": {
+        "structure": 80, "analysis": 85, "creativity": 35, "communication": 55,
+        "leadership": 50, "empathy": 40, "risk": 45, "detail": 85,
+        "autonomy": 55, "learning": 65, "stability": 65, "physical": 30,
+    },
+    "law": {
+        "structure": 75, "analysis": 80, "creativity": 40, "communication": 65,
+        "leadership": 55, "empathy": 50, "risk": 45, "detail": 80,
+        "autonomy": 55, "learning": 70, "stability": 60, "physical": 35,
+    },
+    "education": {
+        "structure": 65, "analysis": 70, "creativity": 60, "communication": 75,
+        "leadership": 55, "empathy": 75, "risk": 40, "detail": 65,
+        "autonomy": 55, "learning": 70, "stability": 60, "physical": 45,
+    },
+    "arts": {
+        "structure": 45, "analysis": 45, "creativity": 90, "communication": 55,
+        "leadership": 40, "empathy": 60, "risk": 45, "detail": 55,
+        "autonomy": 70, "learning": 55, "stability": 40, "physical": 45,
+    },
+    "design": {
+        "structure": 55, "analysis": 55, "creativity": 85, "communication": 60,
+        "leadership": 45, "empathy": 55, "risk": 40, "detail": 65,
+        "autonomy": 65, "learning": 65, "stability": 45, "physical": 40,
+    },
+    "marketing": {
+        "structure": 55, "analysis": 65, "creativity": 75, "communication": 70,
+        "leadership": 55, "empathy": 55, "risk": 55, "detail": 55,
+        "autonomy": 60, "learning": 70, "stability": 45, "physical": 40,
+    },
+    "sales": {
+        "structure": 55, "analysis": 50, "creativity": 50, "communication": 85,
+        "leadership": 60, "empathy": 65, "risk": 55, "detail": 45,
+        "autonomy": 55, "learning": 55, "stability": 50, "physical": 45,
+    },
+    "logistics": {
+        "structure": 70, "analysis": 60, "creativity": 35, "communication": 55,
+        "leadership": 55, "empathy": 40, "risk": 55, "detail": 65,
+        "autonomy": 55, "learning": 55, "stability": 60, "physical": 65,
+    },
+    "construction": {
+        "structure": 75, "analysis": 55, "creativity": 35, "communication": 55,
+        "leadership": 65, "empathy": 40, "risk": 55, "detail": 65,
+        "autonomy": 50, "learning": 50, "stability": 55, "physical": 70,
+    },
+    "agriculture": {
+        "structure": 60, "analysis": 60, "creativity": 40, "communication": 45,
+        "leadership": 45, "empathy": 45, "risk": 50, "detail": 55,
+        "autonomy": 55, "learning": 55, "stability": 60, "physical": 75,
+    },
+    "security": {
+        "structure": 80, "analysis": 60, "creativity": 30, "communication": 55,
+        "leadership": 60, "empathy": 40, "risk": 75, "detail": 75,
+        "autonomy": 50, "learning": 50, "stability": 70, "physical": 75,
+    },
+    "hospitality": {
+        "structure": 60, "analysis": 45, "creativity": 55, "communication": 80,
+        "leadership": 55, "empathy": 75, "risk": 40, "detail": 55,
+        "autonomy": 50, "learning": 50, "stability": 55, "physical": 60,
+    },
+    "social": {
+        "structure": 60, "analysis": 60, "creativity": 50, "communication": 75,
+        "leadership": 55, "empathy": 85, "risk": 40, "detail": 55,
+        "autonomy": 55, "learning": 65, "stability": 55, "physical": 40,
+    },
+    "sports": {
+        "structure": 60, "analysis": 45, "creativity": 45, "communication": 70,
+        "leadership": 60, "empathy": 65, "risk": 55, "detail": 45,
+        "autonomy": 50, "learning": 55, "stability": 55, "physical": 90,
+    },
+    "culinary": {
+        "structure": 65, "analysis": 50, "creativity": 60, "communication": 50,
+        "leadership": 50, "empathy": 50, "risk": 45, "detail": 65,
+        "autonomy": 50, "learning": 55, "stability": 55, "physical": 75,
+    },
+}
+
+# Точечные правки осей для профессий, где значение в каталоге расходится
+# со смыслом работы. Имя — точно как в каталоге.
+AXIS_OVERRIDES: dict[str, dict[str, int]] = {
+    # Прораб — это стройка: физическая работа нужна, а не 35 из 100.
+    "Прораб / Строительный мастер": {"physical": 65},
+    "Инженер-строитель / Прораб": {"physical": 60},
+}
+
+# ---------------------------------------------------------------------------
 # База профессий: {name, direction, axes, riasec}
 # ---------------------------------------------------------------------------
 
@@ -1260,6 +1393,31 @@ CAREER_PATHS: dict[str, dict[str, list[str]]] = {
 }
 
 
+def _fill_axes(prof: dict) -> dict:
+    """Дополнить оси профессии недостающими до двенадцати.
+
+    Недостающие оси берём из базового профиля направления (`DIRECTION_AXES`).
+    Явно заданные оси профессии не трогаем — направление только заполняет
+    пробелы. Точечные правки (`AXIS_OVERRIDES`) применяются после: они
+    исправляют значение, которое уже стоит в каталоге.
+
+    Зачем: без этого недостающие оси считались нейтральными 50, и профессия
+    получала совпадение по требованиям, которых у неё никто не задавал
+    (у «Прораба» не было физической работы, а человек с низким physical
+    получал с ним 100 %).
+    """
+    axes = dict(prof.get("axes") or {})
+    base = DIRECTION_AXES.get(prof.get("direction"), {})
+    for k in AXES:
+        if k not in axes:
+            axes[k] = base.get(k, 50)
+    for k, v in (AXIS_OVERRIDES.get(prof.get("name"), {}) or {}).items():
+        axes[k] = v
+    out = dict(prof)
+    out["axes"] = axes
+    return out
+
+
 def _fill_riasec(prof: dict) -> dict:
     """Дополнить RIASEC профессии недостающими шкалами до шести.
 
@@ -1311,7 +1469,7 @@ def _merge_catalog() -> list[dict]:
             row = dict(p)
             if not row.get("duties"):
                 row["duties"] = DUTIES_BY_DIRECTION.get(row["direction"], [])
-            out.append(_fill_riasec(row))
+            out.append(_fill_riasec(_fill_axes(row)))
     return out
 
 
@@ -1565,18 +1723,16 @@ def _dot_product(a: dict, b: dict, keys: tuple) -> float:
 # всем, а «средние» шаблоны вылезали наверх. Отрицательный косинус не
 # штрафуем: умножение на <1 сделало бы его ближе к нулю и завысило процент.
 
-# Шкала процентов. Косинусы формы у живых профилей лежат в -0,98..0,92,
-# а у лучших профессий — в 0,80..0,92. Раньше шкала была линейной с шагом
-# 0,8, и всё выше 0,8 упиралось в 100 %: у одного человека набиралось до
-# десятка профессий с «100 %» (у Юлии — 10 из топ-10), и список выглядел
-# как «подходит всё». Теперь верх шкалы растянут: 0 → 50 %, 0,8 → 80 %,
-# 0,92 → 97 %, выше — потолок 97 %. Сто процентов не бывает: это оценка
-# похожести формы, а не точное совпадение.
-_PCT_LOW = 62.5        # наклон ниже нуля: -0,8 → 0 %
-_PCT_MID = 37.5        # наклон 0..0,8: 0 → 50 %, 0,8 → 80 %
-_PCT_TOP_FROM = 0.8    # с какого косинуса начинается растянутый верх
-_PCT_TOP_TO = 0.92     # косинус, который даёт потолок
-_PCT_TOP_MAX = 97      # потолок шкалы: 100 % не показываем
+# Шкала процентов. Косинус форм лежит в -1..1, поэтому шкала линейная:
+# -1 (противоположность) → 0 %, 0 (нет ни сходства, ни противоположности)
+# → 50 %, +1 (полное совпадение) → 100 %. Один процент — одна и та же
+# разница похожести на всём диапазоне, без растянутого верха.
+# Раньше растяжка была ±0,8: всё выше 0,8 показывалось как 100 %, и у
+# человека набегало по 16 профессий «со 100 %» — разница маскировалась.
+# Потолок 97 %: 100 % не показываем, это оценка похожести формы, а не
+# точное совпадение.
+_SIM_SPAN = 1.0
+_SIM_MAX = 97
 
 # RIASEC-составляющую учитываем, только если у профессии описано хотя бы
 # 4 шкалы из 6. После `_fill_riasec` шкалы дополнены до шести, поэтому
@@ -1658,19 +1814,14 @@ def _centered_cos(a: dict, b: dict, keys: tuple) -> float:
 
 
 def _sim_percent(cos: float) -> int:
-    """Косинус формы -1..1 → 0..97 %, без «100 %».
+    """Косинус форм -1..1 → 0..97 %, без «100 %».
 
-    Верх шкалы растянут (0,8 → 80 %, 0,92 → 97 %), чтобы близкие профессии
-    различались, а не упирались в 100 %. Низкие числа — норма, а не ошибка.
+    Линейно: 0 → 50 %, 0,8 → 90 %, 0,92 → 96 %, 1 → 97 % (потолок).
+    Один процент — одна и та же разница похожести на всём диапазоне.
+    Низкие числа — норма, а не ошибка.
     """
-    if cos <= 0:
-        v = 50.0 + cos * _PCT_LOW
-    elif cos <= _PCT_TOP_FROM:
-        v = 50.0 + cos * _PCT_MID
-    else:
-        v = 80.0 + (cos - _PCT_TOP_FROM) / (_PCT_TOP_TO - _PCT_TOP_FROM) \
-            * (_PCT_TOP_MAX - 80.0)
-    return int(round(max(0.0, min(float(_PCT_TOP_MAX), v))))
+    v = (cos + _SIM_SPAN) / (2 * _SIM_SPAN) * 100.0
+    return int(round(max(0.0, min(float(_SIM_MAX), v))))
 
 
 def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int, int | None]:

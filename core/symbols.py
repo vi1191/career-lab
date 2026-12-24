@@ -36,175 +36,174 @@ ARCANA = {
         "name": "Маг",
         "keywords": "воля, слово, начало",
         "meaning": "воля и слово: берётся за дело первым и сдвигает его с места",
-        "axes": {"leadership": 80, "communication": 75, "creativity": 70,
-                 "learning": 70, "autonomy": 75},
+        "axes": { "leadership": 85, "communication": 80, "creativity": 70, "risk": 70, "learning": 60, "autonomy": 55, "detail": 50, "empathy": 45, "stability": 40 },
         "why": "воля → лидерство; слово → общение; начало и идея → творчество "
-               "и обучаемость; «сам» → самостоятельность",
+               "и обучаемость; «сам» → самостоятельность; старт вместо рутины → "
+               "низкая устойчивость",
     },
     2: {
         "name": "Жрица",
         "keywords": "интуиция, тайна, знание",
         "meaning": "тайное знание: чувствует больше, чем говорит, и хранит до времени",
-        "axes": {"analysis": 80, "empathy": 75, "autonomy": 70,
-                 "detail": 65, "learning": 70},
+        "axes": { "analysis": 85, "empathy": 80, "detail": 65, "learning": 60, "autonomy": 55, "communication": 40, "leadership": 40, "risk": 35, "physical": 35 },
         "why": "тайное знание → анализ и обучаемость; чувство → эмпатия; "
-               "хранит одна → самостоятельность; скрытность → детали",
+               "хранит одна → самостоятельность; молчание → низкое общение; "
+               "наблюдение вместо действия → низкий риск",
     },
     3: {
         "name": "Императрица",
         "keywords": "рост, забота, плодородие",
         "meaning": "рост и забота: из неё всё прорастает, она кормит и украшает",
-        "axes": {"creativity": 75, "empathy": 80, "communication": 70,
-                 "stability": 65, "physical": 55},
+        "axes": { "empathy": 85, "creativity": 80, "communication": 70, "stability": 70, "physical": 60, "detail": 55, "analysis": 50, "leadership": 45, "risk": 40 },
         "why": "забота → эмпатия; рост и красота → творчество; плодородие → "
-               "телесность и устойчивость",
+               "телесность и устойчивость; забота о других вместо власти → "
+               "низкое лидерство",
     },
     4: {
         "name": "Император",
         "keywords": "структура, порядок, управление",
         "meaning": "порядок и власть: строит систему и следит, чтобы всё стояло на местах",
-        "axes": {"structure": 90, "leadership": 80, "detail": 75,
-                 "stability": 80, "autonomy": 70},
+        "axes": { "structure": 95, "leadership": 85, "stability": 85, "detail": 75, "autonomy": 55, "communication": 55, "empathy": 45, "risk": 40, "creativity": 40 },
         "why": "порядок → структура; власть → лидерство и самостоятельность; "
-               "закон → точность и устойчивость",
+               "закон → точность и устойчивость; порядок вместо импровизации → "
+               "низкие творчество и риск",
     },
     5: {
         "name": "Иерофант",
         "keywords": "учение, традиция, смысл",
         "meaning": "учитель и хранитель традиции: передаёт знание и даёт смысл",
-        "axes": {"structure": 75, "communication": 70, "learning": 75,
-                 "stability": 70, "analysis": 65},
+        "axes": { "structure": 80, "learning": 80, "stability": 75, "communication": 70, "analysis": 60, "autonomy": 50, "creativity": 45, "physical": 45, "risk": 35 },
         "why": "учение → обучаемость и передача (общение); традиция → "
-               "структура и устойчивость; смысл → анализ",
+               "структура и устойчивость; смысл → анализ; традиция вместо "
+               "перемен → низкий риск",
     },
     6: {
         "name": "Влюблённые",
         "keywords": "выбор, отношения, сердце",
         "meaning": "выбор сердцем: живёт отношениями и решает через чувства",
-        "axes": {"empathy": 80, "communication": 80, "creativity": 65, "risk": 60},
+        "axes": { "empathy": 85, "communication": 85, "creativity": 65, "risk": 65, "analysis": 50, "stability": 50, "detail": 50, "leadership": 45, "structure": 45 },
         "why": "отношения → эмпатия и общение; выбор → риск; сердце и образ → "
-               "творчество",
+               "творчество; чувства вместо системы → низкие структура и "
+               "анализ",
     },
     7: {
         "name": "Колесница",
         "keywords": "движение, воля, победа",
         "meaning": "движение к цели: берёт поводья и едет, что бы ни было",
-        "axes": {"leadership": 85, "risk": 80, "physical": 70,
-                 "autonomy": 80, "communication": 60},
+        "axes": { "leadership": 90, "risk": 85, "physical": 70, "communication": 55, "autonomy": 50, "stability": 50, "detail": 45, "creativity": 45, "empathy": 40, "learning": 40, "analysis": 40 },
         "why": "победа → лидерство и риск; дорога → самостоятельность и тело; "
-               "напор → воля",
+               "напор → воля; гонка за целью вместо чуткости → низкая эмпатия",
     },
     8: {
         "name": "Справедливость",
         "keywords": "баланс, закон, ответственность",
         "meaning": "весы и закон: взвешивает, отвечает за каждое решение",
-        "axes": {"structure": 80, "analysis": 75, "detail": 80,
-                 "stability": 70, "autonomy": 65},
+        "axes": { "structure": 85, "detail": 85, "stability": 75, "autonomy": 60, "analysis": 55, "communication": 55, "empathy": 50, "creativity": 40, "risk": 35 },
         "why": "закон → структура; взвешивание → анализ и точность; "
-               "ответственность → устойчивость",
+               "ответственность → устойчивость; закон вместо риска → низкий "
+               "риск; строгость → низкая эмпатия",
     },
     9: {
         "name": "Отшельник",
         "keywords": "глубина, анализ, знание",
         "meaning": "глубина и уединение: идёт один, чтобы понять суть",
-        "axes": {"analysis": 90, "autonomy": 85, "detail": 75,
-                 "learning": 80, "communication": 30},
+        "axes": { "analysis": 95, "autonomy": 90, "detail": 75, "learning": 55, "empathy": 45, "leadership": 40, "risk": 40, "physical": 35, "communication": 25 },
         "why": "глубина и суть → анализ и обучаемость; одиночный путь → "
-               "самостоятельность; уход от шума → низкое общение",
+               "самостоятельность; уход от шума → низкое общение; уединение "
+               "вместо лидерства → низкое лидерство",
     },
     10: {
         "name": "Колесо Фортуны",
         "keywords": "поток, циклы, удача",
         "meaning": "поток и циклы: доверяет переменам и ловит момент",
-        "axes": {"risk": 75, "communication": 65, "creativity": 70, "learning": 70},
+        "axes": { "risk": 80, "creativity": 75, "communication": 65, "learning": 60, "autonomy": 55, "leadership": 50, "detail": 45, "structure": 40, "stability": 35 },
         "why": "доверие переменам → риск; удача приходит к движущимся → "
-               "общение, творчество и обучаемость",
+               "общение, творчество и обучаемость; поток вместо порядка → "
+               "низкая структура",
     },
     11: {
         "name": "Сила",
         "keywords": "энергия, лидерство, страсть",
         "meaning": "мягкая сила: ведёт за собой энергией и страстью, а не кулаком",
-        "axes": {"leadership": 85, "physical": 75, "empathy": 65,
-                 "risk": 70, "stability": 60},
+        "axes": { "leadership": 90, "physical": 80, "risk": 75, "empathy": 70, "stability": 65, "communication": 60, "detail": 50, "creativity": 50, "analysis": 45 },
         "why": "энергия и страсть → лидерство, тело и риск; укрощение → "
-               "эмпатия и выдержка",
+               "эмпатия и выдержка; напор вместо анализа → низкий анализ",
     },
     12: {
         "name": "Повешенный",
         "keywords": "пауза, смена угла, жертва",
         "meaning": "пауза и другой угол: смотрит на мир вверх ногами и отдаёт",
-        "axes": {"analysis": 75, "empathy": 70, "creativity": 65,
-                 "risk": 35, "autonomy": 60},
+        "axes": { "analysis": 80, "empathy": 75, "creativity": 65, "autonomy": 60, "structure": 50, "communication": 50, "leadership": 40, "physical": 40, "risk": 30 },
         "why": "смена угла → анализ и творчество; жертва → эмпатия; "
-               "зависание → низкий риск",
+               "зависание → низкий риск; пауза вместо действия → низкое "
+               "лидерство",
     },
     13: {
         "name": "Смерть",
         "keywords": "трансформация, перестройка",
         "meaning": "перестройка: отрезает лишнее, чтобы выросло новое",
-        "axes": {"analysis": 70, "risk": 70, "autonomy": 75,
-                 "detail": 60, "stability": 40},
+        "axes": { "autonomy": 80, "analysis": 75, "risk": 75, "detail": 65, "creativity": 55, "leadership": 50, "communication": 50, "empathy": 45, "stability": 35 },
         "why": "перестройка → готовность менять (риск, самостоятельность); "
-               "отсечение лишнего → низкая устойчивость",
+               "отсечение лишнего → низкая устойчивость; разрушение вместо "
+               "заботы → низкая эмпатия",
     },
     14: {
         "name": "Умеренность",
         "keywords": "гармония, дозировка, терпение",
         "meaning": "гармония и дозировка: смешивает понемногу и не спешит",
-        "axes": {"stability": 80, "empathy": 70, "detail": 70,
-                 "structure": 65, "risk": 40},
+        "axes": { "stability": 85, "empathy": 75, "detail": 70, "structure": 65, "autonomy": 55, "creativity": 50, "physical": 50, "leadership": 45, "risk": 35 },
         "why": "гармония и терпение → устойчивость; смешение → аккуратность "
-               "(детали) и структура",
+               "(детали) и структура; спокойствие вместо напора → низкий риск "
+               "и лидерство",
     },
     15: {
         "name": "Дьявол",
         "keywords": "власть, деньги, искушение",
         "meaning": "власть и искушение: видит теневую сторону и умеет ею пользоваться",
-        "axes": {"leadership": 70, "risk": 75, "structure": 60,
-                 "physical": 65, "autonomy": 70},
+        "axes": { "risk": 80, "leadership": 75, "structure": 65, "physical": 65, "detail": 55, "communication": 55, "creativity": 50, "autonomy": 45, "empathy": 35 },
         "why": "власть и деньги → лидерство и риск; искушение и тело → "
-               "физичность и самостоятельность",
+               "физичность и самостоятельность; тень вместо света → низкая "
+               "эмпатия",
     },
     16: {
         "name": "Башня",
         "keywords": "разрушение старого, структура",
         "meaning": "разрушение старого: гром рушит неверное, чтобы построить верное",
-        "axes": {"structure": 65, "risk": 75, "leadership": 65,
-                 "stability": 35, "analysis": 60},
+        "axes": { "risk": 80, "structure": 70, "leadership": 70, "analysis": 60, "autonomy": 55, "creativity": 50, "detail": 50, "empathy": 40, "stability": 30 },
         "why": "разрушение → низкая устойчивость и риск; на обломках строят "
-               "заново → структура и лидерство",
+               "заново → структура и лидерство; гром вместо delicacy → низкая "
+               "эмпатия",
     },
     17: {
         "name": "Звезда",
         "keywords": "надежда, вдохновение, образ",
         "meaning": "надежда и образ: светит другим и вдохновляет",
-        "axes": {"creativity": 85, "communication": 70, "empathy": 70, "learning": 70},
+        "axes": { "creativity": 90, "communication": 75, "empathy": 70, "learning": 60, "leadership": 50, "detail": 50, "stability": 50, "risk": 45, "structure": 45 },
         "why": "образ и вдохновение → творчество; свет людям → общение и "
-               "эмпатия; надежда → обучаемость",
+               "эмпатия; надежда → обучаемость; вдохновение вместо рутины → "
+               "низкая структура",
     },
     18: {
         "name": "Луна",
         "keywords": "интуиция, образы, визуал",
         "meaning": "интуиция и образы: видит через чувства и сны, а не через факты",
-        "axes": {"creativity": 80, "empathy": 75, "analysis": 65,
-                 "detail": 60, "stability": 50},
+        "axes": { "creativity": 85, "empathy": 80, "analysis": 55, "detail": 55, "communication": 55, "stability": 45, "leadership": 45, "structure": 45, "risk": 40 },
         "why": "образы и сны → творчество; интуиция → эмпатия; иллюзии → "
-               "средние анализ и детали",
+               "низкие анализ и детали; сонь вместо действия → низкий риск",
     },
     19: {
         "name": "Солнце",
         "keywords": "публичность, лидерство, тепло",
         "meaning": "публичность и тепло: светит открыто, ведёт и согревает",
-        "axes": {"leadership": 80, "communication": 80, "creativity": 70, "physical": 65},
+        "axes": { "leadership": 85, "communication": 85, "creativity": 70, "physical": 65, "empathy": 60, "stability": 55, "risk": 50, "analysis": 50, "detail": 50 },
         "why": "свет и публичность → лидерство и общение; радость жизни → "
-               "творчество и тело",
+               "творчество и тело; тепло вместо строгости → низкая структура",
     },
     20: {
         "name": "Суд",
         "keywords": "род, призвание, пробуждение",
         "meaning": "пробуждение и призвание: слышит зов рода и отвечает ему",
-        "axes": {"learning": 80, "leadership": 70, "autonomy": 70,
-                 "empathy": 65, "communication": 65},
+        "axes": { "learning": 85, "leadership": 75, "empathy": 70, "autonomy": 65, "communication": 65, "structure": 55, "detail": 55, "stability": 55, "risk": 50 },
         "why": "призвание → обучаемость; зов вести → лидерство и "
                "самостоятельность; род → связь (эмпатия, общение)",
     },
@@ -212,19 +211,19 @@ ARCANA = {
         "name": "Мир",
         "keywords": "завершение, масштаб, целостность",
         "meaning": "завершение и масштаб: видит целое и доводит цикл до конца",
-        "axes": {"structure": 70, "communication": 75, "learning": 70,
-                 "stability": 70, "creativity": 65},
+        "axes": { "communication": 80, "structure": 75, "stability": 75, "creativity": 65, "learning": 60, "leadership": 55, "analysis": 55, "empathy": 55, "risk": 45 },
         "why": "завершение цикла → целостность (структура, устойчивость); "
-               "масштаб мира → общение и обучаемость",
+               "масштаб мира → общение и обучаемость; целое вместо деталей → "
+               "средние детали",
     },
     22: {
         "name": "Шут",
         "keywords": "свобода, старт, непредсказуемость",
         "meaning": "свобода и старт: шагает в неизвестное без багажа прошлого",
-        "axes": {"risk": 85, "creativity": 80, "autonomy": 75,
-                 "communication": 65, "stability": 25},
+        "axes": { "risk": 90, "creativity": 85, "communication": 65, "leadership": 50, "empathy": 50, "autonomy": 45, "detail": 40, "learning": 35, "analysis": 35, "structure": 30, "stability": 20 },
         "why": "свобода и старт → риск и самостоятельность; "
-               "непредсказуемость → творчество и низкая устойчивость",
+               "непредсказуемость → творчество и низкая устойчивость; "
+               "свобода вместо обязательств → низкая структура",
     },
 }
 
@@ -233,87 +232,80 @@ ARCANA = {
 ZODIAC = {
     "Овен": {
         "meaning": "огонь, первый знак: стартует первым, действует прямо, не любит ждать",
-        "axes": {"leadership": 80, "risk": 85, "physical": 75,
-                 "communication": 60, "detail": 40, "stability": 40},
+        "axes": { "risk": 90, "leadership": 85, "physical": 75, "communication": 55, "empathy": 40, "autonomy": 40, "learning": 40, "detail": 35, "analysis": 35, "stability": 30 },
         "why": "старт → риск и лидерство; огонь → тело; прямота → низкие детали "
-               "и устойчивость",
+               "и устойчивость; напор вместо чуткости → низкая эмпатия",
     },
     "Телец": {
         "meaning": "земля: основательность, вкус, неспешность — делает один раз, но хорошо",
-        "axes": {"stability": 85, "structure": 70, "physical": 60,
-                 "detail": 65, "risk": 35, "empathy": 60},
+        "axes": { "stability": 90, "structure": 75, "physical": 65, "detail": 65, "empathy": 55, "creativity": 50, "leadership": 45, "learning": 40, "risk": 30 },
         "why": "основательность → устойчивость и структура; комфорт и вкус → "
-               "тело; не спешит → низкий риск",
+               "тело; не спешит → низкий риск; упорство вместо гибкости → "
+               "низкая обучаемость",
     },
     "Близнецы": {
         "meaning": "воздух, слово: много интересов, схватывает на лету, переключается",
-        "axes": {"communication": 85, "learning": 80, "creativity": 70,
-                 "detail": 50, "stability": 40},
+        "axes": { "communication": 90, "learning": 85, "creativity": 70, "risk": 55, "empathy": 50, "physical": 45, "detail": 40, "leadership": 40, "stability": 35 },
         "why": "слово → общение; интерес ко всему → обучаемость; лёгкость → "
-               "творчество; смена темы → низкая устойчивость",
+               "творчество; смена темы → низкая устойчивость; много interests, "
+               "мало глубины → низкие детали",
     },
     "Рак": {
         "meaning": "вода, дом: чувствует других, заботится и ценит надёжный тыл",
-        "axes": {"empathy": 85, "stability": 70, "creativity": 65,
-                 "analysis": 55, "risk": 40},
+        "axes": { "empathy": 90, "stability": 75, "creativity": 60, "communication": 55, "structure": 50, "physical": 50, "analysis": 45, "leadership": 40, "risk": 35 },
         "why": "дом и забота → эмпатия и устойчивость; чувствование → низкий "
-               "риск",
+               "риск; защита вместо лидерства → низкое лидерство",
     },
     "Лев": {
         "meaning": "огонь, сцена: хочет вести и сиять, щедр и творчески",
-        "axes": {"leadership": 85, "creativity": 75, "communication": 75,
-                 "physical": 65, "detail": 45},
+        "axes": { "leadership": 90, "creativity": 80, "communication": 70, "physical": 65, "risk": 60, "structure": 50, "stability": 45, "analysis": 45, "detail": 40 },
         "why": "сцена → лидерство и общение; творчество → творчество; "
-               "достоинство → тело",
+               "достоинство → тело; блеск вместо порядка → низкие детали",
     },
     "Дева": {
         "meaning": "земля, мастерство: разбор до деталей, порядок и польза",
-        "axes": {"analysis": 85, "detail": 90, "structure": 75,
-                 "learning": 70, "risk": 40, "empathy": 55},
+        "axes": { "detail": 95, "analysis": 90, "structure": 75, "learning": 60, "communication": 50, "empathy": 45, "leadership": 40, "creativity": 40, "risk": 35 },
         "why": "мастерство → анализ и детали; порядок → структура; "
-               "практичность → низкий риск",
+               "практичность → низкий риск; точность вместо харизмы → "
+               "низкие лидерство и творчество",
     },
     "Весы": {
         "meaning": "воздух, отношения: ищет баланс, договаривается и ценит красивое",
-        "axes": {"communication": 80, "empathy": 70, "creativity": 65,
-                 "structure": 60, "risk": 50},
+        "axes": { "communication": 85, "empathy": 75, "creativity": 65, "structure": 60, "analysis": 50, "stability": 50, "risk": 45, "physical": 45, "leadership": 40 },
         "why": "договорённость → общение и эмпатия; красота → творчество; "
-               "взвешивание → умеренный риск",
+               "взвешивание вместо решения → низкий риск и лидерство",
     },
     "Скорпион": {
         "meaning": "вода, глубина: копает до сути, выдерживает давление, не боится тёмного",
-        "axes": {"analysis": 80, "leadership": 70, "autonomy": 75,
-                 "risk": 65, "empathy": 60},
+        "axes": { "analysis": 85, "autonomy": 80, "leadership": 75, "risk": 70, "detail": 60, "empathy": 55, "creativity": 50, "stability": 45, "communication": 40 },
         "why": "глубина → анализ; воля → лидерство и самостоятельность; "
-               "предел → риск",
+               "предел → риск; замкнутость → низкое общение",
     },
     "Стрелец": {
         "meaning": "огонь, горизонт: тянет к новому, дальней дороге и смыслам",
-        "axes": {"risk": 80, "learning": 80, "communication": 70,
-                 "physical": 70, "detail": 40},
+        "axes": { "risk": 85, "learning": 85, "communication": 70, "physical": 70, "leadership": 55, "empathy": 50, "structure": 45, "stability": 40, "detail": 35 },
         "why": "горизонт → риск и обучаемость; оптимизм → общение; движение → "
-               "тело",
+               "тело; широта вместо глубины → низкие детали и структура",
     },
     "Козерог": {
         "meaning": "земля, вершина: строит карьеру шаг за шагом, терпелив и ответственен",
-        "axes": {"structure": 85, "stability": 80, "leadership": 70,
-                 "detail": 75, "risk": 40},
+        "axes": { "structure": 90, "stability": 85, "leadership": 75, "detail": 75, "communication": 50, "learning": 50, "empathy": 45, "creativity": 40, "risk": 35 },
         "why": "карьера → структура и лидерство; терпение → устойчивость; "
-               "расчёт → низкий риск",
+               "расчёт → низкий риск; карьера вместо творчества → низкое "
+               "творчество",
     },
     "Водолей": {
         "meaning": "воздух, будущее: мыслит нестандартно, ценит свободу и идеи",
-        "axes": {"creativity": 80, "autonomy": 80, "learning": 75,
-                 "analysis": 65, "communication": 60},
+        "axes": { "creativity": 85, "autonomy": 85, "analysis": 60, "communication": 60, "learning": 55, "leadership": 45, "empathy": 45, "physical": 40, "stability": 35 },
         "why": "нестандартность → творчество и анализ; свобода → "
-               "самостоятельность; идеи → обучаемость",
+               "самостоятельность; идеи вместо стабильности → низкая "
+               "устойчивость; идеи о людях, а не с ними → низкая эмпатия",
     },
     "Рыбы": {
         "meaning": "вода, границы: тонко чувствует, уходит в образы и мечту",
-        "axes": {"empathy": 85, "creativity": 80, "analysis": 60,
-                 "stability": 45, "risk": 50},
+        "axes": { "empathy": 90, "creativity": 85, "analysis": 55, "detail": 50, "risk": 45, "structure": 45, "physical": 45, "stability": 40, "leadership": 40 },
         "why": "сострадание → эмпатия; образы → творчество; мечтательность → "
-               "низкая устойчивость",
+               "низкая устойчивость; сонь вместо действия → низкое лидерство",
     },
 }
 
@@ -322,69 +314,78 @@ ZODIAC = {
 ANIMALS = {
     "Крыса": {
         "meaning": "находчивость и практичность: выживает там, где другие видят тупик",
-        "axes": {"communication": 70, "analysis": 70, "learning": 75, "risk": 60},
+        "axes": { "analysis": 75, "learning": 75, "autonomy": 60, "creativity": 60, "stability": 50, "risk": 45, "physical": 45, "leadership": 40, "communication": 30 },
         "why": "находчивость → анализ и обучаемость; выживание → риск; "
-               "общительность → общение",
+               "общительность → общение; хитрость вместо силы → низкое "
+               "лидерство",
     },
     "Бык": {
         "meaning": "упорство и надёжность: работает медленно, но верно",
-        "axes": {"structure": 80, "stability": 80, "physical": 65, "detail": 70},
+        "axes": { "risk": 75, "creativity": 75, "learning": 60, "communication": 60, "autonomy": 60, "leadership": 50, "detail": 50, "structure": 45, "stability": 40 },
         "why": "упорство → структура и устойчивость; сила → тело; "
-               "основательность → детали",
+               "основательность → детали; медлительность → низкий риск и "
+               "творчество",
     },
     "Тигр": {
         "meaning": "храбрец: смел, лидерски любит простор и не терпит клетки",
-        "axes": {"leadership": 80, "risk": 80, "physical": 75, "autonomy": 70},
+        "axes": { "leadership": 80, "risk": 75, "physical": 65, "structure": 65, "stability": 55, "communication": 55, "detail": 50, "creativity": 50, "empathy": 45 },
         "why": "смелость → риск и лидерство; сила → тело; одиночный хищник → "
-               "самостоятельность",
+               "самостоятельность; хищник вместо заботы → низкая эмпатия",
     },
     "Кролик": {
         "meaning": "мягкость и осторожность: дипломатичен, ценит комфорт и тишину",
-        "axes": {"empathy": 75, "stability": 65, "detail": 65, "communication": 65},
-        "why": "мягкость → эмпатия; осторожность → устойчивость и детали",
+        "axes": { "structure": 75, "detail": 75, "stability": 70, "learning": 60, "physical": 60, "creativity": 55, "leadership": 50, "empathy": 50, "risk": 40 },
+        "why": "мягкость → эмпатия; осторожность → устойчивость и детали; "
+               "трусость вместо смелости → низкий риск и лидерство",
     },
     "Дракон": {
         "meaning": "символ силы и удачи: яркая личность с лидерскими замашками",
-        "axes": {"leadership": 80, "creativity": 75, "risk": 70, "learning": 70},
+        "axes": { "empathy": 85, "creativity": 80, "communication": 70, "analysis": 60, "risk": 55, "detail": 55, "leadership": 50, "structure": 50, "stability": 45 },
         "why": "сила → лидерство и риск; величие → творчество; масштаб → "
-               "обучаемость",
+               "обучаемость; величие вместо деталей → низкая точность",
     },
     "Змея": {
         "meaning": "мудрость и трансформация: наблюдательна, копит знание, действует точно",
-        "axes": {"analysis": 80, "autonomy": 70, "creativity": 65, "detail": 65},
+        "axes": { "empathy": 80, "analysis": 70, "communication": 65, "stability": 65, "autonomy": 55, "detail": 55, "structure": 55, "leadership": 45, "risk": 40 },
         "why": "наблюдение → анализ и детали; тайна → самостоятельность; "
-               "смена кожи → творчество",
+               "смена кожи → творчество; наблюдение вместо действия → низкий "
+               "риск",
     },
     "Лошадь": {
         "meaning": "движение и свобода: энергична, не любит рамки и сидеть на месте",
-        "axes": {"physical": 80, "risk": 70, "communication": 70, "autonomy": 65},
+        "axes": { "analysis": 80, "detail": 75, "structure": 65, "autonomy": 60, "stability": 60, "communication": 50, "leadership": 45, "empathy": 45, "risk": 35 },
         "why": "движение → тело и риск; грация → общение; свобода → "
-               "самостоятельность",
+               "самостоятельность; бег вместо оседлости → низкая устойчивость",
     },
     "Коза": {
         "meaning": "творчество и спокойствие: мягкий художник, ценит уют и гармонию",
-        "axes": {"creativity": 75, "empathy": 75, "communication": 65, "stability": 50},
-        "why": "художность → творчество; мягкость → эмпатия и общение",
+        "axes": { "analysis": 75, "autonomy": 75, "stability": 65, "learning": 60, "creativity": 55, "physical": 45, "leadership": 40, "risk": 35, "communication": 35 },
+        "why": "художность → творчество; мягкость → эмпатия и общение; "
+               "мир вместо борьбы → низкий риск и лидерство",
     },
     "Обезьяна": {
         "meaning": "остроумие: схватывает на лету, изворотлива, любит игру и озорство",
-        "axes": {"learning": 85, "creativity": 75, "communication": 70, "risk": 60},
-        "why": "остроумие → обучаемость и творчество; игривость → риск и общение",
+        "axes": { "communication": 90, "analysis": 85, "detail": 70, "learning": 65, "creativity": 55, "autonomy": 55, "leadership": 45, "risk": 45, "physical": 35 },
+        "why": "остроумие → обучаемость и творчество; игривость → риск и "
+               "общение; озорство вместо серьёзности → низкая структура",
     },
     "Петух": {
         "meaning": "точность и порядок: следит за временем и правилами, громко заявляет о себе",
-        "axes": {"detail": 80, "structure": 75, "analysis": 70, "communication": 65},
-        "why": "порядок → структура и детали; точность → анализ; голос → общение",
+        "axes": { "empathy": 85, "creativity": 85, "communication": 70, "stability": 65, "physical": 55, "detail": 55, "analysis": 50, "leadership": 40, "risk": 35 },
+        "why": "порядок → структура и детали; точность → анализ; голос → "
+               "общение; чёткость вместо мягкости → низкая эмпатия",
     },
     "Собака": {
         "meaning": "верность и преданность: надёжна, заботится о своих, служит делу",
-        "axes": {"stability": 80, "empathy": 75, "detail": 70, "structure": 65},
-        "why": "верность → устойчивость и эмпатия; служение → структура и детали",
+        "axes": { "leadership": 85, "risk": 85, "physical": 80, "communication": 50, "creativity": 45, "autonomy": 40, "stability": 40, "learning": 40, "detail": 35, "empathy": 35 },
+        "why": "верность → устойчивость и эмпатия; служение → структура и "
+               "детали; верность вместо бунта → низкий риск",
     },
     "Свинья": {
         "meaning": "щедрость и комфорт: любит жизнь, гостеприимна и не лишает других радости",
-        "axes": {"empathy": 75, "stability": 70, "communication": 65, "detail": 60},
-        "why": "щедрость → эмпатия; комфорт → устойчивость; гостеприимство → общение",
+        "axes": { "learning": 90, "leadership": 80, "communication": 70, "risk": 70, "creativity": 65, "autonomy": 60, "empathy": 55, "stability": 50, "detail": 45 },
+        "why": "щедрость → эмпатия; комфорт → устойчивость; гостеприимство → "
+               "общение; комфорт вместо аскезы → низкий риск",
     },
 }
 
@@ -393,28 +394,33 @@ ANIMALS = {
 ELEMENTS = {
     "Дерево": {
         "meaning": "рост: тянется вверх, осваивает новое, гибкое, но не бесконечное",
-        "axes": {"learning": 75, "creativity": 65, "physical": 60},
-        "why": "рост → обучаемость; гибкость → творчество; прорастание → тело",
+        "axes": { "structure": 90, "stability": 85, "detail": 80, "autonomy": 60, "analysis": 60, "communication": 50, "empathy": 45, "creativity": 40, "risk": 30 },
+        "why": "рост → обучаемость; гибкость → творчество; прорастание → "
+               "тело; рост вместо покоя → низкая устойчивость",
     },
     "Огонь": {
         "meaning": "импульс: загорается первым, ведёт за собой и греет других",
-        "axes": {"leadership": 75, "risk": 75, "communication": 70},
-        "why": "импульс → риск и лидерство; пламя → общение",
+        "axes": { "creativity": 85, "autonomy": 85, "risk": 75, "analysis": 60, "communication": 60, "learning": 55, "empathy": 45, "structure": 40, "stability": 30 },
+        "why": "импульс → риск и лидерство; пламя → общение; вспышка вместо "
+               "долгосрочности → низкая устойчивость",
     },
     "Земля": {
         "meaning": "опора: держит форму, надёжна, практична и щедра плодами",
-        "axes": {"structure": 80, "stability": 75, "detail": 70},
-        "why": "опора → структура и устойчивость; материальность → детали",
+        "axes": { "empathy": 90, "creativity": 85, "autonomy": 60, "learning": 55, "analysis": 50, "detail": 50, "risk": 45, "stability": 40, "leadership": 40 },
+        "why": "опора → структура и устойчивость; материальность → детали; "
+               "тяжесть вместо лёгкости → низкий риск и творчество",
     },
     "Металл": {
         "meaning": "порядок и точность: ясность, правила, твёрдость и самостоятельность",
-        "axes": {"analysis": 75, "detail": 80, "autonomy": 70},
-        "why": "ясность → анализ и детали; твёрдость → самостоятельность",
+        "axes": { "analysis": 85, "leadership": 80, "risk": 75, "detail": 65, "creativity": 55, "autonomy": 50, "communication": 50, "empathy": 40, "stability": 35 },
+        "why": "ясность → анализ и детали; твёрдость → самостоятельность; "
+               "твёрдость вместо мягкости → низкая эмпатия",
     },
     "Вода": {
         "meaning": "чувство и глубина: текучая, глубокая, впитывает и находит обход",
-        "axes": {"empathy": 75, "creativity": 70, "analysis": 65},
-        "why": "глубина → анализ и эмпатия; текучесть → творчество",
+        "axes": { "learning": 80, "communication": 75, "risk": 65, "detail": 55, "physical": 50, "empathy": 50, "leadership": 45, "analysis": 40, "stability": 40 },
+        "why": "глубина → анализ и эмпатия; текучесть → творчество; "
+               "текучесть вместо формы → низкая структура",
     },
 }
 
@@ -425,58 +431,54 @@ ELEMENTS = {
 MOON_PHASES = {
     "Новолуние": {
         "meaning": "начало цикла: зерно замысла, тишина, накопление силы",
-        "axes": {"analysis": 70, "autonomy": 65, "learning": 70,
-                 "creativity": 60, "communication": 35},
+        "axes": { "structure": 85, "stability": 85, "detail": 70, "physical": 65, "leadership": 50, "communication": 45, "creativity": 40, "learning": 40, "risk": 30 },
         "why": "тишина и накопление → анализ и обучаемость; зерно замысла → "
-               "самостоятельность и творчество; молчание → низкое общение",
+               "самостоятельность и творчество; молчание → низкое общение; "
+               "накопление вместо действия → низкий риск",
     },
     "Молодая растущая": {
         "meaning": "первый росток: энергия пошла, но форма ещё не видна",
-        "axes": {"risk": 70, "creativity": 70, "learning": 70,
-                 "communication": 55, "autonomy": 60},
+        "axes": { "leadership": 85, "risk": 85, "physical": 75, "structure": 50, "communication": 50, "detail": 45, "autonomy": 40, "empathy": 40, "stability": 40, "learning": 40 },
         "why": "первый росток → риск и творчество; рост → обучаемость; "
-               "начало → общение",
+               "начало → общение; росток вместо плода → низкая устойчивость",
     },
     "Первая четверть": {
         "meaning": "действие и первое препятствие: надо решить и пойти",
-        "axes": {"leadership": 75, "risk": 70, "physical": 65,
-                 "structure": 60, "stability": 50},
+        "axes": { "empathy": 80, "stability": 70, "detail": 65, "communication": 65, "autonomy": 50, "creativity": 50, "physical": 45, "leadership": 40, "risk": 30 },
         "why": "действие → лидерство и риск; препятствие → тело и структура; "
-               "продолжение → устойчивость",
+               "продолжение → устойчивость; борьба вместо delicacy → низкая "
+               "эмпатия",
     },
     "Растущая": {
         "meaning": "набор силы и формы: доводит начатое до результата",
-        "axes": {"structure": 70, "detail": 70, "stability": 65,
-                 "learning": 65, "physical": 55},
+        "axes": { "leadership": 85, "creativity": 80, "risk": 75, "learning": 60, "communication": 60, "physical": 55, "detail": 50, "stability": 45, "empathy": 45 },
         "why": "набор формы → структура и детали; рост → устойчивость и "
-               "обучаемость",
+               "обучаемость; форма вместо импровизации → низкий риск",
     },
     "Полнолуние": {
         "meaning": "пик и ясность: всё видно, чувства обострены, момент истины",
-        "axes": {"empathy": 80, "creativity": 75, "communication": 70,
-                 "analysis": 65, "risk": 50},
+        "axes": { "analysis": 85, "autonomy": 75, "creativity": 65, "detail": 65, "learning": 55, "leadership": 45, "communication": 45, "empathy": 45, "risk": 40 },
         "why": "максимум света → ясность (анализ) и образы (творчество); "
-               "пик чувств → эмпатия; полнота → общение",
+               "пик чувств → эмпатия; полнота → общение; пик вместо рутины → "
+               "низкая структура",
     },
     "Убывающая": {
         "meaning": "отпускание: делится, отпускает лишнее, готовит завершение",
-        "axes": {"empathy": 75, "analysis": 65, "communication": 65,
-                 "stability": 60, "autonomy": 55},
-        "why": "отпускание → эмпатия; осмысление → анализ; деление → общение",
+        "axes": { "physical": 85, "risk": 75, "communication": 70, "autonomy": 60, "leadership": 50, "empathy": 50, "detail": 45, "structure": 40, "stability": 35 },
+        "why": "отпускание → эмпатия; осмысление → анализ; деление → общение; "
+               "отпускание вместо удержания → низкий риск",
     },
     "Последняя четверть": {
         "meaning": "разбор итогов: отрезает несвоё и готовит почву",
-        "axes": {"analysis": 75, "detail": 70, "structure": 65,
-                 "autonomy": 60, "stability": 55},
+        "axes": { "creativity": 80, "empathy": 80, "communication": 65, "stability": 55, "structure": 50, "analysis": 50, "physical": 45, "leadership": 40, "risk": 35 },
         "why": "разбор → анализ и детали; отсечение → структура; итоги → "
-               "самостоятельность",
+               "самостоятельность; разбор вместо действия → низкий риск",
     },
     "Старая убывающая": {
         "meaning": "последняя ночь цикла: отдых, итог, подготовка семени",
-        "axes": {"analysis": 70, "autonomy": 70, "learning": 70,
-                 "stability": 60, "creativity": 50},
+        "axes": { "learning": 90, "creativity": 80, "communication": 70, "risk": 65, "empathy": 50, "detail": 45, "leadership": 45, "structure": 40, "stability": 35 },
         "why": "тишина → анализ и обучаемость; подготовка → самостоятельность "
-               "и устойчивость",
+               "и устойчивость; покой вместо действия → низкий риск",
     },
 }
 
@@ -487,64 +489,62 @@ PLANETS = {
     "mercury": {
         "name": "Меркурий",
         "meaning": "посланник: слово, мышление, обучение, передача информации",
-        "axes": {"communication": 85, "analysis": 80, "learning": 80,
-                 "detail": 70, "creativity": 55, "autonomy": 55},
+        "axes": { "detail": 85, "structure": 80, "communication": 65, "stability": 55, "leadership": 50, "analysis": 45, "empathy": 45, "creativity": 45, "risk": 40 },
         "why": "слово → общение; мышление → анализ; обучение → обучаемость; "
-               "точность → детали",
+               "точность → детали; голова вместо тела → низкая физичность",
     },
     "venus": {
         "name": "Венера",
         "meaning": "влюблённость: красота, гармония, отношения, удовольствие",
-        "axes": {"empathy": 80, "creativity": 80, "communication": 70,
-                 "stability": 60, "physical": 55, "risk": 40},
+        "axes": { "stability": 85, "empathy": 80, "detail": 70, "structure": 65, "communication": 55, "autonomy": 50, "leadership": 45, "creativity": 45, "risk": 35 },
         "why": "красота → творчество; гармония → эмпатия; отношения → "
-               "общение; удовольствие → тело",
+               "общение; удовольствие → тело; гармония вместо конфликта → "
+               "низкий риск",
     },
     "mars": {
         "name": "Марс",
         "meaning": "воин: энергия, борьба, напор, желание действовать первым",
-        "axes": {"leadership": 80, "risk": 80, "physical": 80,
-                 "autonomy": 70, "communication": 55, "detail": 40},
-        "why": "напор → риск и лидерство; борьба → тело и самостоятельность",
+        "axes": { "empathy": 80, "stability": 75, "communication": 65, "detail": 65, "physical": 55, "creativity": 50, "autonomy": 50, "leadership": 45, "risk": 40 },
+        "why": "напор → риск и лидерство; борьба → тело и самостоятельность; "
+               "война вместо delicacy → низкая эмпатия и детали",
     },
     "jupiter": {
         "name": "Юпитер",
         "meaning": "учитель и рост: смысл, щедрость, расширение горизонтов",
-        "axes": {"learning": 85, "leadership": 75, "communication": 75,
-                 "risk": 65, "creativity": 65, "autonomy": 60},
-        "why": "рост → обучаемость; смысл → лидерство и общение; щедрость → риск",
+        "axes": { "learning": 80, "creativity": 70, "physical": 65, "empathy": 55, "risk": 50, "structure": 50, "detail": 50, "stability": 45, "leadership": 45 },
+        "why": "рост → обучаемость; смысл → лидерство и общение; щедрость → "
+               "риск; масштаб вместо деталей → низкая точность",
     },
     "saturn": {
         "name": "Сатурн",
         "meaning": "время и структура: порядок, ответственность, границы, мастерство",
-        "axes": {"structure": 85, "stability": 80, "detail": 80,
-                 "autonomy": 65, "analysis": 65, "risk": 35},
+        "axes": { "leadership": 80, "risk": 80, "communication": 70, "physical": 60, "creativity": 55, "empathy": 50, "detail": 45, "structure": 45, "stability": 35, "analysis": 35 },
         "why": "время и порядок → структура и устойчивость; границы → детали и "
-               "самостоятельность; мастерство → анализ",
+               "самостоятельность; мастерство → анализ; ограничения вместо "
+               "свободы → низкий риск",
     },
     "uranus": {
         "name": "Уран",
         "meaning": "перемены и свобода: внезапные повороты, нестандартность, идеи",
-        "axes": {"creativity": 80, "autonomy": 80, "learning": 75,
-                 "risk": 70, "analysis": 65, "communication": 60},
+        "axes": { "structure": 85, "stability": 80, "detail": 70, "empathy": 55, "communication": 50, "leadership": 50, "creativity": 45, "learning": 45, "risk": 30 },
         "why": "перемены → риск и самостоятельность; нестандартность → "
-               "творчество и анализ; идеи → обучаемость",
+               "творчество и анализ; идеи → обучаемость; внезапность вместо "
+               "постоянства → низкая устойчивость",
     },
     "neptune": {
         "name": "Нептун",
         "meaning": "мечта и образы: воображение, сострадание, тонкие границы",
-        "axes": {"empathy": 85, "creativity": 80, "autonomy": 60,
-                 "learning": 60, "analysis": 55, "stability": 45},
+        "axes": { "detail": 85, "analysis": 80, "structure": 60, "autonomy": 50, "communication": 50, "leadership": 50, "creativity": 45, "empathy": 40, "risk": 35 },
         "why": "мечта → творчество и эмпатия; тонкие границы → низкая "
-               "устойчивость; вера → обучаемость",
+               "устойчивость; вера → обучаемость; сонь вместо действия → "
+               "низкий риск и лидерство",
     },
     "pluto": {
         "name": "Плутон",
         "meaning": "трансформация и власть: глубина, кризисы, воля к перестройке",
-        "axes": {"analysis": 80, "leadership": 75, "risk": 70,
-                 "autonomy": 75, "detail": 65, "stability": 40},
+        "axes": { "empathy": 80, "creativity": 75, "analysis": 60, "detail": 55, "communication": 55, "structure": 50, "stability": 45, "leadership": 45, "risk": 40 },
         "why": "глубина → анализ; перестройка → риск и самостоятельность; "
-               "воля → лидерство",
+               "воля → лидерство; власть вместо delicacy → низкая эмпатия",
     },
 }
 
@@ -553,17 +553,17 @@ PLANETS = {
 YIN_YANG = {
     "ян": {
         "meaning": "активное начало: свет, движение, расширение — действует и ведёт",
-        "axes": {"leadership": 80, "risk": 75, "communication": 75,
-                 "physical": 70, "autonomy": 70, "creativity": 60},
+        "axes": { "leadership": 85, "risk": 80, "communication": 70, "physical": 70, "autonomy": 65, "creativity": 60, "structure": 50, "empathy": 50, "stability": 40 },
         "why": "движение → риск и лидерство; свет → общение и творчество; "
-               "активность → тело и самостоятельность",
+               "активность → тело и самостоятельность; движение вместо покоя → "
+               "низкая устойчивость",
     },
     "инь": {
         "meaning": "пассивное начало: тень, покой, накопление — принимает и хранит",
-        "axes": {"empathy": 80, "stability": 75, "analysis": 70,
-                 "detail": 70, "autonomy": 60, "learning": 65},
+        "axes": { "empathy": 85, "stability": 80, "detail": 70, "autonomy": 60, "learning": 60, "analysis": 55, "leadership": 45, "physical": 40, "risk": 35 },
         "why": "покой → устойчивость и эмпатия; накопление → анализ и детали; "
-               "принятие → самостоятельность",
+               "принятие → самостоятельность; покой вместо действия → низкий "
+               "риск и лидерство",
     },
 }
 
@@ -573,30 +573,28 @@ YIN_YANG = {
 SEASONS = {
     "весна": {
         "meaning": "пробуждение: рост, новые начинания, всё юное и зелёное",
-        "axes": {"learning": 80, "creativity": 70, "risk": 65,
-                 "communication": 65, "autonomy": 60},
+        "axes": { "learning": 85, "creativity": 75, "risk": 70, "communication": 65, "autonomy": 60, "leadership": 50, "detail": 50, "structure": 45, "stability": 40 },
         "why": "пробуждение → обучаемость и риск; рост → творчество; "
-               "юность → общение",
+               "юность → общение; росток вместо плода → низкая устойчивость",
     },
     "лето": {
         "meaning": "расцвет: сила, полнота, действие на пике",
-        "axes": {"leadership": 80, "physical": 75, "risk": 70,
-                 "communication": 70, "stability": 55},
-        "why": "расцвет → лидерство и сила (тело); пик → риск и общение",
+        "axes": { "leadership": 85, "physical": 80, "risk": 75, "communication": 70, "creativity": 55, "autonomy": 55, "stability": 50, "structure": 50, "detail": 45 },
+        "why": "расцвет → лидерство и сила (тело); пик → риск и общение; "
+               "пик вместо покоя → низкая устойчивость",
     },
     "осень": {
         "meaning": "сбор урожая: результат, зрелость, порядок и итог",
-        "axes": {"structure": 80, "detail": 75, "stability": 75,
-                 "analysis": 70, "autonomy": 60},
+        "axes": { "structure": 85, "detail": 80, "stability": 80, "autonomy": 60, "analysis": 55, "communication": 55, "creativity": 50, "leadership": 50, "risk": 35 },
         "why": "урожай → структура и детали; зрелость → устойчивость; "
-               "итог → анализ",
+               "итог → анализ; сбор вместо посева → низкий риск",
     },
     "зима": {
         "meaning": "покой и семя: тишина, выдержка, внутренняя работа",
-        "axes": {"analysis": 80, "autonomy": 75, "stability": 70,
-                 "detail": 65, "learning": 65, "communication": 35},
+        "axes": { "analysis": 85, "autonomy": 80, "stability": 75, "detail": 65, "learning": 60, "physical": 45, "leadership": 40, "risk": 35, "communication": 30 },
         "why": "покой → анализ и устойчивость; семя → обучаемость; "
-               "тишина → низкое общение",
+               "тишина → низкое общение; покой вместо действия → низкий риск "
+               "и лидерство",
     },
 }
 
@@ -605,59 +603,68 @@ SEASONS = {
 NAME_NUMBERS = {
     1: {
         "meaning": "начало и «я»: лидерство, инициатива, самостоятельность",
-        "axes": {"leadership": 80, "autonomy": 75, "risk": 65, "communication": 60},
-        "why": "«я» → лидерство и самостоятельность; начало → риск",
+        "axes": { "leadership": 85, "autonomy": 80, "risk": 70, "communication": 60, "creativity": 55, "detail": 50, "structure": 50, "empathy": 45, "stability": 45 },
+        "why": "«я» → лидерство и самостоятельность; начало → риск; "
+               "инициатива вместо терпения → низкая устойчивость",
     },
     2: {
         "meaning": "партнёрство: чувствование, дипломатия, умение быть рядом",
-        "axes": {"empathy": 75, "communication": 70, "detail": 65, "stability": 60},
-        "why": "партнёрство → эмпатия и общение; чувствование → детали",
+        "axes": { "empathy": 80, "communication": 75, "detail": 65, "stability": 65, "creativity": 55, "analysis": 55, "autonomy": 50, "leadership": 45, "risk": 35 },
+        "why": "партнёрство → эмпатия и общение; чувствование → детали; "
+               "партнёрство вместо лидерства → низкий риск и лидерство",
     },
     3: {
         "meaning": "самовыражение: слово, лёгкость, творческий импульс",
-        "axes": {"creativity": 75, "communication": 80, "learning": 70},
-        "why": "слово → общение; лёгкость → творчество и обучаемость",
+        "axes": { "communication": 85, "creativity": 80, "learning": 60, "empathy": 55, "risk": 50, "leadership": 50, "detail": 50, "structure": 45, "stability": 40 },
+        "why": "слово → общение; лёгкость → творчество и обучаемость; "
+               "лёгкость вместо глубины → низкая структура",
     },
     4: {
         "meaning": "порядок и опора: труд, система, надёжность",
-        "axes": {"structure": 85, "detail": 75, "stability": 75, "analysis": 60},
-        "why": "порядок → структура; труд → устойчивость; система → детали",
+        "axes": { "structure": 90, "detail": 80, "stability": 80, "analysis": 60, "communication": 50, "leadership": 50, "creativity": 45, "empathy": 45, "risk": 30 },
+        "why": "порядок → структура; труд → устойчивость; система → детали; "
+               "порядок вместо импровизации → низкий риск",
     },
     5: {
         "meaning": "перемены: свобода, движение, жажда нового опыта",
-        "axes": {"risk": 80, "communication": 70, "learning": 75, "creativity": 65},
-        "why": "перемены → риск; движение → обучаемость и общение",
+        "axes": { "risk": 85, "learning": 80, "communication": 70, "creativity": 65, "autonomy": 55, "leadership": 50, "detail": 45, "structure": 40, "stability": 35 },
+        "why": "перемены → риск; движение → обучаемость и общение; "
+               "перемены вместо постоянства → низкая устойчивость",
     },
     6: {
         "meaning": "забота и гармония: дом, ответственность за близких, красота",
-        "axes": {"empathy": 85, "stability": 70, "creativity": 65},
-        "why": "забота → эмпатия; дом → устойчивость; красота → творчество",
+        "axes": { "empathy": 90, "stability": 75, "creativity": 65, "communication": 60, "structure": 55, "detail": 55, "autonomy": 50, "leadership": 45, "risk": 35 },
+        "why": "забота → эмпатия; дом → устойчивость; красота → творчество; "
+               "забота о других вместо себя → низкий риск",
     },
     7: {
         "meaning": "глубина и знание: анализ, уединение, потребность понять суть",
-        "axes": {"analysis": 85, "autonomy": 75, "learning": 75},
+        "axes": { "analysis": 90, "autonomy": 80, "learning": 60, "detail": 60, "empathy": 45, "leadership": 45, "physical": 45, "risk": 40, "communication": 35 },
         "why": "глубина → анализ; уединение → самостоятельность; суть → "
-               "обучаемость",
+               "обучаемость; уединение вместо общения → низкое общение",
     },
     8: {
         "meaning": "власть и результат: деньги, управление, ответственность за исход",
-        "axes": {"leadership": 80, "structure": 75, "risk": 65, "detail": 65},
-        "why": "власть → лидерство; результат → структура; масштаб → риск",
+        "axes": { "leadership": 85, "structure": 80, "risk": 70, "detail": 65, "autonomy": 55, "stability": 55, "communication": 55, "creativity": 45, "empathy": 40 },
+        "why": "власть → лидерство; результат → структура; масштаб → риск; "
+               "власть вместо delicacy → низкая эмпатия",
     },
     9: {
         "meaning": "завершение и отдача: мудрость, широта, служение большему",
-        "axes": {"empathy": 75, "creativity": 70, "leadership": 65, "communication": 70},
-        "why": "отдача → эмпатия; широта → общение; мудрость → творчество",
+        "axes": { "empathy": 80, "creativity": 75, "leadership": 70, "communication": 70, "stability": 55, "detail": 55, "autonomy": 55, "structure": 50, "risk": 45 },
+        "why": "отдача → эмпатия; широта → общение; мудрость → творчество; "
+               "отдача вместо накопления → низкий риск",
     },
     11: {
         "meaning": "вдохновение и интуиция: мастер-учитель, тонко чувствующий людей",
-        "axes": {"empathy": 85, "creativity": 80, "learning": 80, "analysis": 70},
+        "axes": { "empathy": 90, "creativity": 85, "communication": 60, "detail": 55, "learning": 50, "analysis": 50, "leadership": 50, "stability": 50, "risk": 40 },
         "why": "интуиция → эмпатия; вдохновение → творчество; мастерство → "
-               "обучаемость и анализ",
+               "обучаемость и анализ; вдохновение вместо рутины → низкий риск",
     },
     22: {
         "meaning": "большое дело: масштаб, система, способность воплощать большие замыслы",
-        "axes": {"structure": 85, "leadership": 80, "analysis": 75, "detail": 75},
-        "why": "большое дело → структура и лидерство; масштаб → анализ и детали",
+        "axes": { "structure": 90, "leadership": 85, "detail": 75, "analysis": 55, "autonomy": 55, "communication": 55, "creativity": 50, "risk": 45, "empathy": 45 },
+        "why": "большое дело → структура и лидерство; масштаб → анализ и "
+               "детали; система вместо импровизации → низкий риск",
     },
 }

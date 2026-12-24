@@ -52,7 +52,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Эфемериды, горизонт, космос-расчёт | `core/space.py`, `core/cosmos.py`, `core/cosmos_data.py` |
 | Сцена three.js, небо, карточки | `web/cosmos.js`, `web/cosmos.css` |
 | Липкая панель поиска и направления во вкладке «Профессии» | `web/index.html` (`.profSticky`), стили — `web/style.css` |
-| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasInterests`), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
+| Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`, `profileHasInterests` — подсказка про RIASEC), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
@@ -104,16 +104,16 @@ run.bat                  # то же через pythonw (без окна кон�
 | Модуль | Функции |
 |---|---|
 | `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо: Солнце, Луна, ASC, MC, 8 планет в знаках и фаза Луны — ключ phase); `moon_phase_name` (имя фазы по элонгации 0..360° — одно на весь проект); `chinese(d, hh, mm, utc)` (календарь; с временем и поясом дата переводится в пекинское время UTC+8, без них — по переданной дате; отдаёт ключ season), `SEASONS_BY_ANIMAL`, `season_of` (сезон по животному); `ARCANA` — имя и подпись аркана из паспорта смысла |
-| `core/symbols.py` | `ARCANA`, `ZODIAC`, `MOON_PHASES`, `PLANETS`, `ANIMALS`, `ELEMENTS`, `YIN_YANG`, `SEASONS`, `NAME_NUMBERS` — паспорт смысла: у каждого символа смысл словами, оси 0..100 и объяснение «почему»; таблицы осей в `core/traits.py` — его срез, имена и подписи — в `core/birth.py`, тексты — в `core/glossary.py` |
+| `core/symbols.py` | `ARCANA`, `ZODIAC`, `MOON_PHASES`, `PLANETS`, `ANIMALS`, `ELEMENTS`, `YIN_YANG`, `SEASONS`, `NAME_NUMBERS` — паспорт смысла: у каждого символа смысл словами, 3–12 осей 0..100 с выраженными пиками и провалами (не «у всех по чуть-чуть») и объяснение «почему»; таблицы осей в `core/traits.py` — его срез, имена и подписи — в `core/birth.py`, тексты — в `core/glossary.py` |
 | `core/work_conditions.py` | `build_conditions` (вектор 12 шкал условий: якоря Шейна + Big Five + матрица судьбы + дома гороскопа 10/2/6 + планета в 10 доме + аспекты + фаза Луны + животное + стихия + инь/ян + сезон + число имени), `conditions_score` (совместимость человека и профессии), `blend_with_base` (смешивание с базовым скором, λ_eff = 0.25 × confidence) |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв для миграции старых анкет; если в старой анкете нет планет/сезона — добирает небо, и всегда пересчитывает китайский год по времени и поясу) |
-| `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв; один тест интересов на человека — первый из riasec, riasec_k1, riasec_k2, riasec_k0), `TRAITS_VERSION` (метка формулы весов и согласованности — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`); `planet_sign_axes` (планета в знаке: 70% стиль знака + 30% тема планеты), `PLANET_WEIGHT` (вес слоя планет — 0.25, чтобы восемь планет не размывали форму профиля) |
+| `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв; один тест интересов на человека — первый из riasec, riasec_k1, riasec_k2, riasec_k0), `TRAITS_VERSION` (метка формулы весов, согласованности и паспорта смысла — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`); `planet_sign_axes` (планета в знаке: 70% стиль знака + 30% тема планеты), `PLANET_WEIGHT` (вес слоя планет — 0.25, чтобы восемь планет не размывали форму профиля) |
 | `core/portrait.py` | `build` (секции портрета) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила»); `_mean` не отбрасывает ноль (0 — настоящее значение шкалы, а не пропуск) |
 | `core/space.py` | `scene` (планеты и горизонт; имя фазы Луны — из `core.birth.moon_phase_name`) |
 | `core/cosmos.py` | `cosmos` (payload вкладки «Космос»; у гостя без анкеты `birth.now` и `fire: None` — «небо сейчас» без метки «Вы родились здесь») |
-| `core/professions.py` | `match` (подбор с процентом; `with_tests=False` — чтение «по дате рождения», по символам, без тестов), `match_by_name`, `tree_for`, `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC (`_profile_riasec` без теста интересов возвращает None, тогда `_match_scores` считает итог только по осям); `_fill_riasec` — дополняет неполный RIASEC профессии из осей до шести шкал (единое правило для всего каталога); `_centered_cos` сравнивает форму по заполненным осям профессии |
+| `core/professions.py` | `match` (подбор с процентом; `with_tests=False` — чтение «по дате рождения», по символам, без тестов), `match_by_name`, `tree_for`, `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC (`_profile_riasec` без теста интересов возвращает None, тогда `_match_scores` считает итог только по осям); `_fill_axes` — дополняет оси профессии недостающими из базового профиля направления (`DIRECTION_AXES`), точечные правки — `AXIS_OVERRIDES`; `_fill_riasec` — дополняет неполный RIASEC профессии из осей до шести шкал (единое правило для всего каталога); `_centered_cos` сравнивает форму по заполненным осям профессии |
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode`, `rescore_learning` (пересчёт сохранённой обучаемости по новой формуле скорости для миграции) |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
 | `core/db.py` | `init`, `close_thread` (закрыть соединение этого потока), `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша), `slots_used` / `use_slot` / `reset_slots` (счётчик созданных анкет: удаление место не возвращает) |
@@ -147,7 +147,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `loadProfConditions` (блок «Условия работы» в карточке), `renderProfMatches`, `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasInterests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `loadProfConditions` (блок «Условия работы» в карточке), `renderProfMatches`, `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -170,7 +170,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`; снимает ранний стиль из `admin_early.js`) |
 | Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
-| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorSrc` (источник перехода в столбце таблицы), `visitorMatches`, `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
+| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `visitorSrc` (источник перехода — самая частая метка из `u.sources`), `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit` |
@@ -371,7 +371,9 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   датой рождения. Подбор профессий сравнивает **форму** профиля
   (`_centered_cos` в `core/professions.py`): из осей человека вычитается его
   личное среднее по всем 12, из требований профессии — её личное среднее
-  только по **заполненным** осям; `_PCT_TOP_MAX` = 97. Раньше вычиталось
+  только по **заполненным** осям; шкала линейная: `_SIM_SPAN` = 1,0,
+  потолок `_SIM_MAX` = 97 (косинус −1…+1 → 0…97 %, 0 — нейтрально, один
+  процент = одна разница похожести на всём диапазоне). Раньше вычиталось
   среднее по каталогу, но у людей все оси выше него — и у всех побеждали
   профессии «сильные по всем осям» (Архитектор ПО, Прораб): у миши, Ольги и
   Валерия топ совпадал. Незаполненные оси профессии больше не подставляются
@@ -381,7 +383,23 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   мягкий штраф 0,85 + 0,15·доля заполненных осей (с 6 осями из 12 — 0,925;
   отрицательный не штрафуется, иначе процент завышался). Жёсткий штраф
   (корень из доли) занижал профессии с 5–7 осями и поднимал «средние»
-  шаблоны. RIASEC-составляющая считается **по одному правилу для всех**:
+  шаблоны. Растяжка была ±0,8 — всё выше 0,8 показывалось как 100 %, и у
+  человека набегало по 16 профессий «со 100 %»; теперь шкала честная, а
+  100 % не показывается вовсе.
+  **50 % — нейтрально, а не «половина»:** косинус 0 значит «профиль не
+  похож на требования и не противоположен им». Словесных меток рядом с
+  процентом нет (владелец попросил убрать — не красиво); смысл объясняют
+  подсказка `title` у карточки и текст на странице «Профессии» («50 % —
+  нейтрально, а не „половина подходит“», «100 % не бывает: максимум 97 %»).
+  В модалке профессии слово — «похожесть», а не «совпадение».
+  **Каталог заполнен до 12 осей у всех 645 профессий:** `_fill_axes`
+  при сборке каталога дополняет недостающие оси базовым профилем направления
+  (`DIRECTION_AXES` — у стройки physical 70, у бухгалтерии detail 85, у
+  соцработы empathy 85), а `AXIS_OVERRIDES` точечно правит явные ошибки
+  каталога (у «Прораба» physical было 35 — теперь 65). Явно заданные оси
+  профессии не трогаются. До заполнения у 219 профессий было 6 осей, у 186 —
+  7, и «Прораб» с physical 35 совпадал с человеком на 100 % по несуществующим
+  требованиям. RIASEC-составляющая считается **по одному правилу для всех**:
   `_fill_riasec` при сборке каталога дополняет неполный RIASEC профессии
   из её осей (та же связь ось → шкала, `AXIS_TO_RIASEC`), где оси нет —
   нейтральные 50; явные шкалы не трогаются. Раньше у 176 профессий было
@@ -540,7 +558,10 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   Селект анкеты в шапке (`#who`) виден на всех вкладках, поэтому
   `selectProfile` перечитывает активную вкладку («Профессии», «Портрет»,
   «Тесты», «Семья»): иначе на экране оставался расчёт прежнего профиля —
-  выглядело как «у всех людей один и тот же подбор».
+  выглядело как «у всех людей один и тот же подбор». Там же сбрасываются
+  `profDir` и `profFam` — фильтр направления был срезом прошлого человека и
+  показывал чужие профессии (именно это выводило «Прораба» на первое место
+  у Юлии, если до этого смотрели другую анкету в «Строительстве»).
   Раньше классов в `boot()` не хватало: браузер успевал нарисовать «Профиль»
   до загрузки скриптов. Поэтому в `<head>` синхронно подключается
   `web/early.js`: он читает `?show=`/`careerlab.view` и до первой отрисовки
