@@ -1294,10 +1294,15 @@ def _merge_catalog() -> list[dict]:
     При коллизии имени остаётся первая запись: ручная база даёт больше полей.
     """
     from ._professions_gen import PROFESSIONS_HH  # крупные веса вынесены отдельно
+    try:
+        from ._professions_onet import PROFESSIONS_ONET
+    except ImportError:
+        PROFESSIONS_ONET = []
 
     seen: set[str] = set()
     out: list[dict] = []
-    for source in (PROFESSIONS_MANUAL, PROFESSIONS_EXTRA, PROFESSIONS_HH):
+    for source in (PROFESSIONS_MANUAL, PROFESSIONS_EXTRA, PROFESSIONS_HH,
+                   PROFESSIONS_ONET):
         for p in source:
             key = p["name"].strip().lower()
             if key in seen:
@@ -1387,7 +1392,7 @@ _TREE_ADJ: dict[str, list[dict]] | None = None
 def _build_adjacency() -> None:
     """Построить список смежных ролей для каждой профессии по косинусу осей.
 
-    Вызывается один раз; результат кэшируется. Для 645 профессий —
+    Вызывается один раз; результат кэшируется. Для 1194 профессий —
     ~200 000 пар, выполняется ~2 секунды.
     """
     global _TREE_ADJ
@@ -1579,6 +1584,50 @@ _PCT_TOP_MAX = 97      # потолок шкалы: 100 % не показыва�
 # или укороченного RIASEC (тогда итог считается только по осям).
 _RIASEC_MIN_FILLED = 4
 
+# ---------------------------------------------------------------------------
+# Условия работы: загрузка из data/profession_conditions_mapped.json
+# ---------------------------------------------------------------------------
+_PROF_CONDITIONS: dict | None = None
+
+
+def _load_prof_conditions() -> dict:
+    """Загрузить условия профессий (кэшируется)."""
+    global _PROF_CONDITIONS
+    if _PROF_CONDITIONS is not None:
+        return _PROF_CONDITIONS
+    import json
+    from pathlib import Path
+    path = Path(__file__).parent.parent / "data" / "profession_conditions_mapped.json"
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            _PROF_CONDITIONS = json.load(f).get("professions", {})
+    else:
+        _PROF_CONDITIONS = {}
+    return _PROF_CONDITIONS
+
+
+def _prof_conditions(prof_name: str) -> dict | None:
+    """Условия профессии по имени: {conditions, confidence} или None."""
+    profs = _load_prof_conditions()
+    return profs.get(prof_name)
+
+
+def _person_conditions_confidence(profile: dict) -> float:
+    """Уверенность в векторе условий человека 0..1.
+
+    Есть якоря Шейна -> 1.0. Только матрица (без тестов) -> 0.6.
+    """
+    tests = profile.get("tests", {}) or {}
+    anchors = tests.get("anchors", {}) or {}
+    if anchors:
+        return 1.0
+    matrix = profile.get("matrix", {}) or {}
+    raw = matrix.get("raw", {}) or {}
+    if raw.get("career") or raw.get("money"):
+        return 0.8
+    return 0.0
+
+
 
 def _centered_cos(a: dict, b: dict, keys: tuple) -> float:
     """Косинус форм: человек центрируется своим средним, профессия — заполненным. -1..1.
@@ -1667,6 +1716,12 @@ def match(profile: dict, direction_id: str | None = None,
     axes = _profile_axes(profile, with_tests)
     riasec = _profile_riasec(profile, with_tests)
 
+    # Условия работы: отдельный канал скоринга (см. core/work_conditions.py).
+    # Считаем только если у человека есть данные (якоря или матрица).
+    from .work_conditions import build_conditions, conditions_score, blend_with_base
+    person_conf = _person_conditions_confidence(profile)
+    person_cond = build_conditions(profile) if person_conf > 0 else None
+
     results: list[dict] = []
 
     for p in PROFESSIONS:
@@ -1678,13 +1733,26 @@ def match(profile: dict, direction_id: str | None = None,
 
         total, axes_score, riasec_score = _match_scores(axes, riasec, p)
 
+        # Условия: смешиваем с базовым скором мягко (lambda = 0.25 * confidence)
+        cond_score = None
+        if person_cond is not None:
+            pcond = _prof_conditions(p["name"])
+            if pcond and pcond.get("conditions"):
+                from .work_conditions import CONDITIONS_AXES
+                full_cond = {ax: pcond["conditions"].get(ax, 50.0) for ax in CONDITIONS_AXES}
+                conf = min(person_conf, pcond.get("confidence", 1.0))
+                cond_score = conditions_score(person_cond, full_cond, conf)
+                total = blend_with_base(total, cond_score, conf)
+
         results.append({
             "name": p["name"],
+            "name_en": p.get("name_en", ""),
             "direction": p["direction"],
             "direction_name": DIRECTION_MAP.get(p["direction"], {}).get("name", ""),
             "score": total,
             "axes_score": axes_score,
             "riasec_score": riasec_score,
+            "conditions_score": cond_score,
             "axes_breakdown": {k: pa.get(k, 0) for k in pa},
             "riasec_breakdown": {k: pr.get(k, 0) for k in pr},
             "duties": p.get("duties", []),
@@ -1708,6 +1776,7 @@ def match_by_name(profile: dict, profession_name: str,
 
     return {
         "name": profession_name,
+        "name_en": prof.get("name_en", ""),
         "direction": prof["direction"],
         "direction_name": DIRECTION_MAP.get(prof["direction"], {}).get("name", ""),
         "score": total,
@@ -1718,4 +1787,46 @@ def match_by_name(profile: dict, profession_name: str,
         "duties": prof.get("duties", []),
         # Дерево роста считаем только для одной профессии — оно дороже.
         "tree": tree_for(profession_name),
+    }
+
+
+def conditions_detail(profile: dict, profession_name: str) -> dict | None:
+    """Детали канала условий для карточки профессии: векторы человека и профессии.
+
+    Возвращает None, если профессии нет. Если условий нет у человека или
+    профессии — {"name": ..., "available": False}.
+    """
+    prof = get_profession(profession_name)
+    if not prof:
+        return None
+
+    from .work_conditions import build_conditions, conditions_score, CONDITIONS_AXES
+
+    pcond = _prof_conditions(prof["name"])
+    person_conf = _person_conditions_confidence(profile)
+    if not pcond or not pcond.get("conditions") or person_conf <= 0:
+        return {"name": prof["name"], "available": False}
+
+    full = {ax: pcond["conditions"].get(ax, 50.0) for ax in CONDITIONS_AXES}
+    person = build_conditions(profile)
+    conf = min(person_conf, pcond.get("confidence", 1.0))
+    score = conditions_score(person, full, conf)
+
+    return {
+        "name": prof["name"],
+        "available": True,
+        "score": round(score),
+        "confidence": round(conf, 2),
+        "axes": {
+            ax: {
+                "name": CONDITIONS_AXES[ax]["name"],
+                "low": CONDITIONS_AXES[ax]["low"],
+                "high": CONDITIONS_AXES[ax]["high"],
+            }
+            for ax in CONDITIONS_AXES
+        },
+        "person": {ax: round(person[ax]) for ax in CONDITIONS_AXES},
+        "prof": {ax: round(full[ax]) for ax in CONDITIONS_AXES},
+        "source": pcond.get("source"),
+        "onet_code": pcond.get("onet_code"),
     }

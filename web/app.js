@@ -2438,7 +2438,7 @@ function shareApp() {
   const url = location.origin + "/?utm_source=share&utm_medium=button&ref=share";
   const data = {
     title: "Профориентация онлайн — тесты и выбор профессии | Career Lab",
-    text: "Профориентация онлайн: тесты, портрет по дате рождения, 645 профессий с процентом совпадения и матрица судьбы. Бесплатно и без регистрации.",
+    text: "Профориентация онлайн: тесты, портрет по дате рождения, 1194 профессии с процентом совпадения и матрица судьбы. Бесплатно и без регистрации.",
     url,
   };
   const copy = () => {
@@ -2928,6 +2928,13 @@ const AXIS_RU_SHORT = {
   learning: "Обучаемость", stability: "Устойчивость", physical: "Движение",
 };
 
+// Название профессии для показа. Для не-русского языка берём английское
+// название из O*NET (name_en), если оно есть; ключ профессии всегда m.name.
+function profTitle(m) {
+  const lang = window.i18n ? window.i18n.lang : "ru";
+  return (lang !== "ru" && m && m.name_en) ? m.name_en : (m ? m.name : "");
+}
+
 function renderProfMatches(matches) {
   const box = $("#profTop");
   profShown = matches;
@@ -2953,7 +2960,7 @@ function renderProfMatches(matches) {
     return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии (отклонения от личного среднего)">
       <div class="profMatchHead">
         <span class="profScore" style="color:${color}">${m.score}%</span>
-        <span class="profName">${esc(m.name)}</span>
+        <span class="profName">${esc(profTitle(m))}</span>
         <span class="profScore" style="color:#888;font-size:12px">оси=${m.axes_score}%${riPart}</span>
       </div>
       <div class="profBar"><i style="width:${bar}%;background:${color}"></i></div>
@@ -3038,6 +3045,46 @@ async function loadProfTree(name, slot) {
   }
 }
 
+// Условия работы: полоса — профессия, метка — человек.
+const COND_ORDER = ["team_solo", "freedom_regulation", "risk_stability", "publicity", "structure_pref",
+  "motive_service", "motive_status", "motive_knowledge", "motive_money",
+  "motive_creation", "motive_challenge", "motive_lifestyle"];
+
+function condRowHtml(key, profVal, youVal, meta) {
+  const pv = Math.max(0, Math.min(100, profVal));
+  const yv = Math.max(0, Math.min(100, youVal));
+  const tip = meta && meta.low ? `${meta.low} ↔ ${meta.high}` : "";
+  return `<div class="condRow" title="${esc(tip)}">
+    <span class="condName">${esc((meta && meta.name) || key)}</span>
+    <span class="condTrack"><i class="condFill" style="width:${pv}%"></i><b class="condYou" style="left:${yv}%"></b></span>
+    <span class="condVal">${Math.round(pv)} / ${Math.round(yv)}</span>
+  </div>`;
+}
+
+async function loadProfConditions(name, slot) {
+  if (!slot || slot.dataset.loaded) return;
+  slot.innerHTML = '<div class="ptreeLoading">считаю условия…</div>';
+  try {
+    const d = await api.get(`/api/professions/conditions?profile=${state.profileId}&name=${encodeURIComponent(name)}`);
+    if (!d.available) {
+      slot.innerHTML = '<div class="ptreeLoading">Недостаточно данных: нужны якоря Шейна, Big Five или матрица судьбы.</div>';
+      return;
+    }
+    const rows = COND_ORDER
+      .filter((k) => d.person && d.person[k] != null && d.prof && d.prof[k] != null)
+      .map((k) => condRowHtml(k, d.prof[k], d.person[k], (d.axes || {})[k]))
+      .join("");
+    const conf = d.confidence < 0.99 ? ` · уверенность ${Math.round(d.confidence * 100)}%` : "";
+    slot.innerHTML = `
+      <div class="condHead">Совместимость по условиям: <b>${d.score}%</b>${conf}</div>
+      <div class="condLegend"><span><i></i> профессия</span><span><b></b> вы</span></div>
+      <div class="condList">${rows}</div>`;
+    slot.dataset.loaded = "1";
+  } catch (e) {
+    slot.innerHTML = `<div class="ptreeLoading">не получилось: ${esc(e.message)}</div>`;
+  }
+}
+
 function showProfModal(m) {
   const modal = $("#profModal");
   const body = $("#profModalBody");
@@ -3064,7 +3111,7 @@ function showProfModal(m) {
     .join("");
 
   body.innerHTML = `
-    <h3 class="profModalTitle">${esc(m.name)}</h3>
+    <h3 class="profModalTitle">${esc(profTitle(m))}</h3>
     <div class="profModalMeta">
       <span class="chip" style="color:#38bdf8">похожесть ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
@@ -3075,12 +3122,18 @@ function showProfModal(m) {
       <div class="profModalAxes">${axes}</div></div>
     ${riasec ? `<div class="profModalSection"><h4>Кому подходит по интересам</h4>
       <div class="profChips">${riasec}</div></div>` : ""}
+    <div class="profModalSection">
+      <h4>Условия работы</h4>
+      <div class="condSlot" data-prof="${esc(m.name)}"></div>
+    </div>
     <details class="profTree">
       <summary>Как расти в профессии</summary>
       <div class="ptreeSlot" data-prof="${esc(m.name)}"></div>
     </details>`;
 
   modal.classList.remove("hidden");
+  const condSlot = body.querySelector(".condSlot");
+  if (condSlot) loadProfConditions(m.name, condSlot);
 
   // Дерево грузим только когда его реально развернули.
   const det = body.querySelector(".profTree");
@@ -3153,7 +3206,7 @@ function paintMatrixCareerNote() {
 
 // ---------------------------------------------- как читать список профессий
 //
-// Два чтения одних и тех же 645 профессий:
+// Два чтения одних и тех же 1194 профессий:
 //   * «по дате рождения» — только символические слои (матрица, небо, китайский
 //     календарь, имя): они задают направление;
 //   * «с учётом тестов» — то же направление плюс коррекция формата
@@ -3222,9 +3275,9 @@ async function initProfessions() {
   const top = $("#profTop");
   if (top) top.innerHTML = '<div class="empty">Считаю…</div>';
   try {
-    // Загружаем весь каталог (сейчас 645 профессий по 21 направлению)
+    // Загружаем весь каталог (сейчас 1194 профессии по 21 направлению)
     const d = await api.get(`/api/professions/match?profile=${state.profileId}`
-      + `&limit=700&tests=${profTestsParam()}`);
+      + `&limit=1300&tests=${profTestsParam()}`);
     profMatchesAll = (d.matches || []);
 
     // Процент направления считается от уже загруженных совпадений — нового
@@ -3256,7 +3309,7 @@ function filterProfessions() {
   if (profDir && profFam) {
     filtered = filtered.filter(m => profFamilyOf(m.name, profDir) === profFam);
   }
-  if (query) filtered = filtered.filter(m => m.name.toLowerCase().includes(query));
+  if (query) filtered = filtered.filter(m => (m.name + " " + (m.name_en || "")).toLowerCase().includes(query));
   renderProfMatches(filtered);
 }
 

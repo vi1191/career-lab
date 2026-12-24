@@ -21,6 +21,13 @@ env/
 # лежит в репозитории: приложение работает без интернета, а генератор
 # качает cities15000.zip только при пересборке.
 !data/cities_world.json
+# ╨г╤Б╨╗╨╛╨▒╨╕╤П ╤А╨░╨▒╨╛╤В╤Л: ╤А╨░╨╖╨╝╨╡╤В╨║╨░ ╤Б╨╕╨╝╨▒╨╛╨╗╨╛╨▓ (tools/add_symbol_conditions.py)
+# ╨╕ ╤Б╨╗╨╛╨▓╨╕╤П ╨┐╤А╨╛╤Д╨╡╤Б╤Б╨╕╨╣ ╨╕╨╖ O*NET (tools/parse_onet.py + tools/map_onet_to_professions.py
+# + tools/add_onet_professions.py). ╨б╨░╨╝╨╛╨╝╤Г ╨║╨╗╨░╤Б╤Б╨╕╤Д╨╕╨║╨░╤В╨╛╤А╤Г O*NET (data/onet/) ╨╝╨╡╤Б╤В╨░ ╨╜╨╡╤В тАФ
+# ╨╛╨╜ 106 ╨Ь╨С, ╨╛╨╜ ╤Б╨║╨░╤З╨╕╨▓╨░╨╡╤В╤Б╤П tools/download_onet.py ╨┐╤А╨╕ ╨╜╤Г╨╢╨┤╨╡.
+!data/symbol_conditions.json
+!data/profession_conditions.json
+!data/profession_conditions_mapped.json
 *.log
 
 # Демонстрационное хранилище (run_demo.bat): витринный профиль и своя

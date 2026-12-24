@@ -1356,7 +1356,7 @@ class Handler(BaseHTTPRequestHandler):
             if not prof:
                 return self._error("профиль не найден", 404)
             direction_id = query.get("direction", [None])[0]
-            limit = max(5, min(700, int(query.get("limit", ["50"])[0])))
+            limit = max(5, min(1300, int(query.get("limit", ["50"])[0])))
             # tests=0 — чтение «по дате рождения»: только символические слои.
             # По умолчанию тесты учитываются (коррекция формата и темпа).
             with_tests = _wants_tests(query)
@@ -1399,6 +1399,20 @@ class Handler(BaseHTTPRequestHandler):
             if tree is None:
                 return self._error(f"профессия не найдена: {pname}", 404)
             return self._json(tree)
+        if path == "/api/professions/conditions":
+            # Детали канала условий для карточки профессии: вектор человека и профессии.
+            pid = query.get("profile", [None])[0]
+            pname = query.get("name", [None])[0]
+            if not pid or not pname:
+                return self._error("нужны profile и name")
+            prof = self._profile(pid)
+            if not prof:
+                return self._error("профиль не найден", 404)
+            detail = professions.conditions_detail(prof, pname)
+            if detail is None:
+                return self._error(f"профессия не найдена: {pname}", 404)
+            return self._json(detail)
+
 
         m = RE_ORDER_STATUS.match(path)
         if m:

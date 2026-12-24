@@ -1,0 +1,1519 @@
+{
+  "version": "1.0",
+  "description": "Условия и мотивация работы по символам: арканы, знаки, планеты, фазы Луны, животные, стихии, инь/ян, сезоны, числа имени",
+  "source": "Ручная разметка на основе паспорта смысла (symbols.py)",
+  "symbols": {
+    "arcana_1": {
+      "name": "Маг",
+      "conditions": {
+        "team_solo": 30,
+        "freedom_regulation": 70,
+        "risk_stability": 65,
+        "publicity": 85,
+        "structure_pref": 25,
+        "motive_service": 45,
+        "motive_status": 75,
+        "motive_knowledge": 55,
+        "motive_money": 55,
+        "motive_creation": 80,
+        "motive_challenge": 70,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Воля, слово, начало: лидер, коммуникатор, творец. Публичность и творчество, статус, свобода; не любит рутину и рамки."
+    },
+    "arcana_2": {
+      "name": "Жрица",
+      "conditions": {
+        "team_solo": 20,
+        "freedom_regulation": 65,
+        "risk_stability": 45,
+        "publicity": 10,
+        "structure_pref": 55,
+        "motive_service": 80,
+        "motive_status": 20,
+        "motive_knowledge": 85,
+        "motive_money": 25,
+        "motive_creation": 55,
+        "motive_challenge": 45,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Тайное знание, интуиция, анализ: работа в одиночку, за кадром, глубокие знания, служение."
+    },
+    "arcana_3": {
+      "name": "Императрица",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 50,
+        "risk_stability": 30,
+        "publicity": 55,
+        "structure_pref": 55,
+        "motive_service": 85,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 30,
+        "motive_creation": 80,
+        "motive_challenge": 25,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Рост, забота, плодородие: служение, творчество, баланс с жизнью; не про вызов и деньги."
+    },
+    "arcana_4": {
+      "name": "Император",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 35,
+        "risk_stability": 20,
+        "publicity": 60,
+        "structure_pref": 90,
+        "motive_service": 45,
+        "motive_status": 80,
+        "motive_knowledge": 50,
+        "motive_money": 60,
+        "motive_creation": 25,
+        "motive_challenge": 40,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Структура, порядок, управление: регламент, команда, статус; не про риск и творчество."
+    },
+    "arcana_5": {
+      "name": "Иерофант",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 35,
+        "risk_stability": 25,
+        "publicity": 50,
+        "structure_pref": 80,
+        "motive_service": 80,
+        "motive_status": 50,
+        "motive_knowledge": 80,
+        "motive_money": 30,
+        "motive_creation": 45,
+        "motive_challenge": 20,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Учение, традиция, смысл: знания, служение, структура; не про вызов и риск."
+    },
+    "arcana_6": {
+      "name": "Влюблённые",
+      "conditions": {
+        "team_solo": 80,
+        "freedom_regulation": 50,
+        "risk_stability": 55,
+        "publicity": 75,
+        "structure_pref": 25,
+        "motive_service": 80,
+        "motive_status": 30,
+        "motive_knowledge": 45,
+        "motive_money": 25,
+        "motive_creation": 65,
+        "motive_challenge": 55,
+        "motive_lifestyle": 60
+      },
+      "rationale": "Выбор, связь, отношения: команда, служение, публичность; не про деньги и статус."
+    },
+    "arcana_7": {
+      "name": "Колесница",
+      "conditions": {
+        "team_solo": 60,
+        "freedom_regulation": 70,
+        "risk_stability": 80,
+        "publicity": 65,
+        "structure_pref": 30,
+        "motive_service": 25,
+        "motive_status": 85,
+        "motive_knowledge": 45,
+        "motive_money": 60,
+        "motive_creation": 50,
+        "motive_challenge": 85,
+        "motive_lifestyle": 20
+      },
+      "rationale": "Победа, движение, воля: вызов, статус, риск; не про баланс и служение."
+    },
+    "arcana_8": {
+      "name": "Справедливость",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 45,
+        "risk_stability": 25,
+        "publicity": 45,
+        "structure_pref": 85,
+        "motive_service": 70,
+        "motive_status": 55,
+        "motive_knowledge": 75,
+        "motive_money": 30,
+        "motive_creation": 30,
+        "motive_challenge": 45,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Закон, баланс, истина: структура, знания; не про риск и творчество."
+    },
+    "arcana_9": {
+      "name": "Отшельник",
+      "conditions": {
+        "team_solo": 10,
+        "freedom_regulation": 75,
+        "risk_stability": 45,
+        "publicity": 10,
+        "structure_pref": 55,
+        "motive_service": 55,
+        "motive_status": 15,
+        "motive_knowledge": 90,
+        "motive_money": 20,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Уединение, поиск истины, мудрость: один, свобода, знания, баланс; не про публичность и статус."
+    },
+    "arcana_10": {
+      "name": "Колесо Фортуны",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 55,
+        "risk_stability": 80,
+        "publicity": 55,
+        "structure_pref": 20,
+        "motive_service": 30,
+        "motive_status": 55,
+        "motive_knowledge": 55,
+        "motive_money": 75,
+        "motive_creation": 60,
+        "motive_challenge": 80,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Цикл, удача, перемены: риск, деньги, вызов; не про структуру и служение."
+    },
+    "arcana_11": {
+      "name": "Сила",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 50,
+        "risk_stability": 60,
+        "publicity": 75,
+        "structure_pref": 30,
+        "motive_service": 30,
+        "motive_status": 80,
+        "motive_knowledge": 50,
+        "motive_money": 55,
+        "motive_creation": 50,
+        "motive_challenge": 85,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Внутренняя сила, контроль, терпение: вызов, статус, публичность; не про баланс и служение."
+    },
+    "arcana_12": {
+      "name": "Повешенный",
+      "conditions": {
+        "team_solo": 40,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 45,
+        "motive_service": 85,
+        "motive_status": 15,
+        "motive_knowledge": 74,
+        "motive_money": 20,
+        "motive_creation": 60,
+        "motive_challenge": 45,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Пауза, жертва, новый взгляд: служение, баланс; не про статус и деньги."
+    },
+    "arcana_13": {
+      "name": "Смерть",
+      "conditions": {
+        "team_solo": 30,
+        "freedom_regulation": 70,
+        "risk_stability": 70,
+        "publicity": 35,
+        "structure_pref": 45,
+        "motive_service": 45,
+        "motive_status": 25,
+        "motive_knowledge": 75,
+        "motive_money": 50,
+        "motive_creation": 55,
+        "motive_challenge": 85,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Трансформация, конец, начало: вызов, знания, свобода; не про статус и баланс."
+    },
+    "arcana_14": {
+      "name": "Умеренность",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 45,
+        "risk_stability": 20,
+        "publicity": 30,
+        "structure_pref": 75,
+        "motive_service": 80,
+        "motive_status": 40,
+        "motive_knowledge": 55,
+        "motive_money": 45,
+        "motive_creation": 50,
+        "motive_challenge": 20,
+        "motive_lifestyle": 85
+      },
+      "rationale": "Баланс, гармония, терпение: стабильность, служение, образ жизни; не про риск и вызов."
+    },
+    "arcana_15": {
+      "name": "Дьявол",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 55,
+        "risk_stability": 75,
+        "publicity": 65,
+        "structure_pref": 55,
+        "motive_service": 10,
+        "motive_status": 80,
+        "motive_knowledge": 25,
+        "motive_money": 90,
+        "motive_creation": 45,
+        "motive_challenge": 65,
+        "motive_lifestyle": 20
+      },
+      "rationale": "Соблазн, материя, власть: деньги, статус, риск; не про служение и баланс."
+    },
+    "arcana_16": {
+      "name": "Башня",
+      "conditions": {
+        "team_solo": 45,
+        "freedom_regulation": 70,
+        "risk_stability": 90,
+        "publicity": 55,
+        "structure_pref": 10,
+        "motive_service": 25,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 55,
+        "motive_creation": 55,
+        "motive_challenge": 85,
+        "motive_lifestyle": 20
+      },
+      "rationale": "Разрушение, кризис, освобождение: риск, вызов, свобода; не про структуру и баланс."
+    },
+    "arcana_17": {
+      "name": "Звезда",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 65,
+        "risk_stability": 30,
+        "publicity": 80,
+        "structure_pref": 25,
+        "motive_service": 65,
+        "motive_status": 50,
+        "motive_knowledge": 55,
+        "motive_money": 20,
+        "motive_creation": 90,
+        "motive_challenge": 55,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Надежда, вдохновение, творчество: творчество, публичность, свобода; не про деньги и структуру."
+    },
+    "arcana_18": {
+      "name": "Луна",
+      "conditions": {
+        "team_solo": 40,
+        "freedom_regulation": 55,
+        "risk_stability": 50,
+        "publicity": 45,
+        "structure_pref": 30,
+        "motive_service": 80,
+        "motive_status": 25,
+        "motive_knowledge": 55,
+        "motive_money": 20,
+        "motive_creation": 85,
+        "motive_challenge": 45,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Иллюзия, подсознание, страх: творчество, служение, баланс; не про деньги и статус."
+    },
+    "arcana_19": {
+      "name": "Солнце",
+      "conditions": {
+        "team_solo": 65,
+        "freedom_regulation": 55,
+        "risk_stability": 30,
+        "publicity": 95,
+        "structure_pref": 30,
+        "motive_service": 60,
+        "motive_status": 85,
+        "motive_knowledge": 50,
+        "motive_money": 60,
+        "motive_creation": 80,
+        "motive_challenge": 65,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Успех, радость, признание: публичность, статус, творчество; не про баланс и структуру."
+    },
+    "arcana_20": {
+      "name": "Суд",
+      "conditions": {
+        "team_solo": 65,
+        "freedom_regulation": 55,
+        "risk_stability": 30,
+        "publicity": 75,
+        "structure_pref": 50,
+        "motive_service": 85,
+        "motive_status": 65,
+        "motive_knowledge": 75,
+        "motive_money": 25,
+        "motive_creation": 50,
+        "motive_challenge": 60,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Возрождение, призыв, оценка: служение, знания, публичность; не про деньги и баланс."
+    },
+    "arcana_21": {
+      "name": "Мир",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 55,
+        "risk_stability": 30,
+        "publicity": 65,
+        "structure_pref": 80,
+        "motive_service": 60,
+        "motive_status": 60,
+        "motive_knowledge": 75,
+        "motive_money": 30,
+        "motive_creation": 55,
+        "motive_challenge": 25,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Завершение, целостность, успех: команда, структура, знания; не про риск и вызов."
+    },
+    "arcana_22": {
+      "name": "Шут",
+      "conditions": {
+        "team_solo": 40,
+        "freedom_regulation": 85,
+        "risk_stability": 90,
+        "publicity": 65,
+        "structure_pref": 10,
+        "motive_service": 25,
+        "motive_status": 20,
+        "motive_knowledge": 50,
+        "motive_money": 45,
+        "motive_creation": 85,
+        "motive_challenge": 75,
+        "motive_lifestyle": 65
+      },
+      "rationale": "Свобода, безумие, новизна: свобода, риск, творчество, вызов; не про структуру и статус."
+    },
+    "sign_Овен": {
+      "name": "Овен",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 80,
+        "risk_stability": 85,
+        "publicity": 70,
+        "structure_pref": 30,
+        "motive_service": 40,
+        "motive_status": 80,
+        "motive_knowledge": 50,
+        "motive_money": 55,
+        "motive_creation": 65,
+        "motive_challenge": 85,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Старт, огонь: риск, вызов, статус, лидерство; не любит структуру и рутину."
+    },
+    "sign_Телец": {
+      "name": "Телец",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 45,
+        "risk_stability": 85,
+        "publicity": 25,
+        "structure_pref": 70,
+        "motive_service": 55,
+        "motive_status": 50,
+        "motive_knowledge": 45,
+        "motive_money": 85,
+        "motive_creation": 55,
+        "motive_challenge": 25,
+        "motive_lifestyle": 70
+      },
+      "rationale": "Земля, стабильность: деньги, надёжность, комфорт; не про вызов и публичность."
+    },
+    "sign_Близнецы": {
+      "name": "Близнецы",
+      "conditions": {
+        "team_solo": 70,
+        "freedom_regulation": 75,
+        "risk_stability": 45,
+        "publicity": 75,
+        "structure_pref": 30,
+        "motive_service": 50,
+        "motive_status": 55,
+        "motive_knowledge": 74,
+        "motive_money": 30,
+        "motive_creation": 70,
+        "motive_challenge": 60,
+        "motive_lifestyle": 40
+      },
+      "rationale": "Воздух, слово: знания, общение, свобода; не про структуру и деньги."
+    },
+    "sign_Рак": {
+      "name": "Рак",
+      "conditions": {
+        "team_solo": 65,
+        "freedom_regulation": 45,
+        "risk_stability": 75,
+        "publicity": 30,
+        "structure_pref": 55,
+        "motive_service": 85,
+        "motive_status": 35,
+        "motive_knowledge": 50,
+        "motive_money": 60,
+        "motive_creation": 55,
+        "motive_challenge": 30,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Вода, дом: забота, стабильность, образ жизни; не про вызов и публичность."
+    },
+    "sign_Лев": {
+      "name": "Лев",
+      "conditions": {
+        "team_solo": 65,
+        "freedom_regulation": 70,
+        "risk_stability": 60,
+        "publicity": 90,
+        "structure_pref": 30,
+        "motive_service": 60,
+        "motive_status": 85,
+        "motive_knowledge": 50,
+        "motive_money": 65,
+        "motive_creation": 75,
+        "motive_challenge": 65,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Огонь, сцена: публичность, статус, творчество; не про структуру и баланс."
+    },
+    "sign_Дева": {
+      "name": "Дева",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 45,
+        "risk_stability": 75,
+        "publicity": 25,
+        "structure_pref": 90,
+        "motive_service": 65,
+        "motive_status": 45,
+        "motive_knowledge": 69,
+        "motive_money": 50,
+        "motive_creation": 30,
+        "motive_challenge": 45,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Земля, мастерство: порядок, знания, детали; не про публичность и творчество."
+    },
+    "sign_Весы": {
+      "name": "Весы",
+      "conditions": {
+        "team_solo": 80,
+        "freedom_regulation": 60,
+        "risk_stability": 50,
+        "publicity": 65,
+        "structure_pref": 60,
+        "motive_service": 75,
+        "motive_status": 40,
+        "motive_knowledge": 60,
+        "motive_money": 30,
+        "motive_creation": 70,
+        "motive_challenge": 30,
+        "motive_lifestyle": 65
+      },
+      "rationale": "Воздух, отношения: команда, служение, гармония; не про вызов и деньги."
+    },
+    "sign_Скорпион": {
+      "name": "Скорпион",
+      "conditions": {
+        "team_solo": 40,
+        "freedom_regulation": 65,
+        "risk_stability": 75,
+        "publicity": 30,
+        "structure_pref": 55,
+        "motive_service": 55,
+        "motive_status": 75,
+        "motive_knowledge": 74,
+        "motive_money": 60,
+        "motive_creation": 65,
+        "motive_challenge": 70,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Вода, глубина: знания, статус, риск; не про публичность и баланс."
+    },
+    "sign_Стрелец": {
+      "name": "Стрелец",
+      "conditions": {
+        "team_solo": 65,
+        "freedom_regulation": 90,
+        "risk_stability": 75,
+        "publicity": 70,
+        "structure_pref": 25,
+        "motive_service": 55,
+        "motive_status": 60,
+        "motive_knowledge": 64,
+        "motive_money": 30,
+        "motive_creation": 65,
+        "motive_challenge": 70,
+        "motive_lifestyle": 65
+      },
+      "rationale": "Огонь, свобода: свобода, риск, знания, вызов; не про структуру и деньги."
+    },
+    "sign_Козерог": {
+      "name": "Козерог",
+      "conditions": {
+        "team_solo": 70,
+        "freedom_regulation": 40,
+        "risk_stability": 55,
+        "publicity": 55,
+        "structure_pref": 85,
+        "motive_service": 40,
+        "motive_status": 90,
+        "motive_knowledge": 59,
+        "motive_money": 75,
+        "motive_creation": 25,
+        "motive_challenge": 60,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Земля, карьера: статус, деньги, порядок; не про творчество и баланс."
+    },
+    "sign_Водолей": {
+      "name": "Водолей",
+      "conditions": {
+        "team_solo": 55,
+        "freedom_regulation": 85,
+        "risk_stability": 65,
+        "publicity": 60,
+        "structure_pref": 30,
+        "motive_service": 60,
+        "motive_status": 50,
+        "motive_knowledge": 69,
+        "motive_money": 30,
+        "motive_creation": 80,
+        "motive_challenge": 65,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Воздух, свобода: свобода, знания, творчество; не про структуру и деньги."
+    },
+    "sign_Рыбы": {
+      "name": "Рыбы",
+      "conditions": {
+        "team_solo": 60,
+        "freedom_regulation": 60,
+        "risk_stability": 45,
+        "publicity": 45,
+        "structure_pref": 30,
+        "motive_service": 85,
+        "motive_status": 30,
+        "motive_knowledge": 55,
+        "motive_money": 35,
+        "motive_creation": 80,
+        "motive_challenge": 30,
+        "motive_lifestyle": 65
+      },
+      "rationale": "Вода, творчество: служение, творчество, баланс; не про деньги и структуру."
+    },
+    "planet_Меркурий": {
+      "name": "Меркурий",
+      "conditions": {
+        "team_solo": 60,
+        "freedom_regulation": 65,
+        "risk_stability": 25,
+        "publicity": 75,
+        "structure_pref": 50,
+        "motive_service": 50,
+        "motive_status": 25,
+        "motive_knowledge": 76,
+        "motive_money": 25,
+        "motive_creation": 60,
+        "motive_challenge": 55,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Слово, знания, общение: знания, публичность, свобода; не про статус и риск."
+    },
+    "planet_Венера": {
+      "name": "Венера",
+      "conditions": {
+        "team_solo": 65,
+        "freedom_regulation": 55,
+        "risk_stability": 55,
+        "publicity": 60,
+        "structure_pref": 50,
+        "motive_service": 70,
+        "motive_status": 55,
+        "motive_knowledge": 30,
+        "motive_money": 80,
+        "motive_creation": 85,
+        "motive_challenge": 25,
+        "motive_lifestyle": 70
+      },
+      "rationale": "Красота, гармония, деньги: творчество, деньги, баланс; не про знания и вызов."
+    },
+    "planet_Марс": {
+      "name": "Марс",
+      "conditions": {
+        "team_solo": 60,
+        "freedom_regulation": 70,
+        "risk_stability": 85,
+        "publicity": 65,
+        "structure_pref": 30,
+        "motive_service": 30,
+        "motive_status": 70,
+        "motive_knowledge": 45,
+        "motive_money": 55,
+        "motive_creation": 50,
+        "motive_challenge": 85,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Война, энергия, риск: вызов, риск, свобода; не про структуру и служение."
+    },
+    "planet_Юпитер": {
+      "name": "Юпитер",
+      "conditions": {
+        "team_solo": 70,
+        "freedom_regulation": 60,
+        "risk_stability": 55,
+        "publicity": 70,
+        "structure_pref": 30,
+        "motive_service": 75,
+        "motive_status": 75,
+        "motive_knowledge": 70,
+        "motive_money": 55,
+        "motive_creation": 25,
+        "motive_challenge": 60,
+        "motive_lifestyle": 60
+      },
+      "rationale": "Учитель, рост, расширение: знания, служение, публичность; не про структуру и творчество."
+    },
+    "planet_Сатурн": {
+      "name": "Сатурн",
+      "conditions": {
+        "team_solo": 60,
+        "freedom_regulation": 25,
+        "risk_stability": 60,
+        "publicity": 30,
+        "structure_pref": 85,
+        "motive_service": 55,
+        "motive_status": 65,
+        "motive_knowledge": 75,
+        "motive_money": 55,
+        "motive_creation": 30,
+        "motive_challenge": 50,
+        "motive_lifestyle": 40
+      },
+      "rationale": "Структура, ответственность: порядок, знания; не про публичность и творчество."
+    },
+    "planet_Уран": {
+      "name": "Уран",
+      "conditions": {
+        "team_solo": 45,
+        "freedom_regulation": 85,
+        "risk_stability": 70,
+        "publicity": 55,
+        "structure_pref": 25,
+        "motive_service": 45,
+        "motive_status": 45,
+        "motive_knowledge": 65,
+        "motive_money": 30,
+        "motive_creation": 80,
+        "motive_challenge": 70,
+        "motive_lifestyle": 55
+      },
+      "rationale": "Свобода, новизна, бунт: свобода, творчество, знания; не про структуру и деньги."
+    },
+    "planet_Нептун": {
+      "name": "Нептун",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 60,
+        "risk_stability": 45,
+        "publicity": 45,
+        "structure_pref": 30,
+        "motive_service": 75,
+        "motive_status": 25,
+        "motive_knowledge": 55,
+        "motive_money": 25,
+        "motive_creation": 85,
+        "motive_challenge": 40,
+        "motive_lifestyle": 65
+      },
+      "rationale": "Мечты, иллюзии, творчество: творчество, служение; не про статус и деньги."
+    },
+    "planet_Плутон": {
+      "name": "Плутон",
+      "conditions": {
+        "team_solo": 30,
+        "freedom_regulation": 60,
+        "risk_stability": 75,
+        "publicity": 30,
+        "structure_pref": 55,
+        "motive_service": 50,
+        "motive_status": 80,
+        "motive_knowledge": 65,
+        "motive_money": 60,
+        "motive_creation": 55,
+        "motive_challenge": 75,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Глубина, власть, трансформация: статус, риск, вызов; не про публичность и команду."
+    },
+    "moon_Новолуние": {
+      "name": "Новолуние",
+      "conditions": {
+        "team_solo": 30,
+        "freedom_regulation": 75,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 50,
+        "motive_service": 50,
+        "motive_status": 25,
+        "motive_knowledge": 80,
+        "motive_money": 50,
+        "motive_creation": 78,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Начало цикла: импульс к новому, скрытое знание, работа в одиночку. Знания и творчество, за кадром."
+    },
+    "moon_Молодая растущая": {
+      "name": "Молодая растущая",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 75,
+        "publicity": 25,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 78,
+        "motive_challenge": 80,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Рост и энергия: энтузиазм, первые действия. Вызов и творчество, без рамок и публичности."
+    },
+    "moon_Первая четверть": {
+      "name": "Первая четверть",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 80,
+        "publicity": 30,
+        "structure_pref": 30,
+        "motive_service": 25,
+        "motive_status": 75,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 85,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Решение и препятствия: борьба, действие, преодоление. Вызов, риск, статус; служение и порядок отходят."
+    },
+    "moon_Растущая": {
+      "name": "Растущая",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 30,
+        "motive_service": 30,
+        "motive_status": 78,
+        "motive_knowledge": 50,
+        "motive_money": 80,
+        "motive_creation": 75,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Набор силы: расширение, накопление. Деньги, статус, творчество; забота и рамки не важны."
+    },
+    "moon_Полнолуние": {
+      "name": "Полнолуние",
+      "conditions": {
+        "team_solo": 25,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 85,
+        "structure_pref": 30,
+        "motive_service": 50,
+        "motive_status": 78,
+        "motive_knowledge": 80,
+        "motive_money": 30,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Кульминация и ясность: всё видно, отношения и партнёрство. Публичность, знания, статус; деньги и порядок отходят."
+    },
+    "moon_Убывающая": {
+      "name": "Убывающая",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 50,
+        "motive_service": 82,
+        "motive_status": 50,
+        "motive_knowledge": 75,
+        "motive_money": 25,
+        "motive_creation": 50,
+        "motive_challenge": 30,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Отдача и деление: наставничество, упрощение. Служение, знания, работа с людьми; публичность и деньги отходят."
+    },
+    "moon_Последняя четверть": {
+      "name": "Последняя четверть",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 75,
+        "motive_service": 50,
+        "motive_status": 50,
+        "motive_knowledge": 78,
+        "motive_money": 30,
+        "motive_creation": 30,
+        "motive_challenge": 75,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Отбор и пересмотр: очищение, критика, отпустить лишнее. Знания, порядок, вызов; деньги и творчество отходят."
+    },
+    "moon_Старая убывающая": {
+      "name": "Старая убывающая",
+      "conditions": {
+        "team_solo": 78,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 20,
+        "structure_pref": 50,
+        "motive_service": 50,
+        "motive_status": 25,
+        "motive_knowledge": 80,
+        "motive_money": 25,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Завершение цикла: уединение, мудрость, итоги. Знания, одиночная работа, баланс; публичность и статус отходят."
+    },
+    "animal_Крыса": {
+      "name": "Крыса",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 75,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 75,
+        "motive_money": 82,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Ум и адаптивность: выживание, деньги, коммуникация. Деньги, знания, свобода; публичность и порядок отходят."
+    },
+    "animal_Бык": {
+      "name": "Бык",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 30,
+        "risk_stability": 85,
+        "publicity": 25,
+        "structure_pref": 80,
+        "motive_service": 50,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 75,
+        "motive_creation": 25,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Трудолюбие и упорство: стабильность, надёжность, материальное. Стабильность, порядок, деньги; публичность и творчество отходят."
+    },
+    "animal_Тигр": {
+      "name": "Тигр",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 80,
+        "publicity": 30,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 75,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 85,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Храбрость и азарт: лидерство, риск, борьба. Вызов, риск, статус; публичность и служение отходят."
+    },
+    "animal_Кролик": {
+      "name": "Кролик",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 30,
+        "publicity": 25,
+        "structure_pref": 75,
+        "motive_service": 75,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 25,
+        "motive_lifestyle": 80
+      },
+      "rationale": "Дипломатия и осторожность: баланс, красота, спокойствие. Баланс, служение, порядок; вызов и риск отходят."
+    },
+    "animal_Дракон": {
+      "name": "Дракон",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 80,
+        "structure_pref": 30,
+        "motive_service": 25,
+        "motive_status": 88,
+        "motive_knowledge": 50,
+        "motive_money": 30,
+        "motive_creation": 78,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Величие и харизма: власть, масштаб, творчество. Статус, публичность, творчество; служение и деньги отходят."
+    },
+    "animal_Змея": {
+      "name": "Змея",
+      "conditions": {
+        "team_solo": 80,
+        "freedom_regulation": 75,
+        "risk_stability": 50,
+        "publicity": 20,
+        "structure_pref": 50,
+        "motive_service": 25,
+        "motive_status": 50,
+        "motive_knowledge": 85,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 30,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Мудрость и тайна: стратегия, глубина, интуиция. Знания, одиночная работа, свобода; публичность и служение отходят."
+    },
+    "animal_Лошадь": {
+      "name": "Лошадь",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 88,
+        "risk_stability": 50,
+        "publicity": 30,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 75,
+        "motive_challenge": 75,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Свобода и движение: скорость, путешествия, перемены. Свобода, вызов, творчество; порядок и служение отходят."
+    },
+    "animal_Коза": {
+      "name": "Коза",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 25,
+        "publicity": 50,
+        "structure_pref": 50,
+        "motive_service": 75,
+        "motive_status": 30,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 85,
+        "motive_challenge": 25,
+        "motive_lifestyle": 80
+      },
+      "rationale": "Творчество и гармония: искусство, забота, мир. Творчество, баланс, служение; вызов и риск отходят."
+    },
+    "animal_Обезьяна": {
+      "name": "Обезьяна",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 30,
+        "publicity": 75,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 80,
+        "motive_challenge": 75,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Остроумие и игра: изобретательность, коммуникация, хитрость. Творчество, публичность, вызов; порядок и риск отходят."
+    },
+    "animal_Петух": {
+      "name": "Петух",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 30,
+        "risk_stability": 50,
+        "publicity": 85,
+        "structure_pref": 75,
+        "motive_service": 25,
+        "motive_status": 80,
+        "motive_knowledge": 30,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Слава и точность: внимание, дисциплина, соревнование. Публичность, статус, порядок; служение и знания отходят."
+    },
+    "animal_Собака": {
+      "name": "Собака",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 75,
+        "motive_service": 88,
+        "motive_status": 25,
+        "motive_knowledge": 50,
+        "motive_money": 30,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Верность и защита: дружба, честность, служение. Служение, команда, порядок; публичность и статус отходят."
+    },
+    "animal_Свинья": {
+      "name": "Свинья",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 30,
+        "motive_service": 75,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 80,
+        "motive_creation": 50,
+        "motive_challenge": 25,
+        "motive_lifestyle": 78
+      },
+      "rationale": "Изобилие и комфорт: удовольствие, щедрость, честность. Деньги, баланс, служение; вызов и порядок отходят."
+    },
+    "element_Дерево": {
+      "name": "Дерево",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 25,
+        "publicity": 30,
+        "structure_pref": 50,
+        "motive_service": 78,
+        "motive_status": 30,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 75,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Рост и гибкость: развитие, семья, сообщество. Служение, творчество, команда; риск и статус отходят."
+    },
+    "element_Огонь": {
+      "name": "Огонь",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 78,
+        "publicity": 80,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 85,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Энергия и страсть: лидерство, импульс, действие. Вызов, публичность, риск; порядок и служение отходят."
+    },
+    "element_Земля": {
+      "name": "Земля",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 30,
+        "risk_stability": 85,
+        "publicity": 25,
+        "structure_pref": 82,
+        "motive_service": 50,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 78,
+        "motive_creation": 25,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Стабильность и труд: материальное, надёжность, основа. Стабильность, порядок, деньги; публичность и творчество отходят."
+    },
+    "element_Металл": {
+      "name": "Металл",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 25,
+        "risk_stability": 50,
+        "publicity": 50,
+        "structure_pref": 88,
+        "motive_service": 50,
+        "motive_status": 75,
+        "motive_knowledge": 75,
+        "motive_money": 50,
+        "motive_creation": 25,
+        "motive_challenge": 50,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Порядок и система: точность, справедливость, дисциплина. Порядок, знания, статус; творчество и свобода отходят."
+    },
+    "element_Вода": {
+      "name": "Вода",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 30,
+        "publicity": 25,
+        "structure_pref": 50,
+        "motive_service": 80,
+        "motive_status": 25,
+        "motive_knowledge": 75,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Эмоции и глубина: интуиция, адаптивность, забота. Служение, одиночная работа, знания; публичность и статус отходят."
+    },
+    "yinyang_ян": {
+      "name": "ян",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 75,
+        "publicity": 78,
+        "structure_pref": 30,
+        "motive_service": 25,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 82,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Активность и свет: действие, экспансия, лидерство. Вызов, публичность, риск; служение и баланс отходят."
+    },
+    "yinyang_инь": {
+      "name": "инь",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 20,
+        "structure_pref": 50,
+        "motive_service": 80,
+        "motive_status": 25,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 25,
+        "motive_lifestyle": 78
+      },
+      "rationale": "Принятие и тень: забота, глубина, спокойствие. Служение, баланс, одиночная работа; публичность и статус отходят."
+    },
+    "season_весна": {
+      "name": "весна",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 30,
+        "publicity": 50,
+        "structure_pref": 25,
+        "motive_service": 50,
+        "motive_status": 30,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 80,
+        "motive_challenge": 75,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Обновление и рост: начало, вдохновение, молодость. Творчество, вызов, команда; порядок и риск отходят."
+    },
+    "season_лето": {
+      "name": "лето",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 82,
+        "structure_pref": 30,
+        "motive_service": 25,
+        "motive_status": 78,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 75,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Расцвет и энергия: масштаб, достижения, публичность. Публичность, статус, вызов; служение и баланс отходят."
+    },
+    "season_осень": {
+      "name": "осень",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 75,
+        "motive_service": 50,
+        "motive_status": 50,
+        "motive_knowledge": 75,
+        "motive_money": 80,
+        "motive_creation": 30,
+        "motive_challenge": 30,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Урожай и результат: сбор, зрелость, завершение. Деньги, знания, порядок; публичность и творчество отходят."
+    },
+    "season_зима": {
+      "name": "зима",
+      "conditions": {
+        "team_solo": 80,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 20,
+        "structure_pref": 50,
+        "motive_service": 50,
+        "motive_status": 25,
+        "motive_knowledge": 82,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 25,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Покой и интроспекция: уединение, мудрость, глубина. Знания, одиночная работа, баланс; публичность и вызов отходят."
+    },
+    "name_number_1": {
+      "name": "number_1",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 80,
+        "risk_stability": 50,
+        "publicity": 78,
+        "structure_pref": 25,
+        "motive_service": 25,
+        "motive_status": 82,
+        "motive_knowledge": 50,
+        "motive_money": 30,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Лидер и независимость: воля, начало, первое лицо. Статус, свобода, публичность; служение и порядок отходят."
+    },
+    "name_number_2": {
+      "name": "number_2",
+      "conditions": {
+        "team_solo": 85,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 50,
+        "motive_service": 78,
+        "motive_status": 25,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 30,
+        "motive_lifestyle": 75
+      },
+      "rationale": "Партнёр и дипломат: сотрудничество, чувствительность, такт. Команда, служение, баланс; вызов и статус отходят."
+    },
+    "name_number_3": {
+      "name": "number_3",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 80,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 30,
+        "motive_money": 50,
+        "motive_creation": 85,
+        "motive_challenge": 75,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Творец и самовыражение: общение, радость, креатив. Творчество, публичность, вызов; порядок и знания отходят."
+    },
+    "name_number_4": {
+      "name": "number_4",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 30,
+        "risk_stability": 82,
+        "publicity": 25,
+        "structure_pref": 88,
+        "motive_service": 50,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 75,
+        "motive_creation": 25,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Строитель и система: труд, надёжность, порядок. Порядок, стабильность, деньги; публичность и творчество отходят."
+    },
+    "name_number_5": {
+      "name": "number_5",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 88,
+        "risk_stability": 75,
+        "publicity": 30,
+        "structure_pref": 25,
+        "motive_service": 30,
+        "motive_status": 50,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 78,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Свобода и перемены: движение, приключения, адаптивность. Свобода, вызов, риск; порядок и публичность отходят."
+    },
+    "name_number_6": {
+      "name": "number_6",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 25,
+        "structure_pref": 75,
+        "motive_service": 85,
+        "motive_status": 30,
+        "motive_knowledge": 50,
+        "motive_money": 50,
+        "motive_creation": 50,
+        "motive_challenge": 25,
+        "motive_lifestyle": 78
+      },
+      "rationale": "Забота и гармония: семья, ответственность, служение. Служение, баланс, порядок; вызов и статус отходят."
+    },
+    "name_number_7": {
+      "name": "number_7",
+      "conditions": {
+        "team_solo": 80,
+        "freedom_regulation": 75,
+        "risk_stability": 50,
+        "publicity": 20,
+        "structure_pref": 50,
+        "motive_service": 50,
+        "motive_status": 25,
+        "motive_knowledge": 88,
+        "motive_money": 30,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Мудрец и аналитик: тайна, исследования, уединение. Знания, одиночная работа, свобода; публичность и статус отходят."
+    },
+    "name_number_8": {
+      "name": "number_8",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 78,
+        "publicity": 25,
+        "structure_pref": 50,
+        "motive_service": 25,
+        "motive_status": 82,
+        "motive_knowledge": 50,
+        "motive_money": 88,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 30
+      },
+      "rationale": "Власть и результат: карьера, деньги, влияние. Деньги, статус, риск; служение и баланс отходят."
+    },
+    "name_number_9": {
+      "name": "number_9",
+      "conditions": {
+        "team_solo": 75,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 30,
+        "structure_pref": 50,
+        "motive_service": 88,
+        "motive_status": 25,
+        "motive_knowledge": 75,
+        "motive_money": 25,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Гуманист и завершение: широта, служение человечеству. Служение, команда, знания; деньги и статус отходят."
+    },
+    "name_number_11": {
+      "name": "number_11",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 30,
+        "publicity": 75,
+        "structure_pref": 25,
+        "motive_service": 50,
+        "motive_status": 50,
+        "motive_knowledge": 85,
+        "motive_money": 25,
+        "motive_creation": 80,
+        "motive_challenge": 50,
+        "motive_lifestyle": 50
+      },
+      "rationale": "Вдохновитель и учитель: озарение, интуиция, мастерство. Знания, творчество, публичность; деньги и риск отходят."
+    },
+    "name_number_22": {
+      "name": "number_22",
+      "conditions": {
+        "team_solo": 50,
+        "freedom_regulation": 50,
+        "risk_stability": 50,
+        "publicity": 30,
+        "structure_pref": 80,
+        "motive_service": 30,
+        "motive_status": 85,
+        "motive_knowledge": 50,
+        "motive_money": 78,
+        "motive_creation": 50,
+        "motive_challenge": 50,
+        "motive_lifestyle": 25
+      },
+      "rationale": "Великий строитель: масштаб, реализация, власть над материей. Статус, порядок, деньги; публичность и баланс отходят."
+    }
+  }
+}

@@ -273,7 +273,7 @@ def main() -> int:
             # отдавать заголовок, шаги, цены и совпадающие вопросы FAQ.
             page.goto(srv.base + "/landing", wait_until="networkidle")
             check(page.locator("h1").inner_text()
-                  == "Выбери профессию: тесты, дата рождения и 645 профессий",
+                  == "Выбери профессию: тесты, дата рождения и 1194 профессии",
                   "страница /landing открывается с поисковым заголовком")
             steps = page.locator(".lpSteps li")
             check(steps.count() == 3,

@@ -1442,6 +1442,23 @@ label.check input[type="checkbox"] {
 .profAxisBar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 .profAxisVal { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 
+/* Условия работы: полоса — профессия, метка — человек. */
+.condHead { font-size: 13px; color: var(--text); margin-bottom: 6px; }
+.condHead b { color: var(--accent); }
+.condLegend { display: flex; gap: 16px; font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+.condLegend i { display: inline-block; width: 14px; height: 6px; border-radius: 99px; background: var(--accent); vertical-align: middle; margin-right: 5px; }
+.condLegend b { display: inline-block; width: 3px; height: 12px; border-radius: 2px; background: #f59e0b; vertical-align: middle; margin-right: 5px; }
+.condList { display: flex; flex-direction: column; gap: 6px; }
+.condRow {
+  display: grid; grid-template-columns: 130px 1fr 64px;
+  align-items: center; gap: 9px; font-size: 12.5px;
+}
+.condName { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.condTrack { position: relative; height: 6px; background: rgba(148, 163, 184, .15); border-radius: 99px; }
+.condFill { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.condYou { position: absolute; top: -3px; width: 3px; height: 12px; border-radius: 2px; background: #f59e0b; transform: translateX(-50%); }
+.condVal { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
 /* Скрытое дерево роста: раскрыто только по желанию. */
 .profTree {
   margin-top: 18px; border-top: 1px solid rgba(148, 163, 184, .16);
@@ -1493,6 +1510,7 @@ label.check input[type="checkbox"] {
 
 @media (max-width: 720px) {
   .profAxisRow { grid-template-columns: 104px 1fr 34px; font-size: 12px; }
+  .condRow { grid-template-columns: 104px 1fr 54px; font-size: 12px; }
   .ptreeRow { grid-template-columns: 72px 1fr; }
 }
 

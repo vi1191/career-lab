@@ -62,10 +62,13 @@ run.bat                  # то же через pythonw (без окна кон�
 | Страница «О проекте» (доверие, адрес `/about`) | `web/about.html`, маршрут — `app.py`, карта сайта — `web/sitemap.xml` |
 | Канонический адрес страницы и превью ссылки | `web/index.html`, `web/prices.html`, `web/about.html`, `web/contacts.html`, `web/faq.html`, `web/matrica-professii.html`, `web/kuda-9-klass.html`, `web/kuda-11-klass.html`, `web/professii-dlya-introvertov.html`, `web/smena-professii.html` — теги canonical и og, адрес подставляет app.py (__ORIGIN__) |
 | Черты, Big Five, RIASEC, согласованность | `core/traits.py`, `core/typology.py` |
+| Условия и мотивация работы (12 шкал: среда + мотиваторы) | `core/work_conditions.py` (`build_conditions`, `conditions_score`, `blend_with_base`); разметка символов (84: 22 аркана + 12 знаков + 8 планет + 8 фаз Луны + 12 животных + 5 стихий + инь/ян + 4 сезона + 11 чисел имени) — `data/symbol_conditions.json`; генератор — `tools/add_symbol_conditions.py`; условия профессий — `data/profession_conditions_mapped.json` (O*NET); проверка — `tools/check_conditions.py`; блок вкладки профессии — см. раздел app.js, endpoint — `/api/professions/conditions` |
+| Парсинг O*NET Database 29.1 (Work Values, Context, Styles, Interests) | `tools/parse_onet.py`, `tools/map_onet_to_professions.py` |
+| Профессии из O*NET сверх ручного каталога (549 шт., `name_en`, `onet_code`) | `core/_professions_onet.py` (генерируется `tools/add_onet_professions.py`); оси — ridge-регрессия по 83 признакам O*NET (227 кодов с ручными осями), RIASEC — напрямую из Interests (OI); в `data/profession_conditions_mapped.json` записи `matched: "direct"` |
 | Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 8 фаз Луны, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, MOON_PHASE_TRAITS, PLANET_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, YINYANG_TRAITS, SEASON_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), подводки портрета в `core/portrait.py` (ZODIAC_LEAD, ANIMAL_LEAD), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Сброс результата теста (пересдача без старого снимка) | `app.py` (`POST /api/profiles/<id>/tests` с `null`), кнопка — `web/tests.js` (`resetTest`) |
-| Профессии (645, 21 направление, дерево) | `core/professions.py`, `core/_professions_gen.py` |
+| Профессии (1194, 21 направление, дерево) | `core/professions.py` (`match`, `match_by_name`, `conditions_detail`, `tree_for`), `core/_professions_gen.py`, `core/_professions_onet.py` |
 | Города, координаты, часовой пояс | `core/place.py` (справочник `CITIES` важнее `data/cities.json`) |
 | Имена, нумерология | `core/name.py` |
 | Справочник подсказок (116 текстов) | `core/glossary.py` |
@@ -102,6 +105,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | `core/birth.py` | `matrix_of_destiny`, `matrix_steps`, `fold_chain` (матрица); `celestial`, `ascendant_sensitivity` (небо: Солнце, Луна, ASC, MC, 8 планет в знаках и фаза Луны — ключ phase); `moon_phase_name` (имя фазы по элонгации 0..360° — одно на весь проект); `chinese(d, hh, mm, utc)` (календарь; с временем и поясом дата переводится в пекинское время UTC+8, без них — по переданной дате; отдаёт ключ season), `SEASONS_BY_ANIMAL`, `season_of` (сезон по животному); `ARCANA` — имя и подпись аркана из паспорта смысла |
 | `core/symbols.py` | `ARCANA`, `ZODIAC`, `MOON_PHASES`, `PLANETS`, `ANIMALS`, `ELEMENTS`, `YIN_YANG`, `SEASONS`, `NAME_NUMBERS` — паспорт смысла: у каждого символа смысл словами, оси 0..100 и объяснение «почему»; таблицы осей в `core/traits.py` — его срез, имена и подписи — в `core/birth.py`, тексты — в `core/glossary.py` |
+| `core/work_conditions.py` | `build_conditions` (вектор 12 шкал условий: якоря Шейна + Big Five + матрица судьбы + дома гороскопа 10/2/6 + планета в 10 доме + аспекты + фаза Луны + животное + стихия + инь/ян + сезон + число имени), `conditions_score` (совместимость человека и профессии), `blend_with_base` (смешивание с базовым скором, λ_eff = 0.25 × confidence) |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв для миграции старых анкет; если в старой анкете нет планет/сезона — добирает небо, и всегда пересчитывает китайский год по времени и поясу) |
 | `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв; один тест интересов на человека — первый из riasec, riasec_k1, riasec_k2, riasec_k0), `TRAITS_VERSION` (метка формулы весов и согласованности — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`); `planet_sign_axes` (планета в знаке: 70% стиль знака + 30% тема планеты), `PLANET_WEIGHT` (вес слоя планет — 0.25, чтобы восемь планет не размывали форму профиля) |
 | `core/portrait.py` | `build` (секции портрета) |
@@ -143,7 +147,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `renderProfMatches`, `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasInterests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
+| Профессии | `initProfessions`, `filterProfessions`, `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `loadProfConditions` (блок «Условия работы» в карточке), `renderProfMatches`, `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasInterests`, `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -458,7 +462,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   эмпатия, физика, а не медицинский шаблон. При чистке каталога
   (`core/_professions_gen.py`) заодно разведены транспорт, рабочие, творческие
   и обслуживающие профессии — разные по смыслу роли больше не делят один
-  вектор. Сейчас у каждой из 645 профессий свой вектор осей (было 306
+  вектор. Сейчас у каждой из 1194 профессий свой вектор осей (было 306
   уникальных на 645: 60 групп дублей держали 353 профессии на общих шаблонах).
 - В текстах сайта не объяснять человеку **вес слоёв** («тесты весят больше,
   символические — меньше», «научно не доказаны»): это информация для
@@ -652,3 +656,28 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   «+N» и в подсказке; `visitorSrc`), блок «Источники и устройства» в
   детализации строки и «Страницы» в «Визитах по дням»; `analytics.summary`
   отдаёт `campaigns`.
+
+## Внешняя модель для сложных задач (субагент advisor)
+
+У ассистента есть доступ к внешней модели через субагента `advisor`
+(роль `~/.koda/agents/advisor.md`, модель `claude-opus-5.6`, усилия
+`xhigh`). Она читает весь диалог и даёт направление, но инструменты не
+выполняет. Звать точечно, когда: зашли в тупик или ходим по кругу;
+подход не сработал 2+ раза; сложная архитектура или ревью трудного кода
+(матрица, эфемериды, three.js) — уже после своей разведки.
+
+Способы запуска:
+
+1. Внутри Koda: тумблер «Разрешить модели запускать субагентов»
+   (Настройки → Агент), затем метка `@agent:advisor` в начале сообщения
+   или инструмент `run_subagent`.
+2. Через CLI, если инструмент субагента в сессии недоступен:
+   `ELECTRON_RUN_AS_NODE=1 "<путь к Koda Desktop.exe>" tools/advisor_cli.mjs
+   -m claude-opus-5.6 --output-format text -p "задача"`. Обёртка
+   `tools/advisor_cli.mjs` выставляет `process.defaultApp = true`, иначе
+   commander в koda.js принимает путь к скрипту за аргумент и падает
+   (при ELECTRON_RUN_AS_NODE `defaultApp` не определён).
+
+Модель меняют в поле `model` роли; самая сильная из внешних —
+`claude-fable-5.2` (дороже, ставится той же строкой). Пул внешних моделей
+тратится по RC, поэтому не делать её основной моделью сессии.
