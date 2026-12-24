@@ -1576,7 +1576,12 @@ class Handler(BaseHTTPRequestHandler):
             # между запусками, и после перезапуска сервера все браузеры зря
             # скачивали бы главную заново.
             stamp = sum(origin.encode("utf-8")) & 0xFFFF
-            etag = etag[:-1] + "-" + format(stamp, "x") + '"'
+            # В HTML подставляется ?v= версии скриптов. Если версия сменилась,
+            # а ETag страницы остался прежним, браузер получит 304 со старым
+            # HTML и пойдёт за старым скриптом, который закэширован как
+            # immutable на год. Поэтому версия ассетов входит в ETag страницы.
+            etag = (etag[:-1] + "-" + format(stamp, "x") + "-"
+                    + _asset_version() + '"')
 
         if self.headers.get("If-None-Match") == etag:
             return self._not_modified(etag, cache, extra)
