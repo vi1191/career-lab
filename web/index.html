@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Career Lab">
 <meta property="og:title" content="Профориентация онлайн — тесты и выбор профессии | Career Lab">
-<meta property="og:description" content="Онлайн-профориентация Career Lab: тесты на способности и интересы, портрет по дате рождения, подбор из 1194 профессий с процентом совпадения и матрица судьбы. Начать бесплатно и без регистрации, школьникам — бесплатно навсегда.">
+<meta property="og:description" content="Онлайн-профориентация Career Lab: тесты на способности и интересы, портрет по дате рождения, подбор из __PROF_COUNT__ с процентом совпадения и матрица судьбы. Начать бесплатно и без регистрации, школьникам — бесплатно навсегда.">
 <meta property="og:url" content="__ORIGIN__">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:image" content="__ORIGIN__og-image.png">
@@ -27,9 +27,9 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Профориентация онлайн — тесты и выбор профессии | Career Lab">
-<meta name="twitter:description" content="Онлайн-профориентация Career Lab: тесты на способности и интересы, портрет по дате рождения, подбор из 1194 профессий с процентом совпадения и матрица судьбы. Начать бесплатно и без регистрации, школьникам — бесплатно навсегда.">
+<meta name="twitter:description" content="Онлайн-профориентация Career Lab: тесты на способности и интересы, портрет по дате рождения, подбор из __PROF_COUNT__ с процентом совпадения и матрица судьбы. Начать бесплатно и без регистрации, школьникам — бесплатно навсегда.">
 <meta name="twitter:image" content="__ORIGIN__og-image.png">
-<meta name="description" content="Онлайн-профориентация Career Lab: тесты на способности и интересы, портрет по дате рождения, подбор из 1194 профессий с процентом совпадения и матрица судьбы. Начать бесплатно и без регистрации, школьникам — бесплатно навсегда.">
+<meta name="description" content="Онлайн-профориентация Career Lab: тесты на способности и интересы, портрет по дате рождения, подбор из __PROF_COUNT__ с процентом совпадения и матрица судьбы. Начать бесплатно и без регистрации, школьникам — бесплатно навсегда.">
 
 <!-- Версия скриптов и стилей. Сервер подставляет сюда отпечаток файлов,
      поэтому при изменении адрес становится новым и браузер не держит
@@ -81,15 +81,16 @@
     <button class="tab" data-view="tests" data-i18n="nav.tests">Тесты</button>
     <button class="tab" data-view="portrait" data-i18n="nav.portrait">Портрет</button>
     <button class="tab" data-view="professions" data-i18n="nav.professions">Профессии</button>
-    <!-- Вкладка «Тарифы»: описание тарифов и переход к оплате. Блок выбора
-         в левой колонке (#plansModal) остаётся для экрана блокировки, где
-         платить нужно сразу. -->
-    <button class="tab" data-view="plans" data-i18n="nav.plans">Тарифы</button>
     <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
          Скрыта по умолчанию: решает renderAccount() в app.js. -->
     <button class="tab" data-view="people" hidden data-i18n="nav.people">Семья</button>
     <button class="tab" data-view="matrix" data-i18n="nav.matrix">Матрица</button>
     <button class="tab" data-view="cosmos" data-i18n="nav.cosmos">Космос</button>
+    <!-- Вкладка «Тарифы»: описание тарифов и переход к оплате. Стоит после
+         «Космоса» — платёж не должен попадаться человеку раньше результата.
+         Блок выбора в левой колонке (#plansModal) остаётся для экрана
+         блокировки, где платить нужно сразу. -->
+    <button class="tab" data-view="plans" data-i18n="nav.plans">Тарифы</button>
 
     <a class="tab" href="/about">О проекте</a>
   </nav>
@@ -494,7 +495,7 @@
           них — тест интересов, без него поправка меньше.
         </p>
         <p class="note">
-          Справочник: 1194 профессии по 21 направлению.
+          Справочник: __PROF_COUNT__ по 21 направлению.
           Названия — из классификаторов ОКЗ / ISCO-08 и O*NET 29.1.
           Веса осей и RIASEC — собственные эвристики приложения.
           Для каждой профессии рассчитан % похожести формы профиля на форму
@@ -528,12 +529,12 @@
       <div id="profTeaser" class="teaser" hidden>
         <div class="teaserHead">
           <h3>Так выглядит подбор профессий</h3>
-          <p class="note">Пример: 1194 профессии по 21 направлению, у каждой —
+          <p class="note">Пример: __PROF_COUNT__ по 21 направлению, у каждой —
             процент совпадения с чертами профиля. Свои совпадения видны
             после регистрации.</p>
         </div>
         <img class="teaserShot" src="/img/demo-professions.jpg?v=__ASSET_V__"
-             alt="Пример подбора: 1194 профессии, у каждой процент совпадения с чертами профиля" loading="lazy">
+             alt="Пример подбора: __PROF_COUNT__, у каждой процент совпадения с чертами профиля" loading="lazy">
         <div class="teaserFoot">
           <button type="button" class="primary" id="teaserProfGo">Заполнить анкету</button>
         </div>

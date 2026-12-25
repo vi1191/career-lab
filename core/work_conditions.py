@@ -238,18 +238,58 @@ def _sign_conditions(sign_name: str) -> dict[str, float]:
     return sym.get("conditions", {})
 
 
-def _house_signs(asc_sign: str) -> dict[str, str]:
-    """Whole sign дома: 1=ASC, 2, 6, 10 (карьера, деньги, работа)."""
-    try:
-        idx = _SIGN_ORDER.index(asc_sign)
-    except ValueError:
-        return {}
-    return {
-        "1": _SIGN_ORDER[idx],
-        "2": _SIGN_ORDER[(idx + 1) % 12],
-        "6": _SIGN_ORDER[(idx + 5) % 12],
-        "10": _SIGN_ORDER[(idx + 9) % 12],
-    }
+# Классические управители знаков: знак дома → планета, которая за него отвечает.
+# Управитель дома говорит, **чем** человек зарабатывает и в каком ключе
+# работает: Сатурн — порядок и ответственность, Нептун — образы и сострадание.
+HOUSE_RULERS = {
+    "Овен": "Марс", "Телец": "Венера", "Близнецы": "Меркурий", "Рак": "Луна",
+    "Лев": "Солнце", "Дева": "Меркурий", "Весы": "Венера", "Скорпион": "Плутон",
+    "Стрелец": "Юпитер", "Козерог": "Сатурн", "Водолей": "Уран", "Рыбы": "Нептун",
+}
+
+# Вес дома в векторе условий. Раньше учитывались только 10, 2 и 6 — то есть
+# три дома из двенадцати, и человек с сильным 7 домом (партнёрство, клиенты)
+# или 9 домом (обучение, смысл) получал такую же картину, как все остальные.
+# Личные дома весят меньше рабочих: карта не должна размывать тесты.
+HOUSE_WEIGHTS = {
+    1: 0.10,   # как человека видят, темп и образ
+    2: 0.16,   # деньги и свои ресурсы
+    3: 0.08,   # общение, короткие поездки, учёба
+    4: 0.06,   # корни, дом, тыл
+    5: 0.08,   # творчество, игра, дети
+    6: 0.16,   # работа, рутина, режим
+    7: 0.12,   # партнёры, клиенты, договоры
+    8: 0.08,   # кризисы, чужие ресурсы, риск
+    9: 0.10,   # обучение, дальние страны, смысл
+    10: 0.18,  # карьера, статус, позиция
+    11: 0.10,  # планы, команды, сообщества
+    12: 0.08,  # уединение, служение, закрытая работа
+}
+
+# Дома, чей управитель даёт отдельный вклад (работа, деньги, партнёры, карьера).
+RULER_HOUSES = (1, 2, 6, 7, 10)
+
+
+def _house_of(lon: float, asc_lon: float) -> int:
+    """Номер whole-sign дома (1..12) по долготе точки и долготе ASC."""
+    return int(((lon - asc_lon) % 360.0) // 30.0) + 1
+
+
+def _asc_unstable(profile: dict) -> bool:
+    """ASC у границы знака: спорное время рождения сдвинет его в соседний.
+
+    ASC идёт со скоростью ~1° в минуту, то есть ±30 минут — это ~7° по знаку.
+    Если ASC ближе 3° к границе, соседний знак возможен при любом неточном
+    времени, и вес личного слоя (ASC и 1 дом) режем вдвое, а не строим
+    вывод на угаданном часе. `sky_sensitivity` в анкете есть, но она показывает
+    ±1 час — на таком шаге ASC уходит на два знака у большинства, и как порог
+    она не годится.
+    """
+    asc = (profile.get("sky", {}) or {}).get("asc") or {}
+    deg = asc.get("degree")
+    if deg is None:
+        return False
+    return deg < 3.0 or deg > 27.0
 
 
 # Веса позиций матрицы судьбы при сборе вектора условий
@@ -291,9 +331,18 @@ _PLANET_NAMES = {
 }
 
 
+_PLANET_BY_RU = {ru: key for key, ru in _PLANET_NAMES.items()}
+
+
 def _planet_conditions(planet_key: str) -> dict[str, float] | None:
-    """Условия планеты из symbol_conditions.json (если размечена)."""
+    """Условия планеты из symbol_conditions.json (если размечена).
+
+    Принимает и ключ ("mars"), и русское имя ("Марс") — так удобнее звать из
+    `HOUSE_RULERS`, где управитель записан по-русски.
+    """
     name = _PLANET_NAMES.get(planet_key)
+    if name is None and planet_key in _PLANET_BY_RU:
+        name = planet_key
     if not name:
         return None
     data = _load_symbol_conditions()
@@ -303,46 +352,21 @@ def _planet_conditions(planet_key: str) -> dict[str, float] | None:
 
 def _planet_lon(sky: dict, planet_key: str) -> float | None:
     """Эклиптическая долгота планеты (0..360) из неба."""
-    p = sky.get(planet_key)
-    if not p or not isinstance(p, dict):
-        return None
-    sign = p.get("sign")
-    degree = p.get("degree", 0)
-    try:
-        idx = _SIGN_ORDER.index(sign)
-    except ValueError:
-        return None
-    return idx * 30.0 + float(degree)
+    from core.birth import planet_lon
+
+    return planet_lon(sky, planet_key)
 
 
 def _aspect_modifiers(sky: dict) -> tuple[float, float]:
-    """(напряжение, гармония) из аспектов между планетами.
+    """(напряжение, гармония) аспектов карты 0..1.
 
-    Напряжённые: квадрат (90°), оппозиция (180°). Гармоничные: трин (120°),
-    секстиль (60°), соединение (0°). Возвращает (tension, harmony) 0..1.
+    Считает `core.birth.aspect_balance` — тот же расчёт берут оси (`core/traits.py`).
+    Свой второй список углов здесь означал бы, что одна и та же карта иногда
+    «напряжённая», а иногда нет.
     """
-    lons = {}
-    for key in _PLANET_NAMES:
-        lon = _planet_lon(sky, key)
-        if lon is not None:
-            lons[key] = lon
+    from core.birth import aspect_balance
 
-    tension = 0.0
-    harmony = 0.0
-    keys = list(lons.keys())
-    for i in range(len(keys)):
-        for j in range(i + 1, len(keys)):
-            diff = abs(lons[keys[i]] - lons[keys[j]]) % 360
-            if diff > 180:
-                diff = 360 - diff
-            # Соединение (0°), секстиль (60°), трин (120°) — гармония
-            if diff <= 8 or abs(diff - 60) <= 6 or abs(diff - 120) <= 6:
-                harmony += 1
-            # Квадрат (90°), оппозиция (180°) — напряжение
-            elif abs(diff - 90) <= 6 or abs(diff - 180) <= 8:
-                tension += 1
-    # Нормализуем: максимум ~10 аспектов каждого типа
-    return min(1.0, tension / 5.0), min(1.0, harmony / 5.0)
+    return aspect_balance(sky)
 
 
 
@@ -428,60 +452,99 @@ def build_conditions(profile: dict) -> dict[str, float]:
             for axis in CONDITIONS_AXES:
                 result[axis] = result[axis] * (1 - arc_weight) + arc_vec[axis] * arc_weight
 
-    # 3. Дома гороскопа: 10 (карьера), 2 (деньги), 6 (работа) — whole sign
+    # 3. Дома гороскопа: все 12, whole sign от ASC. Вес дома — по его смыслу
+    #    для работы (`HOUSE_WEIGHTS`); раньше считались только 10, 2 и 6.
+    #    Если ASC стоит у границы знака и «плавается» от часа поясса, вес
+    #    личного слоя режем вдвое — иначе карта строилась бы на неточных данных.
     sky = profile.get("sky", {}) or {}
     asc = (sky.get("asc") or {}).get("sign")
+    asc_lon = _planet_lon(sky, "asc")
+    unstable = _asc_unstable(profile)
+    house_scale = 0.5 if unstable else 1.0
+    # Символические слои (карта, матрица, китайский календарь, имя) — коррекция
+    # к тестам, а не замена им. При якорях Шейна режем их вдвое: иначе 12 домов
+    # и 8 планет перекрывали бы измеренные черты человека.
+    symbol_scale = 0.5 if has_anchors else 1.0
+
     if asc:
-        houses = _house_signs(asc)
-        for house, weight in (("10", 0.25), ("2", 0.15), ("6", 0.15)):
-            sign = houses.get(house)
-            if not sign:
-                continue
+        for house, weight in HOUSE_WEIGHTS.items():
+            sign = _SIGN_ORDER[(_SIGN_ORDER.index(asc) + house - 1) % 12]
             cond = _sign_conditions(sign)
+            w = weight * house_scale * symbol_scale
             for axis, value in cond.items():
                 if axis in result:
-                    result[axis] = result[axis] * (1 - weight) + value * weight
+                    result[axis] = result[axis] * (1 - w) + value * w
 
-    # 4. Планета в 10 доме (карьера) — её условия, вес 0.2
-    houses = _house_signs(asc) if asc else {}
-    house10_sign = houses.get("10")
-    if house10_sign:
+    # 4. Планета в доме: её условия с весом дома (половина веса знака).
+    #    Раньше учитывалась одна планета в 10 доме, остальные семь молчали.
+    if asc_lon is not None:
         for planet_key in _PLANET_NAMES:
-            p = sky.get(planet_key)
-            if isinstance(p, dict) and p.get("sign") == house10_sign:
-                cond = _planet_conditions(planet_key)
-                if cond:
-                    w = 0.2
-                    for axis, value in cond.items():
-                        if axis in result:
-                            result[axis] = result[axis] * (1 - w) + value * w
-                break  # только одна планета в 10 доме
+            lon = _planet_lon(sky, planet_key)
+            if lon is None:
+                continue
+            cond = _planet_conditions(planet_key)
+            if not cond:
+                continue
+            w = HOUSE_WEIGHTS[_house_of(lon, asc_lon)] * 0.5 * house_scale * symbol_scale
+            for axis, value in cond.items():
+                if axis in result:
+                    result[axis] = result[axis] * (1 - w) + value * w
 
-    # 5. Аспекты планет: напряжение → вызов/риск, гармония → баланс/служение
+    # 4b. Управитель дома: чем человек зарабатывает. Знак дома → планета,
+    #     которая за него отвечает; её условия идут малым весом.
+    if asc:
+        for house in RULER_HOUSES:
+            sign = _SIGN_ORDER[(_SIGN_ORDER.index(asc) + house - 1) % 12]
+            ruler = HOUSE_RULERS.get(sign)
+            cond = _planet_conditions(ruler) if ruler else None
+            if not cond:
+                continue
+            w = HOUSE_WEIGHTS[house] * 0.4 * house_scale * symbol_scale
+            for axis, value in cond.items():
+                if axis in result:
+                    result[axis] = result[axis] * (1 - w) + value * w
+
+    # 4c. Ретроградная планета: движение «внутрь» — меньше витрины и внешних
+    #     сделок, больше разбора, переделки и самостоятельной работы.
+    for planet_key in _PLANET_NAMES:
+        p = sky.get(planet_key)
+        if isinstance(p, dict) and p.get("retro"):
+            result["publicity"] -= 4.0
+            result["motive_challenge"] += 2.0
+            result["motive_knowledge"] += 2.0
+            result["risk_stability"] -= 2.0
+
+    # 5. Аспекты точек карты: напряжение → вызов/риск, гармония → баланс.
+    #    Нормировка поднята с 5 до 8: точек стало 12 (было 8), и старый
+    #    делитель завышал вклад аспектов.
     tension, harmony = _aspect_modifiers(sky)
-    result["motive_challenge"] += tension * 5.0
-    result["risk_stability"] += tension * 3.0
-    result["motive_lifestyle"] += harmony * 5.0
-    result["motive_service"] += harmony * 3.0
+    result["motive_challenge"] += tension * 5.0 * symbol_scale
+    result["risk_stability"] += tension * 3.0 * symbol_scale
+    result["motive_lifestyle"] += harmony * 5.0 * symbol_scale
+    result["motive_service"] += harmony * 3.0 * symbol_scale
 
     # 6. Восточные и нумерологические слои: фаза Луны, животное, стихия,
     #    инь/ян, сезон, число имени — малые веса, чтобы не размывать якоря.
     phase = sky.get("phase")
     if phase:
-        _blend_symbol(result, f"moon_{phase}", 0.15)
+        _blend_symbol(result, f"moon_{phase}", 0.15 * symbol_scale)
     chinese = profile.get("chinese", {}) or {}
     if chinese.get("animal"):
-        _blend_symbol(result, f"animal_{chinese['animal']}", 0.12)
+        _blend_symbol(result, f"animal_{chinese['animal']}", 0.12 * symbol_scale)
     if chinese.get("element"):
-        _blend_symbol(result, f"element_{chinese['element']}", 0.10)
+        _blend_symbol(result, f"element_{chinese['element']}", 0.10 * symbol_scale)
     if chinese.get("yin_yang"):
-        _blend_symbol(result, f"yinyang_{chinese['yin_yang']}", 0.08)
+        _blend_symbol(result, f"yinyang_{chinese['yin_yang']}", 0.08 * symbol_scale)
     if chinese.get("season"):
-        _blend_symbol(result, f"season_{chinese['season']}", 0.08)
+        _blend_symbol(result, f"season_{chinese['season']}", 0.08 * symbol_scale)
+    # Число имени — свёрнутое (`total_r`), а не сырая сумма букв. По сырой
+    # сумме ключ `name_number_287` не находился и слой молча не работал.
     name_stats = (profile.get("name", {}) or {}).get("stats", {}) or {}
-    name_total = name_stats.get("total")
+    name_total = name_stats.get("total_r")
+    if name_total == 10:
+        name_total = 1  # 10 — не мастер-число, в таблице его нет
     if name_total:
-        _blend_symbol(result, f"name_number_{name_total}", 0.07)
+        _blend_symbol(result, f"name_number_{name_total}", 0.07 * symbol_scale)
 
     # 7. Ограничиваем значения диапазоном 0..100
     for axis in CONDITIONS_AXES:

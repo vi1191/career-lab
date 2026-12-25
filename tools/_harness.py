@@ -54,6 +54,17 @@ _LIVE: list["Server"] = []
 
 # ------------------------------------------------------------------ вывод
 
+# Консоль Windows по умолчанию cp1251: знак рубля (₽) в отчётах о платежах
+# ронял набор с UnicodeEncodeError, а кириллица в перехваченном выводе
+# выглядела кракозябрами. Переключаем оба потока на UTF-8 — один раз, здесь,
+# чтобы это работало во всех наборах сразу.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
+
 def ok(msg: str) -> None:
     print(f"  ok    {msg}")
 

@@ -20,8 +20,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _harness import Server, call, check, set_base, summary  # noqa: E402
+from core.professions import count_phrase  # noqa: E402
 
 
 def main() -> int:
@@ -272,8 +274,11 @@ def main() -> int:
             # Это единственная страница, которую видно в рекламе: она должна
             # отдавать заголовок, шаги, цены и совпадающие вопросы FAQ.
             page.goto(srv.base + "/landing", wait_until="networkidle")
+            # Число профессий подставляет сервер из каталога (метка
+            # __PROF_COUNT__ в landing.html): ждём заголовок с актуальным.
             check(page.locator("h1").inner_text()
-                  == "Выбери профессию: тесты, дата рождения и 1194 профессии",
+                  == "Выбери профессию: тесты, дата рождения и "
+                     + count_phrase(),
                   "страница /landing открывается с поисковым заголовком")
             steps = page.locator(".lpSteps li")
             check(steps.count() == 3,

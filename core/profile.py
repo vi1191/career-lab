@@ -114,11 +114,6 @@ def _default_profile() -> dict:
         "lat": 55.7558,
         "lon": 37.6173,
         "utc": 3,
-        "bac": {
-            "red_leader": 34.0,
-            "blue_analyst": 33.0,
-            "green_partner": 33.0,
-        },
     }
 
 
@@ -163,12 +158,11 @@ def build(data: dict) -> dict:
     gender = (data.get("gender") or nm.get("gender") or "male").lower()
     if gender not in ("male", "female"):
         gender = nm.get("gender") or "male"
-    bac = data.get("bac")
     tests = data.get("tests") or {}
 
     # Traits: two versions — with and without tests
-    traits = build_traits(mat, sky, ch, nm, bac, tests) if tests else None
-    traits_base = build_traits(mat, sky, ch, nm, bac)
+    traits = build_traits(mat, sky, ch, nm, tests=tests) if tests else None
+    traits_base = build_traits(mat, sky, ch, nm)
 
     # Confidence
     confidence = traits.get("confidence", traits_base["confidence"]) if traits else traits_base["confidence"]
@@ -239,7 +233,6 @@ def recompute_traits(prof: dict) -> dict:
     sky = prof.get("sky") or {}
     ch = prof.get("chinese") or {}
     nm = prof.get("name") or {}
-    bac = prof.get("bac")
     tests = prof.get("tests") or {}
 
     # Анкеты до версии 4 хранили небо из четырёх точек и китайский год без
@@ -263,8 +256,8 @@ def recompute_traits(prof: dict) -> dict:
         except (ValueError, TypeError):
             pass
 
-    traits_base = build_traits(mat, sky, ch, nm, bac)
-    traits = build_traits(mat, sky, ch, nm, bac, tests) if tests else None
+    traits_base = build_traits(mat, sky, ch, nm)
+    traits = build_traits(mat, sky, ch, nm, tests=tests) if tests else None
     traits = traits or traits_base
 
     confidence = traits.get("confidence", traits_base["confidence"]) \

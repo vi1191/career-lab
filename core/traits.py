@@ -50,6 +50,14 @@ MEASURED_WEIGHT = 0.25
 # шаблонов» в топ подбора, с которыми формула уже боролась.
 PLANET_WEIGHT = 0.25
 
+# Аспекты — свёртка всех пар точек карты (до 66 пар): это оттенок над всей
+# картой, а не отдельная черта. Вес ещё меньше планетного.
+ASPECT_WEIGHT = 0.15
+
+# Ветвь часа рождения — самый «узкий» символ: два часа из суток. Вес мал,
+# иначе человек с рождением в час Быка получал бы бычий склад из-за часа.
+HOUR_BRANCH_WEIGHT = 0.10
+
 # Версия формулы слоёв. Анкета хранит готовые traits; если веса или формула
 # согласованности поменялись, сохранённые раньше анкеты показывают старую
 # сводку. Миграция storage.migrate_traits пересчитывает их по текущим
@@ -60,7 +68,10 @@ PLANET_WEIGHT = 0.25
 # 6 — переписан паспорт смысла (core/symbols.py): у символов выраженные
 #     пики и провалы вместо «у всех по чуть-чуть». Числа осей — часть
 #     формулы, поэтому старые анкеты должны пересчитаться по новому паспорту.
-TRAITS_VERSION = 6
+# 7 — мёртвый слой B-ac убран (теста нет в банке, поле приходило только из
+#     демо-анкеты); обучаемость разошлена на точность и скорость; добавлены
+#     слои «аспекты» и «час» (ветвь часа рождения).
+TRAITS_VERSION = 7
 
 # Имена слоёв для человека. Ключи — внутренние метки из build_traits, а
 # значения идут в текст портрета: «один слой (riasec) говорит 22» читается
@@ -71,7 +82,8 @@ LAYER_NAMES = {
     "планеты": "планеты",
     "китай": "китайский календарь",
     "имя": "имя",
-    "b-ac": "базовые черты",
+    "аспекты": "аспекты карты",
+    "час": "ветвь часа",
     "bigfive": "Big Five",
     "riasec": "интересы RIASEC",
     "learning": "тест обучаемости",
@@ -174,7 +186,7 @@ ARCANA_PROFESSIONS = {
     14: ["Медсестра / Фельдшер", "Зоотехник / Ветеринарный фельдшер",
          "Социальный работник"],
     15: ["Генеральный директор (CEO)", "Предприниматель / Основатель стартапа",
-         "Пожарный/спасатель МЧС"],
+         "Спасатель / Пожарный"],
     16: ["Предприниматель / Основатель стартапа", "Генеральный директор (CEO)",
          "Трейдер / Брокер"],
     17: ["Актер / Актриса", "Режиссёр / Постановщик", "UX/UI-дизайнер"],
@@ -244,6 +256,27 @@ def planet_sign_axes(sign: str, key: str) -> dict:
     return out
 
 
+def aspect_axes(sky: dict) -> dict:
+    """Аспекты карты -> оси. Напряжение тянет к риску и лидерству,
+    гармония — к стабильности и эмпатии.
+
+    Аспектов в карте много (12 точек — до 66 пар), поэтому берём не каждый,
+    а свёртку: сколько напряжённых и гармоничных. Каждый аспект двигает ось
+    на небольшой шаг, чтобы карта не перекрывала тесты.
+    """
+    from core.birth import aspect_balance
+
+    tension, harmony = aspect_balance(sky)
+    out = {}
+    # Напряжение: внутренний движок требует риска и самостоятельности.
+    out["risk"] = round(50 + tension * 25 - harmony * 10)
+    out["leadership"] = round(50 + tension * 15 - harmony * 5)
+    out["stability"] = round(50 - tension * 20 + harmony * 15)
+    out["empathy"] = round(50 + harmony * 12 - tension * 5)
+    out["autonomy"] = round(50 + tension * 10)
+    return out
+
+
 def _moon_phase_of_sky(sky: dict) -> str:
     """Фаза Луны: из sky["phase"] или по знакам и градусам Солнца и Луны.
 
@@ -261,16 +294,37 @@ def _moon_phase_of_sky(sky: dict) -> str:
     return ""
 
 
-# ---------------------------------------------------------- B-ac (ipsative)
 
-TEST_BAC_TRAITS = {
-    "red_leader":    {"leadership": 80, "risk": 70, "physical": 60},
-    "blue_analyst":  {"analysis": 85, "detail": 75, "structure": 70},
-    "green_partner": {"empathy": 85, "communication": 75, "stability": 65},
-}
 
 
 # ----------------------------------------------- measured tests -> axes
+
+def learning_to_axes(scores: dict) -> dict:
+    """Обучаемость: точность и скорость раздельно, а не одним числом.
+
+    Раньше в оси шло сводное `score` = точность·0,7 + скорость·0,3, и два
+    разных человека получали одно число: «быстро и точно» и «медленно и с
+    ошибками» с одинаковым score выглядели бы одинаково. Теперь точность
+    отвечает за то, **насколько** человек усваивает новое (learning, и
+    отсюда же аккуратность), скорость — за то, **как быстро** он переключается
+    (learning с меньшим весом, autonomy — самостоятельный темп).
+
+    Старым анкетам, где accuracy/speed нет, остаётся сводный score.
+    """
+    score = int(scores.get("score", 50) or 0)
+    acc = scores.get("accuracy")
+    spd = scores.get("speed")
+    if acc is None or spd is None:
+        return {"learning": score}
+    return {
+        # Точность — и «сколько усваиваешь», и «видишь ли детали»: это одно
+        # умение — находить правило, а не угадывать.
+        "learning": round(int(acc) * 0.8 + int(spd) * 0.2),
+        "detail": round(int(acc) * 0.9 + int(spd) * 0.1),
+        # Скорость — про самостоятельный темп: не ждать, пока поведут.
+        "autonomy": round(int(spd) * 0.7 + int(acc) * 0.3),
+    }
+
 
 def bigfive_to_axes(bf: dict) -> dict:
     """IPIP factors 0..100 -> common axes. Neuroticism is inverted."""
@@ -364,8 +418,7 @@ def _mean(vals: list) -> float:
 
 
 def build_traits(matrix: dict, sky: dict, chinese_data: dict,
-                 name: dict, bac: dict | None = None,
-                 tests: dict | None = None) -> dict:
+                 name: dict, tests: dict | None = None) -> dict:
     """Merge all layers into the axes space and compute agreement."""
     layers: dict[str, dict[str, list]] = {}
 
@@ -403,6 +456,10 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
         planet = sky.get(pkey) or {}
         if planet.get("sign"):
             add("планеты", planet_sign_axes(planet["sign"], pkey))
+    # Аспекты — как точки карты тянут друг друга. Раньше они участвовали
+    # только в условиях работы, и профиль человека не знал про квадрат
+    # Солнце–Марс у всего натального гороскопа.
+    add("аспекты", aspect_axes(sky))
 
     add("китай", ANIMAL_TRAITS.get(chinese_data.get("animal", ""), {}))
     add("китай", ELEMENT_TRAITS.get(chinese_data.get("element", ""), {}))
@@ -410,6 +467,11 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
     season = (chinese_data.get("season")
               or season_of(chinese_data.get("animal", "")))
     add("китай", SEASON_TRAITS.get(season, {}))
+    # Ветвь часа рождения — ритм суток, в который человек родился. Это тот же
+    # список из 12 животных, что и у года, но другой символ: год — склад, час
+    # — темп. Вес мал (HOUR_BRANCH_WEIGHT), иначе час рождения удваивал бы
+    # вклад животного года.
+    add("час", ANIMAL_TRAITS.get(chinese_data.get("hour_branch", ""), {}))
 
     stats = name.get("stats", {})
     for num_key in ("total_r", "soul_r", "personality_r"):
@@ -421,16 +483,12 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
         if isinstance(first_val, int):
             add("имя", NAME_NUMBER_TRAITS.get(first_val, {}))
 
-    if bac:
-        for k in bac:
-            add("b-ac", TEST_BAC_TRAITS.get(k, {}))
-
     # Measured layers
     if tests:
         if tests.get("bigfive"):
             add("bigfive", bigfive_to_axes(tests["bigfive"]))
         if tests.get("learning"):
-            add("learning", {"learning": tests["learning"].get("score", 50)})
+            add("learning", learning_to_axes(tests["learning"]))
         if tests.get("anchors"):
             add("anchors", anchors_to_axes(tests["anchors"]))
         if tests.get("temperament"):
@@ -449,6 +507,10 @@ def build_traits(matrix: dict, sky: dict, chinese_data: dict,
     # SYMBOLIC_WEIGHT. Тесты перечислены — это коррекция, а не направление.
     weight_of = {
         "планеты": PLANET_WEIGHT,
+        # Аспекты — свёртка 66 пар точек карты: по силе это не планета, а
+        # оттенок над всей картой, поэтому вес ещё меньше.
+        "аспекты": ASPECT_WEIGHT,
+        "час": HOUR_BRANCH_WEIGHT,
         "bigfive": MEASURED_WEIGHT,
         "riasec": MEASURED_WEIGHT,
         "learning": MEASURED_WEIGHT,

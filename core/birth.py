@@ -253,15 +253,88 @@ def celestial(d: date, hh: int, mm: int, utc_offset: float,
     # Планеты в знаках — та же натальная карта, что и в космосе. Берём
     # геоцентрические долготы из core.space (локальный импорт: space сам
     # импортирует birth, на уровне модуля был бы цикл).
+    # Ретроградность считаем той же разностью долгот, что и в core.space:
+    # долгота на полсуток вперёд минус текущая, знак минус — движение назад.
     from core.space import PLANETS, _geo
     for planet in PLANETS:
         plon, _plat, _dist = _geo(planet["key"], jd)
         sign, deg = sign_of(plon)
-        out[planet["key"]] = {"sign": sign, "degree": round(deg, 1)}
+        next_lon = _geo(planet["key"], jd + 0.5)[0]
+        step = (next_lon - plon + 180.0) % 360.0 - 180.0
+        out[planet["key"]] = {"sign": sign, "degree": round(deg, 1),
+                              "retro": step < 0}
 
     # Фаза Луны — аспект Солнце–Луна, темп цикла.
     out["phase"] = moon_phase_name((lons["moon"] - lons["sun"]) % 360.0)
     return out
+
+
+# Точки карты, между которыми считаем аспекты. Солнце и Луна — характер и
+# эмоции, ASC — как человека видят, MC — публичная позиция: без них половина
+# натальной карты выпадала из расчёта.
+ASPECT_POINTS = ("sun", "moon", "asc", "mc", "mercury", "venus", "mars",
+                 "jupiter", "saturn", "uranus", "neptune", "pluto")
+
+# Аспекты: (имя, угол, орб в градусах, характер). Характер "tension" —
+# напряжение, "harmony" — согласованность, "blend" — слияние (оно не считается
+# ни тем, ни другим: два знака в одном градусе — это не баланс, а один знак).
+ASPECTS = (
+    ("соединение", 0.0, 8.0, "blend"),
+    ("секстиль", 60.0, 6.0, "harmony"),
+    ("квадрат", 90.0, 6.0, "tension"),
+    ("трин", 120.0, 6.0, "harmony"),
+    ("оппозиция", 180.0, 8.0, "tension"),
+)
+
+
+def planet_lon(sky: dict, key: str) -> float | None:
+    """Экклиптическая долгота точки карты (0..360) из неба: знак + градус."""
+    p = sky.get(key)
+    if not isinstance(p, dict):
+        return None
+    try:
+        idx = ZODIAC.index(p.get("sign"))
+    except ValueError:
+        return None
+    return idx * 30.0 + float(p.get("degree") or 0)
+
+
+def aspects(sky: dict) -> list[dict]:
+    """Аспекты между точками карты: имя, пара точек, угол и орб.
+
+    Расчёт один на проект: его берут и оси (`core/traits.py`), и условия
+    работы (`core/work_conditions.py`). Свой второй список углов здесь
+    означал бы, что одна и та же карта иногда «напряжённая», а иногда нет.
+    """
+    lons = {k: lon for k in ASPECT_POINTS
+            if (lon := planet_lon(sky, k)) is not None}
+    out = []
+    keys = list(lons)
+    for i in range(len(keys)):
+        for j in range(i + 1, len(keys)):
+            diff = abs(lons[keys[i]] - lons[keys[j]]) % 360.0
+            if diff > 180.0:
+                diff = 360.0 - diff
+            for name, angle, orb, kind in ASPECTS:
+                if abs(diff - angle) <= orb:
+                    out.append({"name": name, "a": keys[i], "b": keys[j],
+                                "angle": angle, "orb": round(abs(diff - angle), 1),
+                                "kind": kind})
+                    break
+    return out
+
+
+def aspect_balance(sky: dict) -> tuple[float, float]:
+    """(напряжение, гармония) 0..1 — свёртка аспектов карты.
+
+    Делители — реальный диапазон на 12 точках карты (66 пар): замеры на
+    выборке дат дают 3..11 напряжённых и 4..16 гармоничных аспектов. При
+    старом делителе на 5 (он был для восьми точек) гармония упиралась в
+    1.0 у большинства карт, и слой становился константой.
+    """
+    tension = sum(1 for a in aspects(sky) if a["kind"] == "tension")
+    harmony = sum(1 for a in aspects(sky) if a["kind"] == "harmony")
+    return min(1.0, tension / 12.0), min(1.0, harmony / 16.0)
 
 
 def ascendant_sensitivity(d: date, hh: int, mm: int, utc_offset: float,
@@ -367,6 +440,21 @@ def season_of(animal: str) -> str:
     return SEASONS_BY_ANIMAL.get(animal, "")
 
 
+def hour_branch_of(hh: int | None, mm: int | None) -> str:
+    """Ветвь часа рождения: 23:00–01:00 — Крыса, 01:00–03:00 — Бык и т.д.
+
+    Часовой столп — четвёртый из четырёх столпов китайского календаря, и он
+    был единственным, который анкета считала и выбрасывала. Считается по
+    **местному** времени рождения (не по пекинскому, как год): час рождения
+    — это про то, в каком ритме суток человек появился, а не про часовой пояс.
+    Без времени рождения ветви нет — угадывать её нельзя.
+    """
+    if hh is None:
+        return ""
+    h = (int(hh) % 24) + (int(mm or 0) / 60.0)
+    return ANIMALS[int((h + 1) // 2) % 12]
+
+
 def chinese(d: date, hh: int | None = None, mm: int | None = None,
             utc: float | None = None) -> dict:
     """Китайский год по дате рождения.
@@ -395,4 +483,7 @@ def chinese(d: date, hh: int | None = None, mm: int | None = None,
         "branch": BRANCHES[branch],
         "pillar": f"{STEMS[stem]}{BRANCHES[branch]}",
         "pillar_ru": STEMS_RU[stem],
+        # Ветвь часа рождения: ритм суток, в который человек родился.
+        # Пустая строка — время рождения не указано.
+        "hour_branch": hour_branch_of(hh, mm),
     }

@@ -35,6 +35,7 @@ FAST = [
     "check_security.py",
     "check_agents.py",
     "check_symbols.py",
+    "check_algorithm.py",
     "check_payments.py",
     "check_limits.py",
     "check_audit.py",

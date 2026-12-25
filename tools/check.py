@@ -37,6 +37,15 @@ from typing import Any
 
 from playwright.sync_api import BrowserContext, Error as PWError, Page, sync_playwright
 
+# Консоль Windows по умолчанию cp1251: кириллица и эмодзи в отчёте роняли
+# набор с UnicodeEncodeError раньше, чем он доходил до конца. Оба потока —
+# на UTF-8. То же делает `tools/_harness.py` для остальных наборов.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SHOTS = HERE / "shots"
@@ -655,7 +664,11 @@ def check_children(headless: bool = True) -> int:
                                         for s in sc.get("matrix_steps") or [])
                         if msg]
 
-            match = api("GET", f"/api/professions/match?profile={pid}&limit=700")
+            # Весь каталог, а не срез: разброс ниже меряется от последней
+            # строки списка, и при limit=700 низ отрезался на середине —
+            # у одного ребёнка получалось 48..84 при реальных 7..84, и
+            # порог ловил не шкалу, а обрезку.
+            match = api("GET", f"/api/professions/match?profile={pid}&limit=1300")
             scores = [x["score"] for x in match.get("matches") or []]
             total = match.get("total")
             prof_bad: list[str] = []
@@ -735,6 +748,37 @@ def check_children(headless: bool = True) -> int:
             for bb in (bars.get("bad") or [])[:5]:
                 errors.append(f"profession bar says {bb['bar']}%, label says "
                               f"{bb['score']}%")
+
+            # Карточка профессии: уровень входа из O*NET и соседние
+            # профессии с навыками в дереве роста (дерево грузится
+            # лениво, по раскрытию <details>).
+            h.click(".profMatch")
+            h.page.wait_for_selector("#profModalBody .profModalTitle", timeout=10_000)
+            h.click("#profModalBody .profTree > summary")
+            h.page.wait_for_selector("#profModalBody .ptreeChip", timeout=15_000)
+            h.settle()
+            modal = h.js("""
+            () => {
+              const body = document.querySelector('#profModalBody');
+              const caps = [...body.querySelectorAll('.ptreeCap')].map((c) => c.textContent.trim());
+              const chips = [...body.querySelectorAll('.ptreeChip')].map((c) => c.textContent.trim());
+              return {
+                name: (body.querySelector('.profModalTitle') || {}).textContent || '',
+                meta: [...body.querySelectorAll('.profModalMeta .chip')].map((c) => c.textContent.trim()),
+                caps,
+                chips,
+                barePercent: chips.some((c) => /(^|\\s)(0%|undefined|NaN)/.test(c)),
+              };
+            }""")
+            print(f"  profession card: {modal['name']}, groups {modal['caps']}")
+            joined = " ".join(modal["meta"])
+            if not any(word in joined for word in
+                           ("подготовки", "учёбы", "образования", "лицензией")):
+                errors.append(f"profession card has no entry level chip: {modal['meta']}")
+            if modal["barePercent"]:
+                errors.append(f"growth tree shows a bare 0%/undefined on a chip: {modal['chips'][:3]}")
+            if not modal["caps"]:
+                errors.append("growth tree has no groups (neighbours, skills)")
 
         return report_errors(errors, "children")
     finally:

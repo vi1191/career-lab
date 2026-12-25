@@ -1580,8 +1580,11 @@ class Handler(BaseHTTPRequestHandler):
             # а ETag страницы остался прежним, браузер получит 304 со старым
             # HTML и пойдёт за старым скриптом, который закэширован как
             # immutable на год. Поэтому версия ассетов входит в ETag страницы.
+            # Там же число профессий из каталога: изменился каталог — страница
+            # должна прийти заново, а не 304 со старой цифрой в тексте.
             etag = (etag[:-1] + "-" + format(stamp, "x") + "-"
-                    + _asset_version() + '"')
+                    + _asset_version() + "-" + str(len(professions.PROFESSIONS))
+                    + '"')
 
         if self.headers.get("If-None-Match") == etag:
             return self._not_modified(etag, cache, extra)
@@ -1605,6 +1608,18 @@ class Handler(BaseHTTPRequestHandler):
         # тестовом режиме KL_TEST_PRICE=1 (тогда везде 1 ₽).
         if ext == ".html" and b"__PRICE_" in data:
             data = _inject_prices(data)
+
+        # Число профессий в текстах страниц — из каталога, а не цифрой в
+        # вёрстке: каталог правят (слияние дублей, новые роли), и зашитое
+        # число расходилось с тем, что человек видит в подборе. Метка
+        # __PROF_COUNT__ даёт «1129 профессий», __PROF_COUNT_DAT__ и
+        # __PROF_COUNT_INS__ — дательный и творительный падежи.
+        if ext == ".html" and b"__PROF_COUNT" in data:
+            for tag, case in ((b"__PROF_COUNT_INS__", "ins"),
+                              (b"__PROF_COUNT_DAT__", "dat"),
+                              (b"__PROF_COUNT__", "nom")):
+                if tag in data:
+                    data = data.replace(tag, professions.count_phrase(case).encode("utf-8"))
 
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
                    cache, etag, extra=extra)
@@ -2302,8 +2317,8 @@ class Handler(BaseHTTPRequestHandler):
             bad = validate(data)
             if bad:
                 return self._error("; ".join(bad), 400)
-            # Keep the tests and B-ac answers when the same person is saved
-            # again: editing the birth form must not wipe measured results.
+            # Keep the test answers when the same person is saved again:
+            # editing the birth form must not wipe measured results.
             pid = storage.slugify(data.get("name") or "Без имени",
                                   data.get("date") or "1970-01-01")
             age = _age_from(data.get("date") or "")
@@ -2434,7 +2449,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error("в запросе нет известных ключей тестов")
 
             # Rebuild so the traits engine picks the new tests up
-            src = {**prof["birth"], "bac": prof.get("bac"), "tests": stored}
+            src = {**prof["birth"], "tests": stored}
             rebuilt = build(src)
             rebuilt["id"] = pid
             out = storage.save_profile(rebuilt)
