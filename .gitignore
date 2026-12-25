@@ -28,6 +28,11 @@ env/
 !data/symbol_conditions.json
 !data/profession_conditions.json
 !data/profession_conditions_mapped.json
+# Extras O*NET (уровень входа, соседние профессии, навыки и деятельность —
+# tools/add_onet_extras.py): лежат в репозитории, как и остальные данные
+# каталога. Без них карточка профессии на сервере теряет уровень входа и
+# навыки, а smoke на сервере падает на карте AGENTS.md.
+!data/onet_extras.json
 *.log
 
 # Демонстрационное хранилище (run_demo.bat): витринный профиль и своя
