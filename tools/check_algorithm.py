@@ -50,13 +50,13 @@ def main() -> int:
           f"каталог всё ещё 1129 (стало {len(prof.PROFESSIONS)}) — правьте ALGORITHM.md")
     check(len(prof.get_directions()) == 21,
           f"направлений 21 (стало {len(prof.get_directions())})")
-    check("680 ключей" in flat and len(prof.ROLE_DUTIES) == 680,
-          f"ролевых ключей обязанностей 680 (стало {len(prof.ROLE_DUTIES)})")
+    check("711 ключей" in flat and len(prof.ROLE_DUTIES) == 711,
+          f"ролевых ключей обязанностей 711 (стало {len(prof.ROLE_DUTIES)})")
     check("39 ключей" in flat and len(prof.ROLE_PATHS) == 39,
           f"ключей роста 39 (стало {len(prof.ROLE_PATHS)})")
     distinct = len({tuple(p.get("duties", [])) for p in prof.PROFESSIONS})
-    check("545 разных наборов" in flat and distinct == 545,
-          f"разных наборов обязанностей 545 (стало {distinct})")
+    check("574 разных наборов" in flat and distinct == 574,
+          f"разных наборов обязанностей 574 (стало {distinct})")
 
     # 2. Данные O*NET.
     path = ROOT / "data" / "onet_extras.json"
