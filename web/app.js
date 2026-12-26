@@ -3259,15 +3259,17 @@ function showProfModal(m) {
   }
 
   const dir = m.direction_name || m.direction || "";
+  // П16: обязанности от роли — «что делаете каждый день», а шаблон
+  // направления — честно «что обычно делают в такой сфере»: выдавать
+  // шаблон за описание конкретной работы нельзя.
+  const dutiesTitle = m.duties_source === "role"
+    ? "Что делаете каждый день" : "Что обычно делают в такой сфере";
   const duties = (m.duties || []).length
-    ? `<div class="profModalSection"><h4>Что делаете каждый день</h4>
+    ? `<div class="profModalSection"><h4>${dutiesTitle}</h4>
          <ul>${m.duties.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></div>`
     : "";
-  // Сколько нужно учиться — уровень входа из O*NET (Job Zone). Для человека,
-  // который выбирает после 9 или 11 класса, это важнее процента совпадения.
-  const entry = m.entry && m.entry.zone_ru
-    ? `<span class="chip" title="Уровень входа по базе Минтруда (O*NET Job Zone): сколько нужно учиться и какого образования.">${esc(m.entry.zone_ru)}</span>`
-    : "";
+  // Уровень входа (Job Zone) в карточке не показываем (П15): это чужая мера
+  // O*NET, к нашему расчёту она не относится.
   // Требования рисуются полосами: так видно форму профессии, а не список цифр.
   const axes = Object.entries(m.axes_breakdown || {})
     .sort((a, b) => b[1] - a[1])
@@ -3288,7 +3290,6 @@ function showProfModal(m) {
     <div class="profModalMeta">
       <span class="chip" style="color:#38bdf8" title="Похожесть формы профиля на форму требований. 50 % — нейтрально, а не половина. 100 % не бывает: потолок 97 %.">похожесть ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
-      ${entry}
       <span class="chip">оси ${m.axes_score}%${m.riasec_score == null ? "" : ` · interests ${m.riasec_score}%`}</span>
     </div>
     ${scoreSource(m) ? `<div class="profSource">${esc(scoreSource(m))}</div>` : ""}

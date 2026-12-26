@@ -2235,6 +2235,25 @@ label.check input[type="checkbox"] {
   background: none; flex-wrap: wrap;
 }
 
+/* П13: на ноутбуке форма регистрации выше экрана — кнопка уходила за сгиб
+   (check_live: карточка 1242 px при окне 950 px). Колонка липкая
+   (top: 66 px), поэтому низ длинной колонки до экрана не доезжает.
+   Тот же приём, что у .modalCard: ограничиваем высоту, прокручиваем тело,
+   подвал с кнопками закрепляем снизу. На телефоне (≤860 px) колонка
+   статична и страница скроллится сама — там ограничение не нужно. */
+@media (min-width: 861px) {
+  .authCard {
+    max-height: calc(100vh - 104px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .authCard .modalFoot {
+    position: sticky; bottom: 0; z-index: 2;
+    background: var(--panel);
+    padding-bottom: 2px;
+  }
+}
+
 /* Тарифы: блок под анкетой в левой колонке, не окно поверх. Карточки
    тарифов — в один столбец: колонка узкая, три в ряд не влезают. */
 .plansPane[hidden], .plansPane.hidden { display: none; }

@@ -41,8 +41,11 @@ ADULT = {"name": "Сергей", "date": born_aged(41), "time": "14:30",
          "place": "Москва", "lat": 55.7558, "lon": 37.6173, "utc": 3}
 
 # Поля, которые человек читает только в открытой карточке.
-DETAIL_FIELDS = ("duties", "axes_breakdown", "riasec_breakdown",
-                 "axes_score", "riasec_score", "entry")
+# `duties_source` (П16) — откуда обязанности; без него карточка подписывает
+# шаблон направления как «что делаете каждый день». `entry` (Job Zone) убран
+# из карточки в П15 — это не наша мера.
+DETAIL_FIELDS = ("duties", "duties_source", "axes_breakdown",
+                 "riasec_breakdown", "axes_score", "riasec_score")
 
 # Бюджет лёгкого ответа на весь каталог, КБ. Замер: 200 КБ.
 SLIM_BUDGET_KB = 400
@@ -86,10 +89,13 @@ def check_card_details() -> None:
     check(card is not None, "карточка профессии находится по имени")
     if not card:
         return
-    missing = [f for f in ("duties", "axes_breakdown", "riasec_breakdown",
-                           "axes_score", "riasec_score", "entry")
+    missing = [f for f in ("duties", "duties_source", "axes_breakdown",
+                           "riasec_breakdown", "axes_score", "riasec_score")
                if f not in card]
     check(not missing, f"в карточке есть детали ({missing})")
+    check(card.get("duties_source") in ("role", "catalog", "direction"),
+          f"источник обязанностей назван ({card.get('duties_source')})")
+    check("entry" not in card, "уровня входа (Job Zone) в карточке нет (П15)")
     check(card["name"] == name, "карточка — та же профессия, что в списке")
 
 

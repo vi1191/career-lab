@@ -111,7 +111,11 @@ DIRECTIONS = [
     {"id": "construction", "name": "Строительство и недвижимость"},
     {"id": "agriculture",  "name": "Сельское хозяйство и экология"},
     {"id": "security",     "name": "Военное дело и безопасность"},
-    {"id": "hospitality",  "name": "Гостиницы и туризм"},
+    # id исторический и означает «услуги населению» (O*NET-группа 39): в
+    # рубрике не только гостиницы и туризм, но и клининг, выгул, похоронное,
+    # досуг. Имя наружу — «Туризм и сфера услуг»; id не меняем: он в
+    # DIRECTION_AXES, в каталогах и в сохранённом profDir интерфейса.
+    {"id": "hospitality",  "name": "Туризм и сфера услуг"},
     {"id": "social",       "name": "Социальная работа и HR"},
     {"id": "sports",       "name": "Спорт и фитнес"},
     {"id": "culinary",     "name": "Кулинария и пищевое производство"},
@@ -1009,7 +1013,7 @@ PROFESSIONS_MANUAL: list[dict] = [
     },
 
 # ================================================================
-# Гостиницы и туризм
+# Туризм и сфера услуг (id hospitality — исторический)
 # ================================================================
     {
         "name": "Менеджер отеля / Управляющий гостиницей",
@@ -4514,7 +4518,7 @@ ROLE_DUTIES: list[tuple[str, list[str]]] = [
                  "Проводить дегустации и обучение персонала",
                  "Следить за ценами и поставщиками"]),
 
-    # --- Гостиницы и сервис ---
+    # --- Туризм и сфера услуг ---
     ("горничная", ["Убирать номера и менять бельё",
                    "Проверять комплектацию и исправность",
                    "Сообщать о поломках и забытых вещах",
@@ -4780,8 +4784,8 @@ def _profession_path(prof: dict) -> dict[str, list[str]]:
     """Вход и рост конкретной профессии: роль → формула → направление.
 
     Раньше `start` и `up` брались из `CAREER_PATHS` по направлению, поэтому
-    у «Телохранителя» и «Оператора аттракциона» (одно направление
-    «Гостиницы и туризм») рост был одинаковым. Теперь сначала ищется роль
+    у «Телохранителя» и «Оператора аттракциона» (одно направление — сейчас
+    «Туризм и сфера услуг») рост был одинаковым. Теперь сначала ищется роль
     (`ROLE_PATHS`), потом формула по названию, и только для совсем общих
     случаев остаётся путь направления.
     """
@@ -4994,11 +4998,18 @@ def _merge_catalog() -> list[dict]:
         # шаблон направления. Роль важнее записи: в hh-каталоге один и тот же
         # управленческий набор стоял у 85 разных профессий, и «Event-менеджер»
         # с «Начальником рудника» рассказывали одно и то же.
+        # `duties_source` (П16) — откуда на самом деле взялся набор: карточка
+        # по нему подписывает блок честно — «что делаете каждый день» только
+        # у роли, у шаблона направления — «что обычно делают в такой сфере».
         role = _role_duties(canon)
         if role:
             row["duties"] = role
-        elif not row.get("duties"):
+            row["duties_source"] = "role"
+        elif row.get("duties"):
+            row["duties_source"] = "catalog"
+        else:
             row["duties"] = DUTIES_BY_DIRECTION.get(row["direction"], [])
+            row["duties_source"] = "direction"
         out.append(_fill_riasec(_fill_axes(row)))
     return out
 
@@ -5031,28 +5042,22 @@ def group_matches(results: list[dict]) -> list[dict]:
     """Свернуть результаты `match` в группы: группа = лучший член.
 
     Возвращает список {name, direction, direction_name, score, members,
-    count, low, high, entry, entry_low, entry_high}, отсортированный по
-    убыванию `score`. Группа без дублей — это сама профессия (`count=1`).
-    `low`/`high` — диапазон процентов членов группы: если дубли совпадают
-    по форме, разница мала. `entry_low`/`entry_high` — диапазон уровня
-    входа (зона O*NET 1..5), если он известен хотя бы у одного члена.
+    count, low, high}, отсортированный по убыванию `score`. Группа без
+    дублей — это сама профессия (`count=1`). `low`/`high` — диапазон
+    процентов членов группы: если дубли совпадают по форме, разница мала.
     """
     best: dict[str, dict] = {}
     for row in results:
         g = group_of(row["name"])
-        entry = (row.get("entry") or {}).get("zone")
         cur = best.get(g)
         if cur is None:
             best[g] = {"name": row["name"], "direction": row["direction"],
                        "direction_name": row.get("direction_name", ""),
                        "score": row["score"], "members": [row["name"]],
-                       "scores": [row["score"]],
-                       "zones": [entry] if entry else []}
+                       "scores": [row["score"]]}
         else:
             cur["members"].append(row["name"])
             cur["scores"].append(row["score"])
-            if entry:
-                cur["zones"].append(entry)
             if row["score"] > cur["score"]:
                 cur["name"] = row["name"]
                 cur["score"] = row["score"]
@@ -5061,13 +5066,9 @@ def group_matches(results: list[dict]) -> list[dict]:
     out = []
     for g, d in best.items():
         scores = d.pop("scores")
-        zones = d.pop("zones")
         d["count"] = len(d["members"])
         d["low"] = min(scores)
         d["high"] = max(scores)
-        if zones:
-            d["entry_low"] = min(zones)
-            d["entry_high"] = max(zones)
         out.append(d)
     out.sort(key=lambda x: -x["score"])
     return out
@@ -5241,7 +5242,7 @@ def tree_for(name: str, n_lateral: int = 3, n_similar: int = 3) -> dict | None:
     }
     # Соседние профессии из O*NET (Related Occupations) — не «похожий склад»,
     # а реальные переходы, которые описал Минтруд. Попадают отдельным ключом
-    # `next`: в `lateral` лежат роли того же направления, и подмешивать туда
+    # `next`: в `lateral` лежат роли того же направления, и подмешать туда
     # смежную профессию из другой сферы было бы подменой.
     extras = onet_extras(name)
     if extras and extras.get("related"):
@@ -5249,7 +5250,6 @@ def tree_for(name: str, n_lateral: int = 3, n_similar: int = 3) -> dict | None:
     if extras:
         # Чем занят человек в профессии по данным O*NET — словами, а не
         # процентами: это то, что школьник может «примерить» на себя.
-        # Уровень входа дублируется в шапке карточки, здесь его не повторяем.
         for key in ("skills", "abilities", "knowledge", "activities"):
             if extras.get(key):
                 tree[key] = extras[key]
@@ -5422,34 +5422,36 @@ def _load_onet_extras() -> dict:
     return _ONET_EXTRAS
 
 
+_CODE_TO_NAME: dict[str, str] | None = None
+
+
 def _code_to_name() -> dict[str, str]:
-    """O*NET-код -> имя профессии каталога (для списка соседей)."""
+    """O*NET-код -> имя профессии каталога (для списка соседей).
+
+    Строится один раз и кэшируется: каталог и условия O*NET после загрузки
+    не меняются. Раньше карта перестраивалась на каждую профессию с
+    `related` внутри `onet_extras` — 1129 проходов по каталогу на один
+    полный подбор (П14: 429 мс → 27 мс).
+    """
+    global _CODE_TO_NAME
+    if _CODE_TO_NAME is not None:
+        return _CODE_TO_NAME
     out: dict[str, str] = {}
     for p in PROFESSIONS:
         code = (_prof_conditions(p["name"]) or {}).get("onet_code")
         if code and code not in out:
             out[code] = p["name"]
+    _CODE_TO_NAME = out
     return out
 
 
-def _entry_info(prof_name: str) -> dict | None:
-    """Уровень входа профессии для карточки: {zone, zone_ru} или None.
-
-    Только зона — навыки и соседи не тащим в каждый ответ подбора: их
-    карточка добирает из дерева (`/api/professions/tree`) и условий.
-    """
-    extras = onet_extras(prof_name)
-    if not extras or not extras.get("zone"):
-        return None
-    return {"zone": extras["zone"], "zone_ru": extras.get("zone_ru", "")}
-
-
 def onet_extras(prof_name: str) -> dict | None:
-    """Что ещё известно о профессии: уровень входа, соседи, навыки.
+    """Что ещё известно о профессии: соседи, навыки, деятельность.
 
     Возвращает None, если данных O*NET для профессии нет. Соседи (`related`)
     приходят уже именами каталога, а не кодами: код «13-1031.00» человеку
-    ничего не говорит.
+    ничего не говорит. Уровень входа (Job Zone) наружу не отдаём (П15):
+    это чужая мера O*NET, к нашему расчёту она не относится.
     """
     pcond = _prof_conditions(prof_name)
     code = (pcond or {}).get("onet_code")
@@ -5459,9 +5461,6 @@ def onet_extras(prof_name: str) -> dict | None:
     if not row:
         return None
     out: dict = {}
-    if row.get("zone"):
-        out["zone"] = row["zone"]
-        out["zone_ru"] = row.get("zone_ru", "")
     if row.get("related"):
         names = _code_to_name()
         out["related"] = [names[c] for c in row["related"] if c in names]
@@ -5489,15 +5488,104 @@ def _person_conditions_confidence(profile: dict) -> float:
 
 
 
+# ------------------------------------------------------------------ П14
+# Кэш матрицы требований: то, что в косинусе форм зависит только от
+# профессии (заполненные оси, её взвешенное среднее `mb`, центрированный
+# вектор `bc`, квадрат нормы `nb2`, штраф за неполноту `factor`), считается
+# один раз на профессию и лежит в памяти. На запрос остаётся косинус формы
+# человека: его среднее по осям и скалярное произведение с `bc`.
+# Ключ кэша — имя профессии (уникально во всём каталоге).
+_PROF_PREP: dict[str, dict] = {}
+
+# Веса сторон: оси — `AXES_WEIGHT`, RIASEC — все по 1.0. Считаются один раз.
+_AXES_WOF = {k: float(AXES_WEIGHT.get(k, 1.0)) for k in AXES}
+_AXES_WSUM = sum(_AXES_WOF[k] for k in AXES)
+_RIASEC_WOF = {k: 1.0 for k in RIASEC}
+_RIASEC_WSUM = float(len(RIASEC))
+
+
+def _weighted_mean(a: dict, keys: tuple, wof: dict, wsum: float) -> float:
+    """Среднее человека по осям (знаменатель — сумма весов всех осей).
+
+    Одинаково для всех профессий: на подбор считается один раз
+    (`match`/`_match_scores` передают его в `_centered_cos`), а не
+    пересчитывается на каждую из 1129.
+    """
+    return sum(wof[k] * a.get(k, _NEUTRAL) for k in keys) / wsum
+
+
+def _prep_side(b: dict, keys: tuple, wof: dict, wsum: float) -> dict:
+    """Подготовить одну сторону требований (оси или RIASEC) к косинусу.
+
+    Всё здесь зависит только от профессии. Порядок вычислений сохранён
+    прежним (`wk * y * y` для нормы, `wk * x * y` для скалярного
+    произведения), чтобы скоринг совпал байт-в-байт с прежним `_centered_cos`.
+    """
+    filled = [k for k in keys if b.get(k)]
+    side: dict = {"filled": filled, "bc": {}, "nb2": 0.0, "factor": 0.0,
+                  "keys": keys, "wof": wof, "wsum": wsum}
+    if not filled:
+        return side
+    wf = sum(wof[k] for k in filled)
+    mb = sum(wof[k] * b[k] for k in filled) / wf
+    bc = {k: b[k] - mb for k in filled}
+    side["bc"] = bc
+    side["nb2"] = sum(wof[k] * bc[k] * bc[k] for k in filled)
+    side["factor"] = 0.85 + 0.15 * len(filled) / len(keys)
+    return side
+
+
+def _prep_profession(p: dict) -> dict:
+    """Матрица требований профессии (кэш по имени): оси + RIASEC."""
+    prep = _PROF_PREP.get(p["name"])
+    if prep is None:
+        prep = {
+            "axes": _prep_side(p["axes"], tuple(AXES), _AXES_WOF, _AXES_WSUM),
+            "riasec": _prep_side(p["riasec"], tuple(RIASEC), _RIASEC_WOF, _RIASEC_WSUM),
+            "filled_riasec": len([k for k in RIASEC if p["riasec"].get(k)]),
+        }
+        _PROF_PREP[p["name"]] = prep
+    return prep
+
+
 def _centered_cos(a: dict, b: dict, keys: tuple,
-                  weights: dict[str, float] | None = None) -> float:
+                  weights: dict[str, float] | None = None,
+                  prep: dict | None = None,
+                  ma: float | None = None) -> float:
     """Косинус форм: человек центрируется своим средним, профессия — заполненным. -1..1.
 
     Мягкий штраф за незаполненные оси профессии — см. комментарий выше.
     `weights` — вес каждой оси (по умолчанию 1 у всех): взвешенное среднее
     и взвешенные суммы, чтобы объявленный перевес осей (`AXES_WEIGHT`)
     работал и в «оси», и в «направлениям» одинаково.
+
+    `prep` — подготовленная сторона требований (П14, `_prep_side`): если
+    передана, заполненные оси, среднее профессии и норма берутся из неё,
+    и на запрос остаётся только косинус формы человека. `ma` — среднее
+    человека по этим осям (тоже считается один раз, `_weighted_mean`).
+    Без `prep` функция работает как раньше — её зовут внешние проверки
+    (`check_groups.py`, `make_profession_groups.py`) и направления.
     """
+    if prep is not None:
+        if not prep["filled"]:
+            return 0.0
+        wof = prep["wof"]
+        if ma is None:
+            ma = _weighted_mean(a, prep["keys"], wof, prep["wsum"])
+        bc = prep["bc"]
+        dot = na = 0.0
+        for k in prep["filled"]:
+            x = a.get(k, _NEUTRAL) - ma
+            wk = wof[k]
+            dot += wk * x * bc[k]
+            na += wk * x * x
+        if na <= 0 or prep["nb2"] <= 0:
+            return 0.0
+        cos = dot / (na ** 0.5 * prep["nb2"] ** 0.5)
+        if cos <= 0:
+            return cos
+        return cos * prep["factor"]
+
     filled = [k for k in keys if b.get(k)]
     if not filled:
         return 0.0
@@ -5540,7 +5628,9 @@ def _sim_percent(cos: float) -> int:
     return int(round(max(0.0, min(float(_SIM_MAX), v))))
 
 
-def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int, int | None]:
+def _match_scores(axes: dict, riasec: dict | None, prof: dict,
+                  ma_axes: float | None = None,
+                  ma_riasec: float | None = None) -> tuple[int, int, int | None]:
     """(итог, оси, RIASEC) в процентах 0..97 по косинусу форм.
 
     Оси считаются взвешенным косинусом (`AXES_WEIGHT` — шесть осей,
@@ -5554,12 +5644,19 @@ def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int
     (`riasec is None`) или у профессии описано меньше `_RIASEC_MIN_FILLED`
     шкал RIASEC (после `_fill_riasec` так почти не бывает — проверка
     оставлена на случай укороченного RIASEC). Тогда итог только по осям.
+
+    `ma_axes`/`ma_riasec` — среднее человека по осям/шкалам (П14). На весь
+    подбор считается один раз в `match` и передаётся сюда, чтобы не
+    пересчитывать его на каждую из 1129 профессий; без них считается здесь
+    (одна профессия — `match_by_name`).
     """
-    ca = _centered_cos(axes, prof["axes"], tuple(AXES), AXES_WEIGHT)
+    prep = _prep_profession(prof)
+    ca = _centered_cos(axes, prof["axes"], tuple(AXES), AXES_WEIGHT,
+                       prep=prep["axes"], ma=ma_axes)
     a_pct = _sim_percent(ca)
-    filled_riasec = len([k for k in RIASEC if prof["riasec"].get(k)])
-    if riasec is not None and filled_riasec >= _RIASEC_MIN_FILLED:
-        cr = _centered_cos(riasec, prof["riasec"], tuple(RIASEC))
+    if riasec is not None and prep["filled_riasec"] >= _RIASEC_MIN_FILLED:
+        cr = _centered_cos(riasec, prof["riasec"], tuple(RIASEC),
+                           prep=prep["riasec"], ma=ma_riasec)
         r_pct: int | None = _sim_percent(cr)
     else:
         r_pct = None
@@ -5621,6 +5718,11 @@ def match(profile: dict, direction_id: str | None = None,
     """
     axes = _profile_axes(profile, with_tests)
     riasec = _profile_riasec(profile, with_tests)
+    # Среднее человека по осям/шкалам (П14): одинаково для всех профессий,
+    # поэтому считается один раз на подбор, а не на каждую из 1129.
+    ma_axes = _weighted_mean(axes, tuple(AXES), _AXES_WOF, _AXES_WSUM)
+    ma_riasec = (_weighted_mean(riasec, tuple(RIASEC), _RIASEC_WOF, _RIASEC_WSUM)
+                 if riasec is not None else None)
 
     results: list[dict] = []
 
@@ -5631,7 +5733,8 @@ def match(profile: dict, direction_id: str | None = None,
         pa = p["axes"]
         pr = p["riasec"]
 
-        total, axes_score, riasec_score = _match_scores(axes, riasec, p)
+        total, axes_score, riasec_score = _match_scores(axes, riasec, p,
+                                                        ma_axes, ma_riasec)
 
         row = {
             "name": p["name"],
@@ -5650,10 +5753,9 @@ def match(profile: dict, direction_id: str | None = None,
                 "axes_breakdown": {k: pa.get(k, 0) for k in pa},
                 "riasec_breakdown": {k: pr.get(k, 0) for k in pr},
                 "duties": p.get("duties", []),
-                # Уровень входа и чем заняты в профессии — из O*NET.
-                # Показывается в карточке; для человека, выбирающего после
-                # 9 или 11 класса, «сколько нужно учиться» важнее процента.
-                "entry": _entry_info(p["name"]),
+                # Откуда обязанности (П16): роль / запись каталога / шаблон
+                # направления. Карточка подписывает блок честно.
+                "duties_source": p.get("duties_source", "direction"),
             })
         results.append(row)
 
@@ -5810,7 +5912,7 @@ def match_by_name(profile: dict, profession_name: str,
         "axes_breakdown": {k: prof["axes"].get(k, 0) for k in prof["axes"]},
         "riasec_breakdown": {k: prof["riasec"].get(k, 0) for k in prof["riasec"]},
         "duties": prof.get("duties", []),
-        "entry": _entry_info(profession_name),
+        "duties_source": prof.get("duties_source", "direction"),
         # Дерево роста считаем только для одной профессии — оно дороже.
         "tree": tree_for(profession_name),
     }

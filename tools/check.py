@@ -735,10 +735,13 @@ def check_children(headless: bool = True) -> int:
               const bad = [];
               let lowest = null;
               for (const c of cards) {
-                const score = parseInt(c.querySelector('.profScore').textContent);
+                // Числа в списке нет (П9 — словесная метка), но процент есть
+                // в подсказке карточки: полоса обязана быть его длиной.
+                const m = /: (\\d+) %/.exec(c.getAttribute('title') || '');
+                const score = m ? parseInt(m[1]) : null;
                 const bar = parseFloat(c.querySelector('.profBar i').style.width);
-                if (Math.abs(score - bar) > 0.5) bad.push({score, bar});
-                if (lowest === null || score < lowest) lowest = score;
+                if (score === null || Math.abs(score - bar) > 0.5) bad.push({score, bar});
+                if (score !== null && (lowest === null || score < lowest)) lowest = score;
               }
               return {total: cards.length, bad, lowest};
             }""")
@@ -749,11 +752,13 @@ def check_children(headless: bool = True) -> int:
                 errors.append(f"profession bar says {bb['bar']}%, label says "
                               f"{bb['score']}%")
 
-            # Карточка профессии: уровень входа из O*NET и соседние
-            # профессии с навыками в дереве роста (дерево грузится
-            # лениво, по раскрытию <details>).
+            # Карточка профессии: соседние профессии с навыками в дереве
+            # роста (дерево грузится лениво, по раскрытию <details>).
+            # Уровня входа (Job Zone) в карточке нет — это не наша мера (П15).
             h.click(".profMatch")
-            h.page.wait_for_selector("#profModalBody .profModalTitle", timeout=10_000)
+            # Карточка грузится лениво: заголовок и «загружаю детали…»
+            # появляются сразу, дерево — после ответа /api/professions/card.
+            h.page.wait_for_selector("#profModalBody .profTree", timeout=15_000)
             h.click("#profModalBody .profTree > summary")
             h.page.wait_for_selector("#profModalBody .ptreeChip", timeout=15_000)
             h.settle()
@@ -772,9 +777,9 @@ def check_children(headless: bool = True) -> int:
             }""")
             print(f"  profession card: {modal['name']}, groups {modal['caps']}")
             joined = " ".join(modal["meta"])
-            if not any(word in joined for word in
-                           ("подготовки", "учёбы", "образования", "лицензией")):
-                errors.append(f"profession card has no entry level chip: {modal['meta']}")
+            if any(word in joined for word in
+                       ("подготовки", "учёбы", "образования", "лицензией")):
+                errors.append(f"profession card still shows entry level: {modal['meta']}")
             if modal["barePercent"]:
                 errors.append(f"growth tree shows a bare 0%/undefined on a chip: {modal['chips'][:3]}")
             if not modal["caps"]:
