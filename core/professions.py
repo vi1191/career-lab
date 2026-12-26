@@ -5503,21 +5503,21 @@ def _centered_cos(a: dict, b: dict, keys: tuple,
         return 0.0
     w = weights or {}
 
-    def wof(k: str) -> float:
+    def _wof(k: str) -> float:
         return float(w.get(k, 1.0))
 
     # Среднее человека — по всем осям (у человека они заполнены),
     # среднее профессии — только по заданным: незаполненные оси не
     # должны тянуть её личное среднее к нейтральным 50.
-    wsum = sum(wof(k) for k in keys)
-    ma = sum(wof(k) * a.get(k, _NEUTRAL) for k in keys) / wsum
-    wf = sum(wof(k) for k in filled)
-    mb = sum(wof(k) * b[k] for k in filled) / wf
+    wsum = sum(_wof(k) for k in keys)
+    ma = sum(_wof(k) * a.get(k, _NEUTRAL) for k in keys) / wsum
+    wf = sum(_wof(k) for k in filled)
+    mb = sum(_wof(k) * b[k] for k in filled) / wf
     dot = na = nb = 0.0
     for k in filled:
         x = a.get(k, _NEUTRAL) - ma
         y = b[k] - mb
-        wk = wof(k)
+        wk = _wof(k)
         dot += wk * x * y
         na += wk * x * x
         nb += wk * y * y
