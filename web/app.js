@@ -1631,8 +1631,7 @@ function renderTypology(t) {
     kidBlock =
       `<div class="verdict i" style="margin-top:10px">${esc(n.now)}</div>
        <div class="muted" style="margin-top:6px">
-         Предметы в помощь: ${esc(n.subjects.join(" · "))}<br>
-         Что сделать в этом году: ${esc(n.steps.join(" · "))}
+         Предметы в помощь: ${esc(n.subjects.join(" · "))}
        </div>`;
   }
 
@@ -2757,10 +2756,22 @@ const PROF_COLORS = ["#38bdf8", "#84cc16", "#eab308", "#f97316", "#ef4444",
 let profMatchesAll = [];  // all matches for filtering
 let profShown = [];       // currently rendered subset (for modal lookup)
 
-// Фильтр по направлению: "" — все; profDirBest — лучший % в направлении.
+// Фильтр по направлению: "" — все.
+// profDirScore — оценка направления по типовому профилю (directions_match),
+// а не максимум по профессиям: максимум растёт с числом профессий в
+// направлении (267 инженерных против 12 «красоты») и перекашивал меню.
 let profDir = "";
-let profDirBest = {};
+let profDirScore = {};
 let profDirList = [];
+let profDirTop = [];  // топ направлений для блока «Твои направления»
+// Расхождение «дата против ответов» (П8): приходит с сервера, null — если
+// тестов нет или топ-3 направлений в двух чтениях совпали.
+let profDirSplit = null;
+// Слои расходятся (П10): сервер отдаёт agreement_low, список при этом
+// короче — длинный список из несогласованных слоёв читается как точность.
+let profAgreementLow = false;
+// Полный каталог за кнопкой (П9): по умолчанию — начало списка.
+let profShowAll = false;
 
 // Семейства профессий внутри направления: кнопки показываются сразу после
 // выбора направления (отдельного режима «Каталог» больше нет). В данных
@@ -2936,42 +2947,118 @@ function profTitle(m) {
   return (lang !== "ru" && m && m.name_en) ? m.name_en : (m ? m.name : "");
 }
 
+// Дубли профессий (П6): одно и то же, записанное в каталоге разными словами
+// («Frontend-разработчик» и «Программист-разработчик (Frontend)»). Сервер
+// отдаёт группе её каноническое имя в поле `group`; здесь список сворачивается
+// в одну карточку, чтобы человек не читал одну и ту же профессию дважды.
+// Лучший член — заголовок карточки, остальные прячутся за «N названий».
+function groupProfMatches(rows) {
+  const byGroup = new Map();
+  rows.forEach((m) => {
+    const g = m.group || m.name;
+    const cur = byGroup.get(g);
+    if (!cur) byGroup.set(g, { best: m, members: [m] });
+    else cur.members.push(m);
+  });
+  return [...byGroup.values()].map((g) => {
+    const scores = g.members.map((m) => m.score);
+    const best = g.members.reduce((a, b) => (b.score > a.score ? b : a), g.best);
+    return { ...best,
+      members: g.members.map((m) => m.name),
+      count: g.members.length,
+      low: Math.min(...scores),
+      high: Math.max(...scores) };
+  });
+}
+
 // Процент — это похожесть формы профиля на форму требований, а не «доля
 // требуемого»: 50 % значит «нейтрально» (профиль не похож на требования и
 // не противоположен им), а не «половина подходит». Это объясняют подсказка
 // (title) у карточки и текст на странице «Профессии».
+
+// П3: в списке — словесная метка и полоса, само число живёт в карточке.
+// Основание — замер П12 (`tools/check_match_stability.py`): при шатании
+// ответов теста на ±1 балл набор топ-20 держится (17–20 из 20), но разброс
+// процента — до 1 балла, а между чтениями «по дате» и «с тестами» — до 7;
+// позиция 1 и позиция 17 меняются местами. Число такой разброс не
+// выдерживает, порядок внутри верхушки тем более.
+//
+// Пороги меток — по шкале похожести, а не по рангу: 50 — нейтрально,
+// потолок 97. Верхушка каталога лежит в 80…92, медиана — 55.
+const PROF_PAGE = 10;
+const SCORE_LABELS = [[80, "очень близко"], [65, "близко"], [50, "нейтрально"],
+                      [0, "скорее не про тебя"]];
+
+function scoreLabel(score) {
+  for (const [min, text] of SCORE_LABELS) {
+    if (score >= min) return text;
+  }
+  return "нейтрально";
+}
+
+// П3: «из чего сложилось» — вклад двух источников процента. Процент подбора
+// складывается из похожести формы по осям и похожести по интересам
+// (`RIASEC_WEIGHT` в `core/professions.py`); без теста интересов итог идёт
+// только по осям, и тогда второго слагаемого нет вовсе.
+//
+// Это доли **в процентах**, а не веса слоёв анкеты: там символы весят 1.0,
+// тесты 0.25 (`core/traits.py`). Смешивать эти две шкалы в одной строке было
+// бы обманом — человек прочитал бы «20 %» как «тесты почти не важны».
+function scoreSource(m) {
+  if (m.riasec_score == null) {
+    return "Считано по дате рождения, имени и матрице: тестов интересов ещё нет.";
+  }
+  const total = (m.axes_score == null ? 0 : m.axes_score) + m.riasec_score;
+  if (!total) return "";
+  const axesPct = Math.round(((m.axes_score || 0) / total) * 100);
+  return `Из чего сложилось: похожесть формы профиля ~${axesPct} %, `
+    + `тест интересов ~${100 - axesPct} %. `
+    + `Тесты — состояние на сегодня, их можно пересдать.`;
+}
+
 function renderProfMatches(matches) {
   const box = $("#profTop");
-  profShown = matches;
-  if (!matches.length) {
+  profShown = groupProfMatches(matches);
+  // П9: первый экран — начало списка, полный каталог за кнопкой. 1129
+  // карточек подряд не читаются: человек уходит в поиск или в направление.
+  // Слайс сохраняет индексы, поэтому `data-idx` остаётся индексом в
+  // `profShown` и клик по карточке не съезжает.
+  const rows = profShowAll ? profShown : profShown.slice(0, PROF_PAGE);
+  if (!profShown.length) {
     box.innerHTML = "<div class=\"empty\">Нет совпадений</div>";
     return;
   }
-  box.innerHTML = matches.map((m, i) => {
+  // Слои расходятся (П10): список короткий и это гипотеза, а не вывод.
+  const caution = profAgreementLow
+    ? `<div class="profAgreement">Слои описывают тебя по-разному, поэтому список короткий. Считай его гипотезой: сверяйся с тем, откликается ли само.</div>`
+    : "";
+  const more = !profShowAll && profShown.length > PROF_PAGE
+    ? `<button type="button" class="profMore" id="profMoreBtn">Показать все ${profShown.length}</button>`
+    : "";
+  box.innerHTML = caution + rows.map((m, i) => {
     const color = PROF_COLORS[i % PROF_COLORS.length];
     // Полоса рисует честный процент. Раньше шкала начиналась с 50
     // ((score-50)/50), из-за чего все профессии до 50% выглядели нулевыми:
     // значение было в подписи, но не в полосе.
     const bar = Math.max(0, Math.min(100, m.score));
-    const axes = Object.entries(m.axes_breakdown || {})
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([k, v]) => `<span class="chip">${AXIS_RU_SHORT[k] || k}: ${v}%</span>`)
-      .join("");
-    // Процент — «похожесть формы профиля на форму требований профессии»:
-    // сравниваются отклонения от личного среднего, а не абсолютные значения.
-    // Это не «доля требуемого», которую человек закрывает.
-    const riPart = m.riasec_score == null ? "" : ` ри=${m.riasec_score}%`;
-    return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии (отклонения от личного среднего). 100 % — полное совпадение, 50 % — нейтрально (не похоже и не противоположно), 0 % — противоположность. Это не доля требований, которую человек закрывает.">
+    // Дубли: одно и то же под разными названиями. Процент — у лучшего члена,
+    // остальные лежат за «N названий»: карточка одна, а список честный.
+    const variants = m.count > 1
+      ? `<details class="profVariants">
+           <summary class="profVarCap">${m.count} названия одной профессии · ${m.low}–${m.high}%</summary>
+           <div class="profChips">${m.members.map((n) =>
+             `<button type="button" class="chip profVarBtn" data-prof="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+         </details>`
+      : "";
+    return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии: ${m.score} %. Отклонения от личного среднего. 100 % — полное совпадение, 50 % — нейтрально (не похоже и не противоположно), 0 % — противоположность. Это не доля требований, которую человек закрывает. Точное число — в карточке профессии.">
       <div class="profMatchHead">
-        <span class="profScore" style="color:${color}">${m.score}%</span>
+        <span class="profLabel" style="color:${color}">${scoreLabel(m.score)}</span>
         <span class="profName">${esc(profTitle(m))}</span>
-        <span class="profScore" style="color:#888;font-size:12px">оси=${m.axes_score}%${riPart}</span>
       </div>
       <div class="profBar"><i style="width:${bar}%;background:${color}"></i></div>
-      <div class="profChips">${axes}</div>
+      ${variants}
     </div>`;
-  }).join("");
+  }).join("") + more;
 }
 
 // ---------------------------------------------------------------- профессии:
@@ -2989,8 +3076,17 @@ function paintCatalog() {
   const fams = PROF_FAMILIES[profDir] || [];
   if (!fams.length) { fam.hidden = true; fam.innerHTML = ""; return; }
   // Считаем по уже загруженным совпадениям: счётчики показывают, сколько
-  // профессий направления попадёт в каждое семейство.
-  const names = profMatchesAll.filter((m) => m.direction === profDir).map((m) => m.name);
+  // профессий направления попадёт в каждое семейство. Считаем по группам
+  // (каноническим именам): дубли одного названия не должны считаться дважды.
+  const seen = new Set();
+  const names = [];
+  profMatchesAll.filter((m) => m.direction === profDir)
+    .forEach((m) => {
+      const g = m.group || m.name;
+      if (seen.has(g)) return;
+      seen.add(g);
+      names.push(g);
+    });
   const counts = {};
   names.forEach((n) => { const f = profFamilyOf(n, profDir); counts[f] = (counts[f] || 0) + 1; });
   const chip = (label, famId, count) =>
@@ -3106,9 +3202,13 @@ async function loadProfConditions(name, slot) {
       .filter((k) => d.person && d.person[k] != null && d.prof && d.prof[k] != null)
       .map((k) => condRowHtml(k, d.prof[k], d.person[k], (d.axes || {})[k]))
       .join("");
-    const conf = d.confidence < 0.99 ? ` · уверенность ${Math.round(d.confidence * 100)}%` : "";
+    // Условия — описание среды, а не процент подбора: показываем, сколько
+    // шкал совпало, и полосы «профессия / вы». Сводного процента нет —
+    // раньше он смешивался с подбором и у 645 из 1194 профессий опирался
+    // на догадку по названию.
+    const conf = d.confidence < 0.99 ? ` · разметка по названию, уверенность ${Math.round(d.confidence * 100)}%` : "";
     slot.innerHTML = `
-      <div class="condHead">Совместимость по условиям: <b>${d.score}%</b>${conf}</div>
+      <div class="condHead">Совпало шкал: <b>${d.matched} из ${d.total}</b>${conf}</div>
       <div class="condLegend"><span><i></i> профессия</span><span><b></b> вы</span></div>
       <div class="condList">${rows}</div>`;
     slot.dataset.loaded = "1";
@@ -3117,10 +3217,46 @@ async function loadProfConditions(name, slot) {
   }
 }
 
+// Карточка профессии: список приходит лёгким (`slim=1`, П11 — 1129
+// профессий без duties и разбивок это 200 КБ вместо 1.16 МБ), а детали
+// грузятся по одному запросу на открытую карточку и запоминаются.
+const profCardCache = {};
+
+function loadProfCard(name) {
+  if (profCardCache[name]) return Promise.resolve(profCardCache[name]);
+  return api.get(`/api/professions/compare?profile=${state.profileId}&name=${encodeURIComponent(name)}`
+    + `&tests=${profTestsParam()}`)
+    .then((m) => { profCardCache[name] = m; return m; });
+}
+
+// Кэш живёт до конца сессии, но смена режима «по дате / с тестами» меняет
+// проценты — при переключении он очищается.
+function clearProfCardCache() {
+  for (const k of Object.keys(profCardCache)) delete profCardCache[k];
+}
+
 function showProfModal(m) {
   const modal = $("#profModal");
   const body = $("#profModalBody");
   if (!modal || !body) return;
+
+  // Деталей в лёгкой строке нет — открываем карточку и грузим их.
+  if (!m.axes_breakdown) {
+    modal.classList.remove("hidden");
+    body.innerHTML = `<h3 class="profModalTitle">${esc(profTitle(m))}</h3>
+      <div class="profModalMeta">
+        <span class="chip" style="color:#38bdf8">похожесть ${m.score}%</span>
+        ${m.direction_name ? `<span class="chip">${esc(m.direction_name)}</span>` : ""}
+      </div>
+      <div class="ptreeLoading">загружаю детали…</div>`;
+    loadProfCard(m.name)
+      .then((full) => { if (m.name === full.name) showProfModal(full); })
+      .catch((err) => {
+        const s = body.querySelector(".ptreeLoading");
+        if (s) s.textContent = "не получилось: " + err.message;
+      });
+    return;
+  }
 
   const dir = m.direction_name || m.direction || "";
   const duties = (m.duties || []).length
@@ -3155,6 +3291,7 @@ function showProfModal(m) {
       ${entry}
       <span class="chip">оси ${m.axes_score}%${m.riasec_score == null ? "" : ` · interests ${m.riasec_score}%`}</span>
     </div>
+    ${scoreSource(m) ? `<div class="profSource">${esc(scoreSource(m))}</div>` : ""}
     ${duties}
     <div class="profModalSection"><h4>Что здесь ценится</h4>
       <div class="profModalAxes">${axes}</div></div>
@@ -3190,6 +3327,22 @@ function closeProfModal() {
 
 if ($("#profTop")) {
   $("#profTop").addEventListener("click", (e) => {
+    // Клик по названию-дублю открывает карточку этого названия, а не группы:
+    // у человека может быть своё мнение про конкретное название.
+    const varBtn = e.target.closest(".profVarBtn");
+    if (varBtn) {
+      const row = profMatchesAll.find((x) => x.name === varBtn.dataset.prof);
+      if (row) showProfModal(row);
+      return;
+    }
+    // Разворот «N названий» — это не открытие карточки.
+    if (e.target.closest(".profVariants")) return;
+    // «Показать все» (П9) — раскрыть каталог, а не открыть карточку.
+    if (e.target.closest("#profMoreBtn")) {
+      profShowAll = true;
+      filterProfessions();
+      return;
+    }
     const cardEl = e.target.closest(".profMatch");
     if (!cardEl) return;
     const m = profShown[Number(cardEl.dataset.idx)];
@@ -3314,22 +3467,32 @@ async function initProfessions() {
   // Пока идёт запрос, старый список (от прежнего профиля или прежнего
   // чтения) не показываем: иначе человек успевает прочитать чужие проценты.
   profMatchesAll = [];
-  profDirBest = {};
+  profDirScore = {};
+  profDirTop = [];
+  profDirSplit = null;
+  profAgreementLow = false;
+  profShowAll = false;
+  clearProfCardCache();
   const top = $("#profTop");
   if (top) top.innerHTML = '<div class="empty">Считаю…</div>';
+  renderProfDirections();
   try {
-    // Загружаем весь каталог (все направления и все профессии)
+    // Загружаем весь каталог (все направления и все профессии).
+    // `slim=1` — строки без деталей карточки (П11): 200 КБ вместо 1.16 МБ,
+    // duties и разбивки по осям приходят по одному запросу на карточку.
     const d = await api.get(`/api/professions/match?profile=${state.profileId}`
-      + `&limit=1300&tests=${profTestsParam()}`);
+      + `&limit=1300&slim=1&tests=${profTestsParam()}`);
     profMatchesAll = (d.matches || []);
+    profAgreementLow = Number(d.agreement_low || 0) === 1;
 
-    // Процент направления считается от уже загруженных совпадений — нового
-    // запроса нет, а данные ровно те же, что показаны в списке ниже.
-    profDirBest = {};
-    profMatchesAll.forEach((m) => {
-      const b = profDirBest[m.direction];
-      if (b === undefined || m.score > b) profDirBest[m.direction] = m.score;
-    });
+    // Оценка направлений приходит с сервера: похожесть формы профиля на
+    // типовой профиль направления (DIRECTION_AXES), а не максимум по его
+    // профессиям — тот зависел от размера направления.
+    profDirScore = {};
+    (d.directions_match || []).forEach((x) => { profDirScore[x.id] = x; });
+    profDirTop = (d.directions_match || []).slice(0, 5);
+    profDirSplit = d.directions_divergence || null;
+    renderProfDirections();
     renderDirMenu(d.directions || []);
     applyDirFilter();
 
@@ -3342,59 +3505,145 @@ async function initProfessions() {
   }
 }
 
+// Блок «Твои направления»: ответ первого уровня — склад ума → направление,
+// а ветвление (профессию) человек выбирает сам. Полоса — оценка направления
+// по типовому профилю, без числа: процент направления — не измерение, а
+// порядок. Рядом 2–3 профессии-примера из верхушки направления.
+function renderProfDirections() {
+  const box = $("#profDirections");
+  if (!box) return;
+  if (!profDirTop.length) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const wordProf = (n) => {
+    const m100 = n % 100, m10 = n % 10;
+    if (m100 >= 11 && m100 <= 14) return n + " профессий";
+    if (m10 === 1) return n + " профессия";
+    if (m10 >= 2 && m10 <= 4) return n + " профессии";
+    return n + " профессий";
+  };
+  const cards = profDirTop.map((d) => {
+    const w = Math.max(0, Math.min(100, d.score || 0));
+    const ex = profMatchesAll
+      .filter((m) => m.direction === d.id)
+      .slice(0, 3)
+      .map((m) => `<button type="button" class="profDirExBtn" data-prof="${esc(m.name)}">${esc(profTitle(m))}</button>`)
+      .join("");
+    return `<div class="profDirCard" data-dir="${esc(d.id)}" title="Оценка направления по типовому профилю — не зависит от числа профессий в нём">
+      <div class="profDirHead">
+        <span class="profDirName">${esc(d.name)}</span>
+        <span class="profDirCount">${wordProf(d.count || 0)}</span>
+      </div>
+      <div class="profDirBar"><i style="width:${w}%;background:${dirColor(w)}"></i></div>
+      ${ex ? `<div class="profDirEx">${ex}</div>` : ""}
+    </div>`;
+  }).join("");
+  // Расхождение «дата против ответов» (П8): показываем только когда чтения
+  // действительно разошлись — иначе это шум про то, чего нет.
+  const split = profDirSplit
+    ? `<div class="profDirSplit">${esc(profDirSplit.text)}</div>`
+    : "";
+  box.innerHTML = `<div class="profDirsCap">Твои направления <span class="profDirsHint">— куда тянет склад ума; профессию внутри выбираете сами</span></div>
+    ${split}
+    <div class="profDirsGrid">${cards}</div>`;
+  box.hidden = false;
+}
+
+if ($("#profDirections")) {
+  $("#profDirections").addEventListener("click", (e) => {
+    const ex = e.target.closest(".profDirExBtn");
+    if (ex) {
+      const m = profMatchesAll.find((x) => x.name === ex.dataset.prof);
+      if (m) showProfModal(m);
+      return;
+    }
+    const card = e.target.closest(".profDirCard");
+    if (!card) return;
+    profDir = card.dataset.dir || "";
+    renderDirMenu(profDirList);
+    closeDirMenu();
+    applyDirFilter();
+  });
+}
+
 function filterProfessions() {
   const query = ($("#profSearch").value || "").toLowerCase().trim();
   let filtered = profMatchesAll;
   if (profDir) filtered = filtered.filter(m => m.direction === profDir);
   // Выбранное семейство сужает список. Поля семейства в данных каталога
   // нет, поэтому профессия относится к семейству по ключевому слову
-  // в названии (см. PROF_FAMILIES и profFamilyOf).
+  // в названии (см. PROF_FAMILIES и profFamilyOf). Считаем по группе
+  // (каноническому имени): иначе дубли одного названия попадали бы в два
+  // разных семейства и счётчики чипов завышались.
   if (profDir && profFam) {
-    filtered = filtered.filter(m => profFamilyOf(m.name, profDir) === profFam);
+    filtered = filtered.filter(m => profFamilyOf(m.group || m.name, profDir) === profFam);
   }
-  if (query) filtered = filtered.filter(m => (m.name + " " + (m.name_en || "")).toLowerCase().includes(query));
+  if (query) {
+    // Поиск по любому члену группы: нашлось одно название — показываем всю
+    // группу, иначе человек ищет «iOS-разработчик» и не видит, что это одна
+    // и та же профессия, что и «Мобильный разработчик (iOS/Android)».
+    const hit = new Set(filtered
+      .filter(m => (m.name + " " + (m.name_en || "")).toLowerCase().includes(query))
+      .map(m => m.group || m.name));
+    if (hit.size) filtered = filtered.filter(m => hit.has(m.group || m.name));
+  }
   renderProfMatches(filtered);
 }
 
 
 
-$("#profSearch").addEventListener("input", filterProfessions);
+$("#profSearch").addEventListener("input", () => {
+  // Новый запрос — снова с начала списка: «показать все» относилось к
+  // прежнему срезу, иначе человек теряет ориентиры в чужом списке.
+  profShowAll = false;
+  filterProfessions();
+});
 
 // ------------------------------------------------- фильтр по направлению
 //
-// % направления = лучшее совпадение среди его профессий: направление стоит
-// оценивать по его сильнейшей роли, а не по средней температуре.
+// Направление оценивается по типовому профилю (directions_match), а не
+// максимумом по его профессиям: максимум — статистика, растущая с размером
+// выборки, и у 267 инженерных направлений он почти всегда выше, чем у 12
+// «красоты», при одном и том же человеке. Оценка направления от размера не
+// зависит, поэтому в меню — полоса без числа.
 // Сами переменные состояния объявлены выше, рядом с profMatchesAll.
 
-// Цвет — по абсолютной шкале, а не «относительно худшего»: один и тот же
-// процент обязан выглядеть одинаково у разных людей. Лучшее совпадение
-// направления на живых профилях лежит в 42…90 %, поэтому шкала привязана к
-// этому отрезку, иначе все 20 плашек были бы одного цвета.
+// Цвет — по абсолютной шкале, а не «относительно худшего»: одна и та же
+// оценка обязана выглядеть одинаково у разных людей. Оценки направлений на
+// живых профилях лежат примерно в 10…80 %, поэтому шкала привязана к этому
+// отрезку, иначе все 21 полоса были бы одного цвета.
 function dirColor(pct) {
-  const t = Math.max(0, Math.min(1, (pct - 40) / 50));
+  const t = Math.max(0, Math.min(1, (pct - 10) / 70));
   return `hsl(${(4 + t * 140).toFixed(0)}, 78%, ${(54 + t * 6).toFixed(0)}%)`;
 }
 
 function renderDirMenu(directions) {
   profDirList = directions
-    .map((d) => ({ id: d.id, name: d.name, count: d.count || 0,
-                   best: profDirBest[d.id] || 0 }))
-    .sort((a, b) => b.best - a.best);
+    .map((d) => {
+      const dm = profDirScore[d.id] || {};
+      return { id: d.id, name: d.name, count: d.count || 0, score: dm.score || 0 };
+    })
+    .sort((a, b) => b.score - a.score);
 
   const menu = $("#profDirMenu");
-  const rows = profDirList.map((d) => `
+  const rows = profDirList.map((d) => {
+    const w = Math.max(0, Math.min(100, d.score));
+    return `
     <div class="dirRow${d.id === profDir ? " on" : ""}" role="option"
          tabindex="-1" data-dir="${esc(d.id)}"
-         title="Лучшее совпадение в направлении — ${d.best}% из ${d.count} профессий">
+         title="Оценка направления по типовому профилю — от числа профессий в нём не зависит (${d.count})">
       <span class="dirName">${esc(d.name)}</span>
       <span class="dirCount">${d.count}</span>
-      <span class="dirPct" style="color:${dirColor(d.best)};border-color:${dirColor(d.best)}">${d.best}%</span>
-    </div>`).join("");
+      <span class="dirBar"><i style="width:${w}%;background:${dirColor(w)}"></i></span>
+    </div>`;
+  }).join("");
   menu.innerHTML = `<div class="dirRow${profDir ? "" : " on"}" role="option"
         tabindex="-1" data-dir="">
       <span class="dirName">Все направления</span>
       <span class="dirCount">${profMatchesAll.length}</span>
-      <span class="dirPct">список</span>
+      <span class="dirBar dirBarAll">список</span>
     </div>` + rows;
 }
 
@@ -3402,14 +3651,11 @@ function applyDirFilter() {
   const btn = $("#profDirBtn");
   const lab = btn.querySelector(".dirBtnLab");
   const d = profDirList.find((x) => x.id === profDir);
-  if (d) {
-    lab.innerHTML = `${esc(d.name)} <b style="color:${dirColor(d.best)}">${d.best}%</b>`;
-  } else {
-    const top = profDirList[0];
-    lab.textContent = "Все направления" + (top ? ` · топ ${top.best}%` : "");
-  }
-  // Смена направления сбрасывает семейство: у каждого оно своё.
+  lab.textContent = d ? d.name : "Все направления";
+  // Смена направления сбрасывает семейство: у каждого своё.
   profFam = "";
+  // И полный список: «показать все» относилось к прежнему направлению.
+  profShowAll = false;
   paintCatalog();
   filterProfessions();
 }
@@ -3430,7 +3676,7 @@ $("#profDirMenu").addEventListener("click", (e) => {
   const row = e.target.closest(".dirRow");
   if (!row) return;
   profDir = row.dataset.dir || "";
-  renderDirMenu(profDirList.map((d) => ({ id: d.id, name: d.name, count: d.count })));
+  renderDirMenu(profDirList);
   closeDirMenu();
   applyDirFilter();
 });

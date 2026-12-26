@@ -1360,13 +1360,57 @@ class Handler(BaseHTTPRequestHandler):
             # tests=0 — чтение «по дате рождения»: только символические слои.
             # По умолчанию тесты учитываются (коррекция формата и темпа).
             with_tests = _wants_tests(query)
-            results = professions.match(prof, direction_id, limit, with_tests)
+            # П10: согласованность слоёв этого же чтения. Ниже порога слои
+            # говорят разное — список короче и с оговоркой «гипотеза»:
+            # длинный список из расходящихся слоёв читается как точность.
+            # П11: `slim=1` — строка списка без деталей карточки (1129
+            # профессий с duties и разбивками весили 1.16 МБ, лёгкая строка
+            # — 200 КБ). Детали приходят из /api/professions/compare.
+            slim = query.get("slim", ["0"])[0] == "1"
+            pick = professions.match_response(prof, direction_id, limit,
+                                              with_tests, slim)
+            agreement = pick["agreement"]
+            agreement_low = pick["agreement_low"]
+            limit = pick["limit"]
+            # grouped=1 — компактный список групп дублей (П6): профессии
+            # сворачиваются в группы, группа = лучший член; прежний формат
+            # (`matches`) остаётся по умолчанию.
+            if query.get("grouped", ["0"])[0] == "1":
+                all_rows = professions.match(prof, direction_id, 1300, with_tests)
+                groups = professions.group_matches(all_rows)[:limit]
+                return self._json({
+                    "groups": groups,
+                    "count": len(groups),
+                    "total": len(professions.PROFESSIONS),
+                    "directions": professions.get_directions(),
+                    "directions_match": professions.directions_match(prof, with_tests),
+                    # Расхождение «дата против ответов» (П8): None, если
+                    # тестов нет или топ-3 направлений совпали.
+                    "directions_divergence": professions.directions_divergence(prof),
+                    "tests": 1 if with_tests else 0,
+                    "agreement": agreement,
+                    "agreement_low": 1 if agreement_low else 0,
+                    "grouped": 1,
+                })
+            results = professions.match(prof, direction_id, limit, with_tests,
+                                        slim=slim)
             return self._json({
                 "matches": results,
                 "count": len(results),
                 "total": len(professions.PROFESSIONS),
                 "directions": professions.get_directions(),
+                # Оценка направлений — по типовому профилю (DIRECTION_AXES),
+                # а не максимум по профессиям: максимум растёт с размером
+                # направления и перекашивал меню.
+                "directions_match": professions.directions_match(prof, with_tests),
+                # Расхождение «дата против ответов» (П8): None, если
+                # тестов нет или топ-3 направлений совпали.
+                "directions_divergence": professions.directions_divergence(prof),
                 "tests": 1 if with_tests else 0,
+                # П10: по этим двум полям интерфейс решает, показывать ли
+                # оговорку «слои расходятся» и ждать ли короткого списка.
+                "agreement": agreement,
+                "agreement_low": 1 if agreement_low else 0,
             })
 
         if path == "/api/professions/axes":

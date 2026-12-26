@@ -143,7 +143,8 @@ def check_map() -> tuple[bool, str]:
 # тарифа и приём оплаты. Идут секунды, поэтому запускаются по умолчанию —
 # иначе расхождение живёт до ближайшего ручного прогона.
 QUICK_SUITES = ["check_symbols.py", "check_auth.py", "check_limits.py",
-                "check_payments.py"]
+                "check_payments.py", "check_groups.py", "check_steps.py",
+                "check_payload.py", "check_list_ui.py"]
 
 
 def check_suites() -> tuple[bool, str]:

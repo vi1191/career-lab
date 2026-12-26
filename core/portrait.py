@@ -18,6 +18,8 @@ import re
 
 from core.symbols import ANIMALS as _SYMBOL_ANIMALS, ZODIAC as _SYMBOL_ZODIAC
 
+from . import steps
+
 # ------------------------------------------------------- gender grammar
 
 # Male -> female forms used across the portrait templates. The portrait
@@ -1316,6 +1318,20 @@ def build(prof: dict, with_tests: bool = False) -> dict:
                 f"Сферы, где это ценится: {', '.join(t['fields'])}.")
         sections.append({"title": "Направления, куда смотреть",
                          "group": "career", "paragraphs": fields})
+
+    # 11b. первый шаг: возраст — горизонт, а не фильтр (П7)
+    step = steps.build(prof)
+    if step:
+        paras = [step["lead"]]
+        if step.get("note"):
+            paras.append(step["note"])
+        sections.append({
+            "title": step["title"],
+            "group": step["group"],
+            "kind": step.get("kind", "steps"),
+            "paragraphs": paras,
+            "bullets": step["steps"],
+        })
 
     # 12. conflicts — plain language
     conflicts = _conflicts(traits)

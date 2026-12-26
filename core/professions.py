@@ -19,6 +19,8 @@ RIASEC: R(реалист), I(исследователь), A(художник), S
 """
 from __future__ import annotations
 
+from ._profession_groups import GROUPS, GROUP_OF
+
 # ---------------------------------------------------------------------------
 # 12 осей и их подписи
 # ---------------------------------------------------------------------------
@@ -46,16 +48,30 @@ AXES_RU = {
 
 RIASEC = ("R", "I", "A", "S", "E", "C")
 
-# Ось -> шкала интересов. Используется дважды:
-#  * при дополнении неполного RIASEC профессии (см. `_fill_riasec`);
-#  * как основа для смешивания с тестом интересов у человека
-#    (`_profile_riasec`): без теста интересов RIASEC-составляющую не
-#    считаем вовсе — иначе проекция тех же осей на 6 шкал давала бы
-#    второй раз тот же косинус, и 40 % итога дублировали бы 60 %.
+# Ось -> шкала интересов. Используется при дополнении неполного RIASEC
+# профессии (см. `_fill_riasec`) и при задании весов осей (`AXES_WEIGHT`):
+# шесть осей, у которых есть шкала интересов, описывают направление
+# («что интересно делать»), остальные шесть — условия и стиль работы
+# («как»). Для подбора направление важнее, поэтому первым — вес 2.
 AXIS_TO_RIASEC = {
     "physical": "R", "analysis": "I", "creativity": "A",
     "empathy": "S", "leadership": "E", "structure": "C",
 }
+
+# Веса осей в подборе. Оси, связанные с интересами (AXIS_TO_RIASEC), весят
+# вдвое больше остальных — и это объявлено, а не спрятано в формуле: раньше
+# перевес возникал сам, потому что шесть осей входили и в «оси», и в
+# RIASEC-проекцию, и переключатель «по дате / с тестами» менял формулу.
+# Теперь вес осей один и тот же в обоих режимах, а RIASEC-составляющая —
+# только тест интересов (`RIASEC_WEIGHT`), без проекции осей.
+AXES_WEIGHT = {
+    axis: (2.0 if axis in AXIS_TO_RIASEC else 1.0) for axis in AXES
+}
+
+# Доля теста интересов в итоговом проценте (остальное — оси). Тест —
+# коррекция формата и темпа на сегодня, а не направление, поэтому доля
+# небольшая; без теста итог идёт только по осям (веса перенормируются).
+RIASEC_WEIGHT = 0.1
 
 # Нейтральный уровень оси/шкалы, когда ни человек, ни профессия его не
 # задали. Профиль подставляет его в _profile_axes, каталог — в средних и в
@@ -4647,15 +4663,31 @@ ROLE_BROAD_KEYS = frozenset({
 })
 
 
-def _role_duties(name: str) -> list[str] | None:
-    """Обязанности роли по названию: сначала уточняющий ключ, потом общий."""
+def _role_key(name: str) -> str | None:
+    """Ключ роли по названию: уточняющий раньше общего, как в `_role_duties`.
+
+    Ключ — признак роли для группировки дублей (`tools/make_profession_groups.py`):
+    «Менеджер по продажам» и «Руководитель отдела продаж» получают разные
+    ключи, а «Водитель автобуса» и «Водитель троллейбуса» — один («водитель»).
+    """
     low = name.lower()
     for broad in (False, True):
-        for key, duties in ROLE_DUTIES:
+        for key, _duties in ROLE_DUTIES:
             if (key in ROLE_BROAD_KEYS) is not broad:
                 continue
             if _role_hit(low, key) >= 0:
-                return list(duties)
+                return key
+    return None
+
+
+def _role_duties(name: str) -> list[str] | None:
+    """Обязанности роли по названию: сначала уточняющий ключ, потом общий."""
+    key = _role_key(name)
+    if key is None:
+        return None
+    for k, duties in ROLE_DUTIES:
+        if k == key:
+            return list(duties)
     return None
 
 
@@ -4975,6 +5007,73 @@ PROFESSIONS: list[dict] = _merge_catalog()
 
 
 # ---------------------------------------------------------------------------
+# Группы дублей (П6): одно и то же, записанное разными словами
+# ---------------------------------------------------------------------------
+
+def group_of(name: str) -> str:
+    """Каноническое имя группы профессии (сама профессия, если группы нет)."""
+    return GROUP_OF.get(name, name)
+
+
+def profession_groups() -> list[dict]:
+    """Список групп дублей: {title, direction, members}."""
+    out: list[dict] = []
+    for title, members in GROUPS.items():
+        first = next((p for p in PROFESSIONS if p["name"] == members[0]), None)
+        if not first:
+            continue
+        out.append({"title": title, "direction": first["direction"],
+                    "members": list(members)})
+    return out
+
+
+def group_matches(results: list[dict]) -> list[dict]:
+    """Свернуть результаты `match` в группы: группа = лучший член.
+
+    Возвращает список {name, direction, direction_name, score, members,
+    count, low, high, entry, entry_low, entry_high}, отсортированный по
+    убыванию `score`. Группа без дублей — это сама профессия (`count=1`).
+    `low`/`high` — диапазон процентов членов группы: если дубли совпадают
+    по форме, разница мала. `entry_low`/`entry_high` — диапазон уровня
+    входа (зона O*NET 1..5), если он известен хотя бы у одного члена.
+    """
+    best: dict[str, dict] = {}
+    for row in results:
+        g = group_of(row["name"])
+        entry = (row.get("entry") or {}).get("zone")
+        cur = best.get(g)
+        if cur is None:
+            best[g] = {"name": row["name"], "direction": row["direction"],
+                       "direction_name": row.get("direction_name", ""),
+                       "score": row["score"], "members": [row["name"]],
+                       "scores": [row["score"]],
+                       "zones": [entry] if entry else []}
+        else:
+            cur["members"].append(row["name"])
+            cur["scores"].append(row["score"])
+            if entry:
+                cur["zones"].append(entry)
+            if row["score"] > cur["score"]:
+                cur["name"] = row["name"]
+                cur["score"] = row["score"]
+                cur["direction"] = row["direction"]
+                cur["direction_name"] = row.get("direction_name", "")
+    out = []
+    for g, d in best.items():
+        scores = d.pop("scores")
+        zones = d.pop("zones")
+        d["count"] = len(d["members"])
+        d["low"] = min(scores)
+        d["high"] = max(scores)
+        if zones:
+            d["entry_low"] = min(zones)
+            d["entry_high"] = max(zones)
+        out.append(d)
+    out.sort(key=lambda x: -x["score"])
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Справочники
 # ---------------------------------------------------------------------------
 
@@ -5176,24 +5275,23 @@ def _profile_axes(profile: dict, with_tests: bool = True) -> dict[str, float]:
     return out
 
 
-# Тестовый RIASEC смешивается с проекцией осей, а не подменяет её: оси дают
-# форму профиля (направление задают символы), тест добавляет свою долю —
-# формат и темп на сегодня. 25 % дают тестам около 20 % итогового процента:
-# 0,6 · ~0,18 (вклад тестов в оси) + 0,4 · 0,25 (вклад тестов в RIASEC).
-_RIASEC_TEST_SHARE = 0.25
-
 # Какой тест интересов считать: взрослый RIASEC или школьный набор
 # (k1 — 5–8 класс, k2 — 9–11 класс, k0 — младший набор 1–4 класс).
 RIASEC_TEST_KEYS = ("riasec", "riasec_k1", "riasec_k2", "riasec_k0")
 
 
 def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float] | None:
-    """RIASEC 0..100 или None, если теста интересов нет.
+    """RIASEC 0..100 из теста интересов или None, если теста нет.
 
-    С тестом — проекция осей, скорректированная тестом (75/25). Без теста
-    возвращаем None: RIASEC-составляющая тогда не считается, и итог идёт
-    только по осям (см. `_match_scores`). `with_tests=False` — чтение
-    «по дате рождения»: тесты не берём, значит и RIASEC нет.
+    RIASEC-составляющая — это и есть тест интересов: оси в неё не
+    проецируются, иначе те же шесть осей входили бы в итог дважды и
+    весили бы больше остальных (скрытая перевзвеска). Тест уже входит в
+    `traits` через слой интересов, но там он размывается по 12 осям;
+    здесь он сравнивается с RIASEC профессии напрямую (доля `RIASEC_WEIGHT`).
+
+    Без теста возвращаем None: RIASEC-составляющая тогда не считается, и
+    итог идёт только по осям (см. `_match_scores`). `with_tests=False` —
+    чтение «по дате рождения»: тесты не берём, значит и RIASEC нет.
     """
     tests = profile.get("tests") or {}
     riasec = {}
@@ -5204,14 +5302,7 @@ def _profile_riasec(profile: dict, with_tests: bool = True) -> dict[str, float] 
                 break
     if not riasec:
         return None
-
-    axes = _profile_axes(profile, with_tests)
-    out = {k: float(axes.get(axis, _NEUTRAL))
-           for axis, k in AXIS_TO_RIASEC.items()}
-    share = _RIASEC_TEST_SHARE
-    for k in RIASEC:
-        out[k] = out[k] * (1.0 - share) + float(riasec.get(k, 0)) * share
-    return out
+    return {k: float(riasec.get(k, 0)) for k in RIASEC}
 
 
 def _dot_product(a: dict, b: dict, keys: tuple) -> float:
@@ -5398,26 +5489,38 @@ def _person_conditions_confidence(profile: dict) -> float:
 
 
 
-def _centered_cos(a: dict, b: dict, keys: tuple) -> float:
+def _centered_cos(a: dict, b: dict, keys: tuple,
+                  weights: dict[str, float] | None = None) -> float:
     """Косинус форм: человек центрируется своим средним, профессия — заполненным. -1..1.
 
     Мягкий штраф за незаполненные оси профессии — см. комментарий выше.
+    `weights` — вес каждой оси (по умолчанию 1 у всех): взвешенное среднее
+    и взвешенные суммы, чтобы объявленный перевес осей (`AXES_WEIGHT`)
+    работал и в «оси», и в «направлениям» одинаково.
     """
     filled = [k for k in keys if b.get(k)]
     if not filled:
         return 0.0
+    w = weights or {}
+
+    def wof(k: str) -> float:
+        return float(w.get(k, 1.0))
+
     # Среднее человека — по всем осям (у человека они заполнены),
     # среднее профессии — только по заданным: незаполненные оси не
     # должны тянуть её личное среднее к нейтральным 50.
-    ma = sum(a.get(k, _NEUTRAL) for k in keys) / len(keys)
-    mb = sum(b[k] for k in filled) / len(filled)
+    wsum = sum(wof(k) for k in keys)
+    ma = sum(wof(k) * a.get(k, _NEUTRAL) for k in keys) / wsum
+    wf = sum(wof(k) for k in filled)
+    mb = sum(wof(k) * b[k] for k in filled) / wf
     dot = na = nb = 0.0
     for k in filled:
         x = a.get(k, _NEUTRAL) - ma
         y = b[k] - mb
-        dot += x * y
-        na += x * x
-        nb += y * y
+        wk = wof(k)
+        dot += wk * x * y
+        na += wk * x * x
+        nb += wk * y * y
     if na <= 0 or nb <= 0:
         return 0.0
     cos = dot / (na ** 0.5 * nb ** 0.5)
@@ -5440,12 +5543,19 @@ def _sim_percent(cos: float) -> int:
 def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int, int | None]:
     """(итог, оси, RIASEC) в процентах 0..97 по косинусу форм.
 
+    Оси считаются взвешенным косинусом (`AXES_WEIGHT` — шесть осей,
+    связанных с интересами, весят вдвое больше остальных), и это одинаково
+    в обоих режимах: «по дате» и «с тестами». Формула одна:
+
+        итог = (1 − RIASEC_WEIGHT) · оси + RIASEC_WEIGHT · RIASEC,
+
+    где RIASEC — только тест интересов (доля `RIASEC_WEIGHT` = 0.1).
     `riasec_score = None`, если у человека нет теста интересов
     (`riasec is None`) или у профессии описано меньше `_RIASEC_MIN_FILLED`
     шкал RIASEC (после `_fill_riasec` так почти не бывает — проверка
     оставлена на случай укороченного RIASEC). Тогда итог только по осям.
     """
-    ca = _centered_cos(axes, prof["axes"], tuple(AXES))
+    ca = _centered_cos(axes, prof["axes"], tuple(AXES), AXES_WEIGHT)
     a_pct = _sim_percent(ca)
     filled_riasec = len([k for k in RIASEC if prof["riasec"].get(k)])
     if riasec is not None and filled_riasec >= _RIASEC_MIN_FILLED:
@@ -5454,7 +5564,7 @@ def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int
     else:
         r_pct = None
     if prof["axes"] and r_pct is not None:
-        total = round(0.6 * a_pct + 0.4 * r_pct)
+        total = round((1.0 - RIASEC_WEIGHT) * a_pct + RIASEC_WEIGHT * r_pct)
     elif prof["axes"]:
         total = a_pct
     else:
@@ -5462,29 +5572,55 @@ def _match_scores(axes: dict, riasec: dict | None, prof: dict) -> tuple[int, int
     return total, a_pct, r_pct
 
 
+# Поля строки списка подбора (П11). Всё остальное — детали карточки:
+# их отдаёт `/api/professions/compare` по одному запросу на открытую
+# карточку. Список на 1129 профессий с `duties`/`axes_breakdown`/
+# `riasec_breakdown` весил 1.16 МБ; на легком — 200 КБ.
+LIST_FIELDS = ("name", "name_en", "group", "direction", "direction_name",
+               "score")
+
+# Согласованность слоёв ниже этого порога значит: слои говорят разное,
+# и список — гипотеза, а не вывод (П10). В таком случае список короче:
+# длинный список из несогласованных слоёв выглядит как точность.
+# Порог — из реальных анкет: согласованность лежит в диапазоне 60…91,
+# медиана около 89. Значение 70 — это средний взвешенный разброс осей 30
+# баллов, то есть случаи, где слои расходятся заметно сильнее большинства;
+# у остальных оговорка не показывается.
+AGREEMENT_LOW = 70
+SHORT_LIMIT = 10
+
+
 def match(profile: dict, direction_id: str | None = None,
-          limit: int = 50, with_tests: bool = True) -> list[dict]:
+          limit: int = 50, with_tests: bool = True,
+          slim: bool = False) -> list[dict]:
     """Match a profile against all professions, return top matches.
 
     For each profession we compute cosine similarity between the person's
-    axis vector and the profession's requirement vector. RIASEC similarity
-    is computed separately and blended (60% axes + 40% RIASEC) только когда
-    есть тест интересов; без него итог идёт только по осям.
+    axis vector and the profession's requirement vector (веса осей —
+    `AXES_WEIGHT`). RIASEC similarity is computed separately from the test
+    of interests only (доля `RIASEC_WEIGHT`) и входит в итог только когда
+    тест есть; без него итог идёт только по осям. Формула одна для обоих
+    режимов: переключатель меняет данные, а не веса.
 
     `with_tests=False` — чтение «по дате рождения»: оси берутся без тестов
     (`traits_base`), RIASEC не считается.
 
+    Условия работы в итог не входят: это описание среды в карточке
+    (`conditions_detail`), а не измерение похожести. Раньше они смешивались
+    с базовым скором (`blend_with_base`), и у 645 из 1194 профессий догадка
+    по названию (`confidence` 0.417…0.917) правила тем же числом, которое
+    человек читает как измерение.
+
     Returns list of {name, direction, direction_name, score, axes_score,
                      riasec_score, axes_breakdown, riasec_breakdown}.
+
+    `slim=True` — строка только из `LIST_FIELDS` (П11): список для
+    интерфейса. Остальные поля приходят в карточке (`match_by_name`),
+    а держать их в каждой из 1129 строк значило бы качать 1.16 МБ там,
+    где нужно 200 КБ.
     """
     axes = _profile_axes(profile, with_tests)
     riasec = _profile_riasec(profile, with_tests)
-
-    # Условия работы: отдельный канал скоринга (см. core/work_conditions.py).
-    # Считаем только если у человека есть данные (якоря или матрица).
-    from .work_conditions import build_conditions, conditions_score, blend_with_base
-    person_conf = _person_conditions_confidence(profile)
-    person_cond = build_conditions(profile) if person_conf > 0 else None
 
     results: list[dict] = []
 
@@ -5497,37 +5633,158 @@ def match(profile: dict, direction_id: str | None = None,
 
         total, axes_score, riasec_score = _match_scores(axes, riasec, p)
 
-        # Условия: смешиваем с базовым скором мягко (lambda = 0.25 * confidence)
-        cond_score = None
-        if person_cond is not None:
-            pcond = _prof_conditions(p["name"])
-            if pcond and pcond.get("conditions"):
-                from .work_conditions import CONDITIONS_AXES
-                full_cond = {ax: pcond["conditions"].get(ax, 50.0) for ax in CONDITIONS_AXES}
-                conf = min(person_conf, pcond.get("confidence", 1.0))
-                cond_score = conditions_score(person_cond, full_cond, conf)
-                total = blend_with_base(total, cond_score, conf)
-
-        results.append({
+        row = {
             "name": p["name"],
             "name_en": p.get("name_en", ""),
+            # Группа дублей: каноническое имя, если профессия — вариант
+            # названия (П6). Для остальных — само имя.
+            "group": group_of(p["name"]),
             "direction": p["direction"],
             "direction_name": DIRECTION_MAP.get(p["direction"], {}).get("name", ""),
             "score": total,
-            "axes_score": axes_score,
-            "riasec_score": riasec_score,
-            "conditions_score": cond_score,
-            "axes_breakdown": {k: pa.get(k, 0) for k in pa},
-            "riasec_breakdown": {k: pr.get(k, 0) for k in pr},
-            "duties": p.get("duties", []),
-            # Уровень входа и чем заняты в профессии — из O*NET. Показывается
-            # в карточке; для человека, выбирающего после 9 или 11 класса,
-            # «сколько нужно учиться» важнее процента совпадения.
-            "entry": _entry_info(p["name"]),
-        })
+        }
+        if not slim:
+            row.update({
+                "axes_score": axes_score,
+                "riasec_score": riasec_score,
+                "axes_breakdown": {k: pa.get(k, 0) for k in pa},
+                "riasec_breakdown": {k: pr.get(k, 0) for k in pr},
+                "duties": p.get("duties", []),
+                # Уровень входа и чем заняты в профессии — из O*NET.
+                # Показывается в карточке; для человека, выбирающего после
+                # 9 или 11 класса, «сколько нужно учиться» важнее процента.
+                "entry": _entry_info(p["name"]),
+            })
+        results.append(row)
 
     results.sort(key=lambda x: -x["score"])
     return results[:limit]
+
+
+def match_response(profile: dict, direction_id: str | None = None,
+                   limit: int = 50, with_tests: bool = True,
+                   slim: bool = False) -> dict:
+    """Список подбора вместе с меткой согласованности (П10 + П11).
+
+    Одно место, где решается «сколько строк отдавать и с какой оговоркой»:
+    сервер, выгрузка и проверка зовут её, а не дублируют правило.
+
+    При низкой согласованности (`agreement_of` ниже `AGREEMENT_LOW`) список
+    режется до `SHORT_LIMIT`: длинный список из расходящихся слоёв читается
+    как точность, хотя это гипотеза. Ограничение действует только для
+    лёгкого списка — выгрузке нужны все профессии.
+    """
+    agreement = agreement_of(profile, with_tests)
+    agreement_low = agreement < AGREEMENT_LOW
+    if slim and agreement_low:
+        limit = min(limit, SHORT_LIMIT)
+    return {"agreement": agreement, "agreement_low": agreement_low,
+            "limit": limit}
+
+
+def agreement_of(profile: dict, with_tests: bool = True) -> int:
+    """Согласованность слоёв того же чтения, что и подбор (0..100).
+
+    Берётся из тех же traits, что и оси подбора: `with_tests=False` —
+    `traits_base` (только дата и имя), иначе — `traits` (с тестами).
+    Ниже `AGREEMENT_LOW` слои говорят разное, и список — гипотеза.
+    """
+    traits = _profile_traits(profile, with_tests)
+    return int(traits.get("confidence") or 0)
+
+
+def _profile_traits(profile: dict, with_tests: bool = True) -> dict:
+    """Traits того же чтения, что и оси подбора."""
+    if with_tests:
+        return profile.get("traits") or profile.get("traits_base") or {}
+    return profile.get("traits_base") or profile.get("traits") or {}
+
+
+def directions_match(profile: dict, with_tests: bool = True) -> list[dict]:
+    """Направления как объект расчёта: похожесть формы на типовой профиль.
+
+    Сравнивается 12 осей человека с `DIRECTION_AXES[направление]` — тем же
+    взвешенным центрированным косинусом (`AXES_WEIGHT`), что и профессии.
+    Типовой вектор направления
+    один и не зависит от того, сколько профессий в него положили: максимум
+    по профессиям (`profDirBest` в интерфейсе) рос с размером выборки, и у
+    267 инженерных направлений он почти всегда был выше, чем у 12 «красоты»,
+    при одном и том же человеке. Перекос каталога на эту оценку не влияет.
+
+    Возвращает список по убыванию похожести: {id, name, count, score, cos}.
+    `score` — тот же процент 0..97 (`_sim_percent`), что и у профессий;
+    интерфейс показывает оценку полосой, без числа.
+    """
+    axes = _profile_axes(profile, with_tests)
+    out: list[dict] = []
+    for d in DIRECTIONS:
+        did = d["id"]
+        vec = DIRECTION_AXES.get(did)
+        if not vec:
+            continue
+        cos = _centered_cos(axes, vec, tuple(AXES), AXES_WEIGHT)
+        out.append({
+            "id": did,
+            "name": d["name"],
+            "count": len(DIRECTION_MAP.get(did, {}).get("professions", [])),
+            "score": _sim_percent(cos),
+            "cos": round(cos, 4),
+        })
+    out.sort(key=lambda x: -x["cos"])
+    return out
+
+
+def directions_divergence(profile: dict) -> dict | None:
+    """Расхождение «дата против ответов» (П8).
+
+    Два чтения — по дате рождения (`traits_base`) и с тестами (`traits`) —
+    считаются одной формулой, и расхождение между ними не ошибка: это два
+    способа описания одного человека. Но человек вправе знать, что они
+    говорят разное: иначе он видит в переключателе два разных списка и не
+    понимает, какому верить.
+
+    Возвращает None, если тестов нет (сравнивать нечего) или топ-3
+    направлений в обоих чтениях совпали (включая порядок). Иначе —
+    `{leader_differs, base, tests, base_top, tests_top, text}`: лидеры и
+    тройки направлений в обоих чтениях плюс готовый текст для интерфейса.
+
+    Правило ответа одно: если ответы ближе — верить ответам, они про тебя
+    сейчас; дата и имя — то, что было до них.
+    """
+    if not (profile.get("tests") or {}):
+        return None
+    base = directions_match(profile, with_tests=False)
+    with_t = directions_match(profile, with_tests=True)
+    if not base or not with_t:
+        return None
+    b3 = [d["id"] for d in base[:3]]
+    t3 = [d["id"] for d in with_t[:3]]
+    if b3 == t3:
+        return None
+
+    leader_differs = base[0]["id"] != with_t[0]["id"]
+    b_names = [d["name"] for d in base[:3]]
+    t_names = [d["name"] for d in with_t[:3]]
+    if leader_differs:
+        text = (
+            f"По дате рождения первым идёт «{base[0]['name']}», а по твоим "
+            f"ответам — «{with_t[0]['name']}». Если «{with_t[0]['name']}» "
+            "ближе, верь ответам: они про тебя сейчас."
+        )
+    else:
+        text = (
+            "По дате рождения в тройке — " + ", ".join(b_names) +
+            "; по твоим ответам — " + ", ".join(t_names) +
+            ". Если ответы ближе, верь им: они про тебя сейчас."
+        )
+    return {
+        "leader_differs": leader_differs,
+        "base": {"id": base[0]["id"], "name": base[0]["name"]},
+        "tests": {"id": with_t[0]["id"], "name": with_t[0]["name"]},
+        "base_top": b_names,
+        "tests_top": t_names,
+        "text": text,
+    }
 
 
 def match_by_name(profile: dict, profession_name: str,
@@ -5560,7 +5817,11 @@ def match_by_name(profile: dict, profession_name: str,
 
 
 def conditions_detail(profile: dict, profession_name: str) -> dict | None:
-    """Детали канала условий для карточки профессии: векторы человека и профессии.
+    """Детали условий работы для карточки профессии: векторы человека и профессии.
+
+    Условия — описание среды, а не процент подбора: в `match` они не входят.
+    Возвращается число совпавших шкал (`matched` из `total`) и полосы
+    «профессия / вы» — по ним человек сам видит, где среда его, а где нет.
 
     Возвращает None, если профессии нет. Если условий нет у человека или
     профессии — {"name": ..., "available": False}.
@@ -5569,7 +5830,7 @@ def conditions_detail(profile: dict, profession_name: str) -> dict | None:
     if not prof:
         return None
 
-    from .work_conditions import build_conditions, conditions_score, CONDITIONS_AXES
+    from .work_conditions import build_conditions, matched_scales, CONDITIONS_AXES
 
     pcond = _prof_conditions(prof["name"])
     person_conf = _person_conditions_confidence(profile)
@@ -5579,12 +5840,12 @@ def conditions_detail(profile: dict, profession_name: str) -> dict | None:
     full = {ax: pcond["conditions"].get(ax, 50.0) for ax in CONDITIONS_AXES}
     person = build_conditions(profile)
     conf = min(person_conf, pcond.get("confidence", 1.0))
-    score = conditions_score(person, full, conf)
 
     return {
         "name": prof["name"],
         "available": True,
-        "score": round(score),
+        "matched": matched_scales(person, full),
+        "total": len(CONDITIONS_AXES),
         "confidence": round(conf, 2),
         "axes": {
             ax: {

@@ -448,9 +448,6 @@ def to_docx(prof: dict) -> bytes:
             if n.get("subjects"):
                 body.append(_bullet("Предметы в помощь: "
                                     + ", ".join(n["subjects"])))
-            if n.get("steps"):
-                body.append(_bullet("Что сделать в этом году: "
-                                    + ", ".join(n["steps"])))
         body.append(_p(_run(ty.get("honest") or "", "m", 18),
                        before=60, after=120))
 
