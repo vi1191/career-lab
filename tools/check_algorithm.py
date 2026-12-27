@@ -52,8 +52,8 @@ def main() -> int:
           f"направлений 21 (стало {len(prof.get_directions())})")
     check("803 ключей" in flat and len(prof.ROLE_DUTIES) == 803,
           f"ролевых ключей обязанностей 803 (стало {len(prof.ROLE_DUTIES)})")
-    check("39 ключей" in flat and len(prof.ROLE_PATHS) == 39,
-          f"ключей роста 39 (стало {len(prof.ROLE_PATHS)})")
+    check("812 ключей" in flat and len(prof.ROLE_PATHS) == 812,
+          f"ключей роста 812 (стало {len(prof.ROLE_PATHS)})")
     distinct = len({tuple(p.get("duties", [])) for p in prof.PROFESSIONS})
     check("658 разных наборов" in flat and distinct == 658,
           f"разных наборов обязанностей 658 (стало {distinct})")
