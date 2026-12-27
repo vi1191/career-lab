@@ -46,6 +46,7 @@ from core import alerts                                            # noqa: E402
 from core import audience                                          # noqa: E402
 from core import api_auth                                          # noqa: E402
 from core import ext                                               # noqa: E402
+from core import readings                                          # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -597,6 +598,11 @@ class Handler(BaseHTTPRequestHandler):
         prof = storage.load_profile(pid)
         if not prof:
             return None
+        # Выводы по слоям (матрица, небо, имя) досчитываются на лету: у анкет,
+        # сохранённых до этого поля, их нет, а формулировки текста могут
+        # поменяться. Расчёт детерминированный и дешёвый, зато одна дверь
+        # закрывает всех — и вкладку «Профиль», и выгрузку в Word.
+        prof["readings"] = readings.build(prof)
         if not MULTIUSER:
             return prof
         user = self._user()
@@ -2440,6 +2446,9 @@ class Handler(BaseHTTPRequestHandler):
                 prof = storage.import_profile(data, owner_id=uid)
             except Exception as exc:
                 return self._fail(exc, 400, "не удалось выполнить запрос")
+            # Импорт принимает файл с другого компьютера, а в нём может не
+            # быть выводов по слоям — досчитываем, как при чтении анкеты.
+            prof["readings"] = readings.build(prof)
             if MULTIUSER and uid:
                 accounts.use_slot(uid)
             return self._json(prof)

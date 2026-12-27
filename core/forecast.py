@@ -174,49 +174,47 @@ NATAL_MOON = {
                                        "эмоций; шумный плотный день без паузы тебя выматывает"),
 }
 
-# Транзит к натальной карте -> простая человеческая формулировка.
-# Сказуемые — только настоящего времени, а натальная планета стоит в кавычках:
-# иначе русская грамматика требует согласования по роду (Солнце — оно,
-# Меркурий — он, Луна — она) и текст рассыпается.
-SIMPLE_ASPECT = {
-    "соединение": "совпадает с твоим натальным «{natal}» — тема «{mean}» сегодня "
-                  "прямо про тебя: она выйдет на первый план, займись ею осознанно",
-    "секстиль":   "даёт мягкий контакт с твоим натальным «{natal}» — в теме «{mean}» "
-                  "сегодня есть возможность, которую легко не заметить",
-    "трин":       "в гармонии с твоим натальным «{natal}» — тема «{mean}» сегодня "
-                  "идёт легко, можно не напрягаться",
-    "квадрат":    "создаёт напряжённый угол с твоим натальным «{natal}» — в теме "
-                  "«{mean}» сегодня будет трение: не дави ни на себя, ни на других",
-    "оппозиция":  "оппонирует твоему натальному «{natal}» — тема «{mean}» сегодня "
-                  "вытянет на баланс: ищи компромисс, а не победу",
+# Персональный сигнал -> фраза для блока «Тебе лично».
+# Без слов «транзит», «натальный», «секстиль» и без названий планет: человек
+# читает, что его ждёт сегодня, а как это посчитано — в разборе дня ниже
+# («почему так» и «точные астрономические формулировки»). Сказуемые — только
+# настоящего времени.
+PERSONAL_ASPECT = {
+    "соединение": "Сегодня в первую очередь выйдет тема «{mean}»: займись ею "
+                  "осознанно, а не по инерции",
+    "секстиль":   "В теме «{mean}» сегодня есть возможность — её легко не "
+                  "заметить, поэтому стоит посмотреть в её сторону",
+    "трин":       "В теме «{mean}» сегодня идёт легче обычного: можно не "
+                  "напрягаться",
+    "квадрат":    "В теме «{mean}» сегодня будет трение: не дави ни на себя, "
+                  "ни на других",
+    "оппозиция":  "В теме «{mean}» сегодня нужен компромисс, а не победа",
 }
 
 
-def _personal_lines(t_lines, natal_moon_sign, dom_el, theme) -> list:
-    """2-3 фразы, которых нет ни у кого другого: транзиты к личной карте
+def _personal_lines(t_lines, natal_moon_sign) -> list:
+    """2-3 фразы, которых нет ни у кого другого: сигналы дня к личной карте
     плюс потребность натальной Луны."""
     out = []
 
     for row in t_lines[:2]:
         exact, t_key, n_key, aname, _line = row
-        ru, _sym, mean = PLANET_MEANING[t_key]
-        natal_ru = PLANET_MEANING[n_key][0]
-        tmpl = SIMPLE_ASPECT.get(aname)
+        _ru, _sym, mean = PLANET_MEANING[t_key]
+        tmpl = PERSONAL_ASPECT.get(aname)
         if not tmpl:
             continue
-        out.append(f"{ru} сегодня {tmpl.format(natal=natal_ru, mean=mean)}.")
+        out.append(tmpl.format(mean=mean) + ".")
 
     if natal_moon_sign in NATAL_MOON:
         need, why = NATAL_MOON[natal_moon_sign]
         # Это не про конкретный день, а про человека вообще — поэтому без
         # «сегодня»: иначе строка выглядит как прогноз, хотя она постоянная.
-        out.append(f"По твоей натальной Луне (знак «{natal_moon_sign}») тебе "
-                  f"в целом {need}: {why}.")
+        out.append(f"Тебе в целом {need}: {why}.")
 
     return out[:3]
 
 
-def _simple_forecast(dom_el, phase, retro_keys, theme_ru, personal=None) -> dict:
+def _simple_forecast(dom_el, phase, retro_keys, personal=None) -> dict:
     """Короткие человеческие фразы для главного экрана: без астрологического
     жаргона и без внутренних противоречий (тема дня и цикл луны — отдельно)."""
     if dom_el not in SIMPLE_DAY:
@@ -236,20 +234,7 @@ def _simple_forecast(dom_el, phase, retro_keys, theme_ru, personal=None) -> dict
         if tips:
             names = " и ".join(PLANET_MEANING[k][0] for k in rs)
             out["retro"] = f"{names} сейчас идут в обратную сторону: {tips}."
-    if theme_ru:
-        out["lead"] += f" Твоя сильная черта — {theme_ru} — сегодня в подмогу."
     return out
-
-# Person's strongest trait axis -> a phrase that makes the advice personal.
-AXIS_THEME = {
-    "leadership": "вести за собой", "analysis": "разбираться в цифрах и причинах",
-    "creativity": "придумывать обходные решения", "communication": "договариваться",
-    "empathy": "чувствовать людей", "structure": "наводить порядок",
-    "detail": "ловить ошибки до того, как они подорожают",
-    "autonomy": "работать самостоятельно", "learning": "быстро осваивать новое",
-    "stability": "держать удар без надрыва", "risk": "идти в смелое",
-    "physical": "делать руками и телом",
-}
 
 
 def _in_sign(lon: float) -> str:
@@ -307,7 +292,8 @@ TRANSIT_PLAIN = (
     "«Транзит» — это когда сегодняшняя планета встаёт в интересный угол к той "
     "позиции, которую она занимала в момент твоего рождения. Углы считают по "
     "градусам: 0° — совпадение, 90° — напряжение, 120° — лёгкость, 180° — "
-    "противостояние. Именно эти углы и лежат в основе строк блока «Тебе лично»."
+    "противостояние. Строки блока «Тебе лично» говорят, что это значит для "
+    "тебя; сами расчёты лежат в «точных астрономических формулировках» ниже."
 )
 
 
@@ -468,14 +454,6 @@ def build(prof: dict, on_date: date | None = None) -> dict:
         advice.append({"tone": tone, "text": f"Луна: {txt}."})
 
     tone, txt = ELEMENT_ADVICE[dom_el]
-    axes = ((prof.get("traits") or prof.get("traits_base") or {}).get("axes")
-            or [])
-    theme = ""
-    if axes:
-        best_axis = max(axes, key=lambda a: a.get("mean", 0))
-        theme = AXIS_THEME.get(best_axis.get("axis")) or ""
-        if theme:
-            txt += f". Ваша сильная черта — {theme}, она сегодня в подмогу."
     advice.append({"tone": tone, "text": txt})
 
     # --- one-line headline ---
@@ -490,10 +468,10 @@ def build(prof: dict, on_date: date | None = None) -> dict:
 
     # --- personal layer: transits to THIS natal chart + natal Moon need ---
     natal_moon_sign = body_natal.get("moon", {}).get("sign", "")
-    personal = _personal_lines(t_lines, natal_moon_sign, dom_el, theme)
+    personal = _personal_lines(t_lines, natal_moon_sign)
 
     # --- simple version for the main UI area ---
-    simple = _simple_forecast(dom_el, phase, retro_keys, theme, personal)
+    simple = _simple_forecast(dom_el, phase, retro_keys, personal)
 
     # --- readable breakdown for the "почему так" section ---
     explain = _explain_blocks(moon_sign, phase, illum, dom_el, personal,

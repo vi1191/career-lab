@@ -52,6 +52,7 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Как работает расчёт: какие данные собираются, что с ними происходит, куда кладутся | `ALGORITHM.md` (проверка — `tools/check_algorithm.py`) |
 | План работ по аудиту алгоритма: цель и ограничения, что отложено, чего не делать, краткая сводка закрытого (П1…П18) | `PLAN.md` (рабочий документ; читать целиком перед правкой расчёта) |
+| План правок вкладок «Профиль» и «Портрет»: волны, решения владельца, что не делать | `PLAN_UI.md` (рабочий документ; читать перед правкой этих вкладок) |
 | API-роуты, раздача статики | `app.py` (все `/api/*`, словарь `PAGES`) |
 | Профиль: сборка, валидация входа | `core/profile.py` (`build`, `validate`) |
 | Матрица судьбы, астрономия, китайский календарь | `core/birth.py` (`matrix_of_destiny`, `matrix_steps`, `fold_chain`) |
@@ -62,7 +63,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`, `profileHasInterests` — подсказка про RIASEC), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
-| Вкладка «Портрет»: раскладка групп (поток с оглавлением-якорями на широком экране, вкладки на телефоне) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
+| Вкладка «Портрет»: раскладка групп (один поток с якорными чипами на всех экранах) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «Матрица судьбы и профессия» (SEO, адрес `/matrica-professii`) | `web/matrica-professii.html` — таблица 22 арканов — сильные стороны — направления — примеры профессий; стили — `web/style.css` (`.arcTable`), аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Поисковые страницы под запросы: `/kuda-9-klass` (кем стать после 9 класса), `/kuda-11-klass` (после 11 класса), `/professii-dlya-introvertov`, `/smena-professii` | `web/kuda-9-klass.html`, `web/kuda-11-klass.html`, `web/professii-dlya-introvertov.html`, `web/smena-professii.html`; маршруты — `PAGES` в `app.py`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml`, ссылки — подвал главной и `/kuda` |
@@ -90,6 +91,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Города, координаты, часовой пояс | `core/place.py` (справочник `CITIES` важнее `data/cities.json`) |
 | Имена, нумерология | `core/name.py` |
 | Справочник подсказок (116 текстов) | `core/glossary.py` |
+| Короткие выводы по слоям анкеты (матрица, небо, имя) — один текст для вкладки «Профиль» и для Word | `core/readings.py` (`build`); поле readings в анкете — `core/profile.py`, досчёт при чтении — `app.py`, печать в выгрузке — `core/exporter.py`, на экране — `web/app.js` и его renderMatrix / renderSky / renderName, стили — `web/style.css` |
 | База SQLite (WAL, соединение на поток) | `core/db.py`, обёртка — `core/storage.py` |
 | Аккаунты, сессии, роли, согласия, связь семьи | `core/accounts.py` |
 | Письма (коды, приглашения, напоминания) | `core/mailer.py` |
@@ -128,8 +130,9 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/work_conditions.py` | `build_conditions` (вектор 12 шкал условий: якоря Шейна + Big Five + матрица судьбы + **все 12 домов** (`HOUSE_WEIGHTS`, whole sign) + планета в своём доме + управители домов 1/2/6/7/10 (`HOUSE_RULERS`) + ретроградность + аспекты 12 точек карты (Солнце, Луна, ASC, MC + 8 планет) + фаза Луны + животное + стихия + инь/ян + сезон + свёрнутое число имени), `matched_scales` (сколько из 12 шкал совпало у человека и профессии — описание среды в карточке, в процент подбора условия не входят), `CONDITION_MATCH_DIFF` (порог 15 баллов), `_asc_unstable` (ASC у границы знака → вес личного слоя вдвое меньше) |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв для миграции старых анкет; если в старой анкете нет планет/сезона — добирает небо, и всегда пересчитывает китайский год по времени и поясу) |
 | `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв; один тест интересов на человека — первый из riasec, riasec_k1, riasec_k2, riasec_k0), `TRAITS_VERSION` (метка формулы весов, согласованности и паспорта смысла — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`); `planet_sign_axes` (планета в знаке: 70% стиль знака + 30% тема планеты), `PLANET_WEIGHT` (вес слоя планет — 0.25, чтобы восемь планет не размывали форму профиля), `aspect_axes` (аспекты карты → оси, вес `ASPECT_WEIGHT` 0.15), `learning_to_axes` (обучаемость: точность → learning и detail, скорость → autonomy), `HOUR_BRANCH_WEIGHT` (вес слоя «час» — 0.10) |
-| `core/portrait.py` | `build` (секции портрета; раздел «Первый шаг» приходит из `core/steps.py`) |
+| `core/portrait.py` | `build` (секции портрета; раздел «Первый шаг» приходит из `core/steps.py`); `_weekly_actions` и `ACTION_TEXT` («что попробовать»: 4–5 шагов по отклонению осей от личного среднего, фраза ссылается на ось и на число) |
 | `core/steps.py` | `build` («первый шаг» по возрасту: школьнику — попробовать, взрослому — переложить опыт; возраст — горизонт, а не фильтр, в расчёте не участвует), `PORTABLE` (что переносится из опыта — по осям), `YEAR_NOTE` (что решает год у школьника) |
+| `core/readings.py` | `build` (короткие личные выводы по слоям: матрица — центр, комфорт, занятость; небо — Солнце и Луна; имя — этимология и число имени; смыслы берутся из паспорта `core/symbols.py`, второго набора фраз у проекта нет) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила»); `KID_STEPS` (шаги школьнику — их же показывает «первый шаг»); `_mean` не отбрасывает ноль (0 — настоящее значение шкалы, а не пропуск) |
 | `core/space.py` | `scene` (планеты и горизонт; имя фазы Луны — из `core.birth.moon_phase_name`) |
@@ -164,11 +167,11 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait`, `renderPortraitSection`, `renderPortraitDetails`, `renderPortraitDiff`, `renderPortraitActions`, `paintPortraitToggle`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
-| Вкладки и профили | `paintView`, `switchView`, `restoreView`, `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
+| Портрет и типология | `renderPortrait` (один поток на всех экранах, якорные чипы, «Откуда это» и дисклеймер в конце), `renderPortraitSection`, `renderPortraitDetails` (стрелка «Откуда это» + разделы разбора расхождений), `renderPortraitDiff`, `renderPortraitActions`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Вкладки и профили | `paintView`, `switchView`, `restoreView`, `clearViewParams` (стереть `?show=`/`?spaceArc=` из адреса после применения), `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderProfDirections` (блок «Твои направления»: полоса оценки направления + 3 примера профессии; плашка расхождения чтений `profDirSplit`), `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `profWorkHtml` (навыки и деятельность из O*NET в дереве), `loadProfConditions` (блок «Условия работы» в карточке: «совпало N из 12 шкал»), `renderProfMatches` (строка списка: словесная метка `scoreLabel` вместо процента, `PROF_PAGE` — первый экран, `profShowAll` — полный каталог за кнопкой), `scoreLabel` (пороги меток по шкале похожести), `scoreSource` («из чего сложилось» в карточке: доли формы и интересов), `groupProfMatches` (сворачивает дубли по полю `group`: карточка с «N названий одной профессии»), `loadProfCard` (детали карточки из `/api/professions/compare`: список приходит лёгким, `slim=1`), `clearProfCardCache` (кэш деталей живёт до смены анкеты или режима чтения), `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать») |
+| Профессии | `initProfessions`, `filterProfessions`, `renderProfDirections` (блок «Твои направления»: полоса оценки направления + 3 примера профессии; плашка расхождения чтений `profDirSplit`), `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `profWorkHtml` (навыки и деятельность из O*NET в дереве), `loadProfConditions` (блок «Условия работы» в карточке: «совпало N из 12 шкал»), `renderProfMatches` (строка списка: словесная метка `scoreLabel` вместо процента, `PROF_PAGE` — первый экран, `profShowAll` — полный каталог за кнопкой), `scoreLabel` (пороги меток по шкале похожести), `scoreSource` («из чего сложилось» в карточке: доли формы и интересов), `groupProfMatches` (сворачивает дубли по полю `group`: карточка с «N названий одной профессии»), `loadProfCard` (детали карточки из `/api/professions/compare`: список приходит лёгким, `slim=1`), `clearProfCardCache` (кэш деталей живёт до смены анкеты или режима чтения), `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать»), `scrollToProfResults` (Enter в поиске опускает экран к первому результату) |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -323,7 +326,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_directions.py     # направление — по типовому вектору (не максимум по профессиям), условия вне процента
 .venv\Scripts\python.exe tools\check_match_stability.py # рейтинг при шуме ответов теста (±1) и «дата против тестов»: набор держится, порядок плывёт
 .venv\Scripts\python.exe tools\check_groups.py          # группы дублей профессий: состав, свёртка подбора, `grouped=1`
-.venv\Scripts\python.exe tools\check_steps.py           # первый шаг по возрасту (школьнику — попробовать, взрослому — переложить опыт) и расхождение «дата против ответов»
+.venv\Scripts\python.exe tools\check_steps.py           # первый шаг по возрасту (школьнику — попробовать, взрослому — переложить опыт), «что попробовать» (4–5 шагов от осей) и расхождение «дата против ответов»
 .venv\Scripts\python.exe tools\check_payload.py        # лёгкий список профессий (slim) и оговорка при расхождении слоёв
 .venv\Scripts\python.exe tools\check_list_ui.py        # подача списка: метки вместо процентов, первый экран, «из чего сложилось»
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
@@ -841,12 +844,17 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   портрета попадает в Word сам, по ключу `group`.
 - После изменений UI прогонять соответствующий `tools\check_*.py`, а не
   полагаться на DOM-дамп: canvas в HTML не виден.
-- Портрет рисуется в двух раскладках: от 861px — все группы одним потоком
-  (`#ptGrp-<id>`) и оглавление-якоря (`.ptNav.ptJump`: клик прокручивает,
-  контент не подменяется), до 860px — вкладки с `#ptPanel` и `selectGroup`.
-  Селекторы `#ptTab-<id>`, `.ptNav`, `#typologyBox` есть
-  в обеих раскладках — на них держатся `tools/check_ux.py` и
-  `tools/check.py`. Дублировать «Темп и сила» тизером под заголовком
+- Портрет рисуется одним потоком на всех экранах: группы (`#ptGrp-<id>`) и
+  оглавление-якоря (`.ptNav.ptJump`: клик прокручивает, контент не
+  подменяется; активный чип подсвечивает `IntersectionObserver`). Раньше на
+  телефоне те же кнопки переключали контент, и одинаковая на вид навигация
+  вела по-разному — это было главной жалобой. Селекторы `#ptTab-<id>`,
+  `.ptNav`, `#typologyBox` — на них держатся `tools/check_ux.py` и
+  `tools/check.py`. Группы «Откуда данные» (`method`) в навигации нет:
+  её содержимое (подробности по слоям и разбор расхождений) перенесено в
+  самый конец портрета под стрелку «Откуда это»
+  (`renderPortraitDetails`), а `disclaimer` печатается под ней точной
+  цитатой. Дублировать «Темп и сила» тизером под заголовком
   портрета нельзя (убран по решению владельца): блок один — в группе
   «Тесты и направления». Группа «Тесты и направления» (`career`) не
   отфильтровывается как пустая: в ней всегда живёт `#typologyBox`

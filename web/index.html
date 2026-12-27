@@ -78,9 +78,11 @@
 
   <nav class="tabs">
     <button class="tab on" data-view="profile" data-i18n="nav.profile">Профиль</button>
-    <button class="tab" data-view="tests" data-i18n="nav.tests">Тесты</button>
     <button class="tab" data-view="portrait" data-i18n="nav.portrait">Портрет</button>
     <button class="tab" data-view="professions" data-i18n="nav.professions">Профессии</button>
+    <!-- «Тесты» после «Профессий»: результат (профиль, портрет, подбор) идёт
+         раньше теста, которым этот результат поправляют. -->
+    <button class="tab" data-view="tests" data-i18n="nav.tests">Тесты</button>
     <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
          Скрыта по умолчанию: решает renderAccount() в app.js. -->
     <button class="tab" data-view="people" hidden data-i18n="nav.people">Семья</button>

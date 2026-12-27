@@ -114,22 +114,31 @@ def main() -> int:
             check(page.locator("#portraitBody .ptCheck").count() == 0,
                   "окна «Что из этого про тебя» в портрете нет")
 
-            # --------------------------------------- телефон: стрелка «ещё»
+            # --------------------------------------- телефон: та же раскладка
+            # Портрет идёт одним потоком на всех экранах: раньше на телефоне
+            # те же кнопки переключали контент, и одинаковая на вид навигация
+            # вела по-разному. Проверяем, что на телефоне все группы на месте
+            # и чип прокручивает к своей группе, а не подменяет экран.
             page.set_viewport_size({"width": 380, "height": 780})
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
             page.wait_for_selector(".ptNav", timeout=20000)
             page.wait_for_timeout(300)
-            more = page.locator(".ptNavMore")
-            check(more.count() == 1 and more.is_visible(),
-                  "на телефоне видно, что группы продолжаются вбок")
-            # На широком экране оглавление — якоря, а не вкладки: стрелки
-            # «ещё» там нет вовсе.
-            page.set_viewport_size({"width": 1280, "height": 900})
-            page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector(".ptNav", timeout=20000)
-            page.wait_for_timeout(300)
-            check(page.locator(".ptNavMore").count() == 0,
-                  "на широком экране стрелка «ещё» не показывается")
+            check(page.locator("#ptPanel").count() == 0,
+                  "на телефоне нет переключения контента: портрет один поток")
+            check(page.locator(".ptGrp").count() >= 2,
+                  "на телефоне все группы видны сразу")
+            y0 = page.evaluate("window.scrollY")
+            page.locator(".ptTab").last.click()
+            page.wait_for_timeout(700)
+            check(page.evaluate("window.scrollY") != y0,
+                  "чип оглавления на телефоне прокручивает к группе")
+            # «Откуда это» и дисклеймер — в самом конце, а не отдельной группой.
+            page.locator("details.portraitDetails > summary").click()
+            tail = page.inner_text("#portraitBody")
+            check("Где данные расходятся" in tail and "Как это посчитано" in tail,
+                  "разбор расхождений перенесён под стрелку «Откуда это»")
+            check("Это не медицинский диагноз" in tail,
+                  "дисклеймер на месте")
 
             # --------------------------------------- страница «как выбрать профессию»
             # Отдельная страница, а не вкладка: человек приходит из поиска с

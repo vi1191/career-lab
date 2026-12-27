@@ -418,11 +418,14 @@ def to_docx(prof: dict) -> bytes:
             for bl in s.get("bullets") or []:
                 body.append(_bullet(_doc_text(bl, b.get("date"))))
 
-    # --- что попробовать на этой неделе: практический выход документа
+    # --- что попробовать: практический выход документа. Заголовок без
+    # «на этой неделе»: список считается из анкеты и от недели не меняется.
     actions = pt.get("actions") or []
     if actions:
-        body.append(_h2("Что попробовать на этой неделе"))
-        body.append(_p(_run("Не обязательно всё сразу — выбери один пункт.",
+        body.append(_h2("Что попробовать"))
+        body.append(_p(_run("Шаги собраны из твоего профиля — по осям, которые "
+                            "сейчас выделяются сильнее всего. Не обязательно "
+                            "всё сразу: выбери один пункт.",
                             "m", 19), shade=_C_CALL, after=80))
         for a in actions:
             body.append(_p(_run("•  ", "a", 20) + _runs(a),
@@ -457,6 +460,18 @@ def to_docx(prof: dict) -> bytes:
         body.append(_h2("Подходящие профессии"))
         body.append(_table([(n, f"{s} · {d}") for n, s, d in top],
                            header=("Профессия", "Совпадение · направление")))
+
+    # --- матрица, небо и имя: те же короткие выводы, что во вкладке
+    # «Профиль» (core/readings.py). Свой набор фраз здесь держать нельзя —
+    # документ обязан говорить то же, что сайт.
+    rd = prof.get("readings") or {}
+    reading_texts = [str(rd.get(k) or "").strip()
+                     for k in ("matrix", "sky", "name")]
+    reading_texts = [t for t in reading_texts if t]
+    if reading_texts:
+        body.append(_h2("Матрица, небо и имя"))
+        for text in reading_texts:
+            body.append(_body(_doc_text(text, b.get("date"))))
 
     # --- откуда данные: метод, подробности и дисклеймер
     method_sections = [s for s in sections if s.get("group") == "method"]

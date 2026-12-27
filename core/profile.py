@@ -9,6 +9,7 @@ from core.birth import matrix_of_destiny, celestial, ascendant_sensitivity, chin
 from core.name import build as name_build, detect_gender
 from core.traits import build_traits, TRAITS_VERSION
 from core.place import CITIES, resolve, historical_utc
+from core import readings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(os.path.dirname(HERE), "data")
@@ -188,7 +189,7 @@ def build(data: dict) -> dict:
     for ak, av in mat["ancestral"].items():
         mat_labels[ak] = arcana(av)
 
-    return {
+    prof = {
         "birth": {
             "name": name,
             "date": d.isoformat(),
@@ -219,6 +220,11 @@ def build(data: dict) -> dict:
         "top_axes": top,
         "saved_at": datetime.now().isoformat(timespec="seconds"),
     }
+    # Короткие выводы по слоям: их показывает вкладка «Профиль» и печатает
+    # Word. Считаются из тех же данных и из паспорта смысла (core/readings.py)
+    # — второго набора фраз у проекта нет.
+    prof["readings"] = readings.build(prof)
+    return prof
 
 
 def recompute_traits(prof: dict) -> dict:

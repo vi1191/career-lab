@@ -19,6 +19,8 @@
   6. Расхождение: без тестов — None; с тестами — есть, когда топ-3
      читаются по-разному, и содержит ответ «верить ответам».
   7. Сервер и фронт: поле `directions_divergence` приходит, плашка рисуется.
+  8. «Что попробовать»: 4–5 шагов, каждый с осью и отклонением; таблица
+     покрывает оба полюса всех осей; список детерминированный.
 
 Запуск:
     python tools/check_steps.py
@@ -26,6 +28,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import sys
 from pathlib import Path
 
@@ -119,6 +122,43 @@ def check_portrait_section() -> None:
         check(len(doc) > 1000, f"выгрузка Word для «{data['name']}» собирается")
 
 
+def check_actions() -> None:
+    """8. «Что попробовать»: 4–5 шагов, каждый со ссылкой на ось и отклонение.
+
+    Список собирается из фиксированной таблицы по отклонению осей, поэтому
+    проверяется и покрытие таблицы (иначе часть выборок уходит в пустоту),
+    и детерминированность: тот же профиль — тот же список, без случайных
+    чисел и ссылок на текущую неделю.
+    """
+    axes = {a["axis"]: a["label"]
+            for a in build(ADULT)["traits"]["axes"]}
+    thin = [k for k in axes
+            if not (portrait.ACTION_TEXT.get(k, {}).get("high")
+                    and portrait.ACTION_TEXT.get(k, {}).get("low"))]
+    check(not thin, f"ACTION_TEXT покрывает high и low по всем осям ({thin})")
+
+    for data in (KID, ADULT):
+        acts = portrait.build(build(data))["actions"]
+        check(4 <= len(acts) <= 5,
+              f"«{data['name']}»: шагов 4–5 (получено {len(acts)})")
+        check(all(any(lb in t for lb in axes.values()) for t in acts),
+              f"«{data['name']}»: каждый шаг называет ось")
+        check(all(re.search(r"\d+, (выше|ниже) твоего среднего \(\d+\)", t)
+                  for t in acts),
+              f"«{data['name']}»: у каждого шага есть число и отклонение")
+        check(portrait.build(build(data))["actions"] == acts,
+              f"«{data['name']}»: список детерминированный")
+        check(not any("неделе" in t.lower() for t in acts),
+              f"«{data['name']}»: в шагах нет привязки к неделе")
+
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    doc = (ROOT / "core" / "exporter.py").read_text(encoding="utf-8")
+    check("Что попробовать" in js and "на этой неделе" not in js,
+          "заголовок блока в интерфейсе — «Что попробовать»")
+    check("_h2(\"Что попробовать\")" in doc,
+          "тот же заголовок в выгрузке Word")
+
+
 def check_divergence() -> None:
     """6. Расхождение «дата против ответов»."""
     plain = build(ADULT)
@@ -207,6 +247,7 @@ def main() -> int:
     check_no_late()
     check_age_not_filter()
     check_portrait_section()
+    check_actions()
     check_divergence()
     check_api()
     return summary("первый шаг по возрасту и расхождение «дата против ответов»")
