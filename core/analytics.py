@@ -100,6 +100,10 @@ _FIELDS = {
     # Метка кампании из адреса: utm_source/utm_medium/utm_campaign одной
     # строкой и ref (кто поделился ссылкой или откуда перешли).
     "utm": 160, "ref": 80,
+    # Откуда пришёл: адрес сайта-источника для переходов с других сайтов
+    # («Другие сайты» распаковывается в конкретные адреса) и признак
+    # «переход внутри сайта» — ход по сайту, а не новый приход.
+    "refhost": 80, "refint": 2,
 }
 
 
@@ -228,6 +232,20 @@ def ua_kind(ua: str) -> str:
     return "other"
 
 
+def ua_sign(ua: str) -> str:
+    """Какое имя нашлось в строке браузера: «GPTBot», «curl», «Censys».
+
+    Нужно консоли: тип гостя («бот», «ИИ») мало что говорит владельцу,
+    а «бот: curl» или «ИИ: GPTBot» объясняет решение сразу. Пустая строка
+    — имя не найдено (строка распознана как браузер или не распознана).
+    """
+    u = (ua or "").strip()
+    if not u:
+        return ""
+    m = _RE_AI.search(u) or _RE_BOT.search(u)
+    return m.group(0) if m else ""
+
+
 # ------------------------------------------------------------------ сводка
 
 def _device(w: str) -> str:
@@ -268,13 +286,44 @@ def summary(days: int = 30) -> dict:
         })
 
     # Источники: первый источник человека за период, а не каждый заход.
+    # Сначала запоминаем (src, refhost, refint) первого захода — по ним
+    # «Другие сайты» раскрываются в конкретные адреса, а «Прямой заход»
+    # распаковывается на «по адресу» и «внутри сайта».
     first_src = {}
+    first_ref = {}
     for r in visits:
         if r["cid"] not in first_src and r.get("src"):
             first_src[r["cid"]] = r["src"]
+            first_ref[r["cid"]] = (r.get("refhost") or "",
+                                   r.get("refint") or "")
     src_counts = Counter(first_src.values())
-    sources = [{"src": k, "people": v}
+    src_visits = Counter()
+    for r in visits:
+        if r.get("src"):
+            src_visits[r["src"]] += 1
+    sources = [{"src": k, "people": v, "visits": src_visits.get(k, 0)}
                for k, v in src_counts.most_common()]
+
+    # С каких адресов шли «другие сайты»: адрес первого захода человека.
+    host_counts = Counter()
+    for cid, src in first_src.items():
+        if src == "other":
+            host = first_ref.get(cid, ("", ""))[0]
+            if host:
+                host_counts[host] += 1
+    source_hosts = [{"host": h, "people": n}
+                    for h, n in host_counts.most_common(12)]
+
+    # «Прямой заход» распакован: зашли по адресу (без реферера) или
+    # перешли со страницы самого сайта (ходьба по сайту, а не приход).
+    direct_split = {"no_ref": 0, "internal": 0}
+    for cid, src in first_src.items():
+        if src != "direct":
+            continue
+        if first_ref.get(cid, ("", ""))[1]:
+            direct_split["internal"] += 1
+        else:
+            direct_split["no_ref"] += 1
 
     # Кампании: первый заход человека с utm-меткой за период. Нужно, чтобы
     # сравнивать между собой рекламу, посты и партнёрские ссылки.
@@ -344,6 +393,8 @@ def summary(days: int = 30) -> dict:
         },
         "series": series,
         "sources": sources,
+        "source_hosts": source_hosts,
+        "direct_split": direct_split,
         "campaigns": campaigns,
         "devices": [{"name": k, "people": v} for k, v in devices.most_common()],
         "funnel": funnel,

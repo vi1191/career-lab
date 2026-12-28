@@ -144,12 +144,23 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
          "ua": human, "path": "/"},
         # Облачный адрес, но живой человек: два захода без кликов, зато
         # открыл страницы с текстом (/kuda и /landing) — остаётся человеком.
+        # refint помечает переход внутри сайта: «Прямой заход» распаковывается
+        # на «по адресу» и «внутри сайта».
         {"t": now, "cid": "eeeeeeeeeeeeeeee", "ev": "visit",
          "src": "direct", "dev": "desktop", "ip": "34.120.5.6",
-         "ua": human, "path": "/kuda"},
+         "ua": human, "path": "/kuda", "refint": "1"},
         {"t": now, "cid": "eeeeeeeeeeeeeeef", "ev": "visit",
          "src": "direct", "dev": "desktop", "ip": "34.120.5.6",
          "ua": human, "path": "/landing"},
+        # Переход с чужого сайта: «Другие сайты» раскрываются в конкретный
+        # адрес (refhost в журнале аналитики). Клик — чтобы гость остался
+        # человеком, а не сканером «один заход без кликов».
+        {"t": now, "cid": "f0f0f0f0f0f0f0f0", "ev": "visit",
+         "src": "other", "dev": "desktop", "ip": "9.9.2.1", "ua": human,
+         "refhost": "dzen.ru"},
+        {"t": now, "cid": "f0f0f0f0f0f0f0f0", "ev": "click",
+         "src": "other", "ip": "9.9.2.1", "ua": human,
+         "el": "button#go «Поехали»", "path": "/"},
     ]
     # Сканер №1: один IP под четырьмя разными Android-моделями. Сканер не
     # хранит cookie — каждый заход новый cid с тем же адресом, и строки
@@ -343,6 +354,19 @@ def _run(srv: "_harness.Server") -> int:
             headers_extra={"User-Agent": ua})
         write_fake_events(srv, owner_id)
 
+        # «Откуда пришли» с подробностями: под полосой — заходы, распаковка
+        # «прямого» и адреса сайтов-источников. Считаем на подложенном
+        # журнале: до него в папке данных проверок событий нет.
+        page.evaluate("loadStats()")
+        page.wait_for_timeout(900)
+        src_text = page.text_content("#sources") or ""
+        check("заходов" in src_text and "по адресу" in src_text,
+              "«Откуда пришли» показывает подробности")
+        check("внутри сайта" in src_text,
+              "«Прямой заход» распакован на адрес и переход внутри сайта")
+        check("dzen.ru" in src_text,
+              "«Другие сайты» раскрываются в адреса сайтов-источников")
+
         page.click('button[data-tab="people"]')
         page.wait_for_timeout(1200)
         check(page.is_visible("#tab-people") and page.is_visible("#visTable"),
@@ -437,6 +461,20 @@ def _run(srv: "_harness.Server") -> int:
         page.wait_for_timeout(900)
         check(page.locator('#visTable .pill.ai').count() == 1,
               "ИИ виден по фильтру «ИИ»")
+        # Причина типа видна сразу: в подсказке плашки — имя из строки
+        # браузера, а не просто «ИИ».
+        ai_title = page.get_attribute('#visTable .pill.ai', "title") or ""
+        check("GPTBot" in ai_title,
+              f"причина типа видна в плашке ({ai_title})")
+        # Поиск находит и по причине типа: «GPTBot» сужает таблицу до
+        # ИИ-краулера. Поиск клиентский, поэтому проверяем внутри фильтра
+        # «ИИ» — при «все» bots и ИИ в список не входят.
+        page.fill('#visSearch', "GPTBot")
+        page.wait_for_timeout(400)
+        check(page.locator('#visTable tr.visRow').count() == 1,
+              "поиск находит по причине типа (имя в строке браузера)")
+        page.fill('#visSearch', "")
+        page.wait_for_timeout(300)
         # Сканеры: поддельная iOS 13.2.3, «один IP под четырьмя разными
         # Android» (сливаются в одну строку), битая строка
         # «Mozilla/5.0 (compatible)», один IP под двумя браузерами (тоже
@@ -491,6 +529,8 @@ def _run(srv: "_harness.Server") -> int:
         det_up = det.upper()
         check("ВИЗИТЫ ПО ДНЯМ" in det_up and "КЛИКИ" in det_up,
               f"строка раскрывает подробности ({det[:60]})")
+        check("ПОЧЕМУ ТАКОЙ ТИП" in det_up,
+              "в подробностях строки есть причина типа")
         # Поиск по cid гостя оставляет только его строку.
         page.fill('#visSearch', "cccccccccccccccc")
         page.wait_for_timeout(400)

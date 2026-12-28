@@ -293,22 +293,39 @@ def _net(ip: str) -> str:
     return ".".join(parts[:3]) if len(parts) == 4 else s
 
 
+def _scan_sign(u: str) -> str:
+    """Признак сканера в одной строке User-Agent: текст для консоли.
+
+    Пустая строка — признак не найден. Порядок проверок тот же, что в
+    `_kind_guest`, чтобы тип и объяснение никогда не расходились.
+    """
+    m = _RE_SCANNER.search(u)
+    if m:
+        return f"название сканера в строке браузера: {m.group(0)}"
+    if _RE_OLD_OS.search(u):
+        return "версия системы из прошлого — сканер берёт готовые строки"
+    if _RE_BAD_UA.search(u):
+        return "битая строка User-Agent — не притворяется браузером"
+    return ""
+
+
 def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
                 ip: str = "", clicks: int = 0, visits: int = 0,
-                content: bool = False) -> str:
-    """Кто гость: человек, бот, ИИ, сканер или неизвестно.
+                content: bool = False) -> tuple[str, str]:
+    """Кто гость: человек, бот, ИИ, сканер или неизвестно — и почему.
 
-    У одного IP может быть несколько User-Agent (сканер крутит список,
-    каждый заход — новый cid). Пустой UA — старые события без
-    User-Agent: в люди не засчитываем, но и не выбрасываем — фильтр
-    «Прочие» их покажет. Отдельно отсеиваем сканеры: те, что присылают
-    «настоящий» браузерный UA (Censys, мониторинг, поддельные iPhone/
-    Android), но узнаются по названию, по битой строке («Mozilla/5.0
-    (compatible)», «Windows NT 7_1_2»), по нереалистично старой ОС, по
-    тому, что с одного IP ходит больше одного браузера, или по поведению:
-    сканер зашёл и ушёл — ни одного клика. Живой человек тыкает.
-    Облачный адрес без кликов и без захода на страницы с текстом — тоже
-    шум (боты и сканеры из AWS, Google Cloud, DigitalOcean и т.п.).
+    Возвращает пару (ключ типа, объяснение для консоли). У одного IP может
+    быть несколько User-Agent (сканер крутит список, каждый заход — новый
+    cid). Пустой UA — старые события без User-Agent: в люди не засчитываем,
+    но и не выбрасываем — фильтр «Прочие» их покажет. Отдельно отсеиваем
+    сканеры: те, что присылают «настоящий» браузерный UA (Censys,
+    мониторинг, поддельные iPhone/Android), но узнаются по названию, по
+    битой строке («Mozilla/5.0 (compatible)», «Windows NT 7_1_2»), по
+    нереалистично старой ОС, по тому, что с одного IP ходит больше одного
+    браузера, или по поведению: сканер зашёл и ушёл — ни одного клика.
+    Живой человек тыкает. Облачный адрес без кликов и без захода на
+    страницы с текстом — тоже шум (боты и сканеры из AWS, Google Cloud,
+    DigitalOcean и т.п.).
     """
     # Ни одной записанной строки браузера — это не человек, сколько бы
     # раз он ни заходил. В build() пустые UA отбрасываются, поэтому
@@ -316,40 +333,48 @@ def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
     # раньше такой гость с 2+ заходами доходил до правила «вернулся —
     # значит человек» и попадал в люди.
     if not uas:
-        return "other"
+        return "other", "нет строки браузера — заход без представления"
     kinds = {analytics.ua_kind(u) for u in uas}
     # Известный бот или ИИ важнее всего остального: строка узнаётся.
     if "bot" in kinds:
-        return "bot"
+        token = next((analytics.ua_sign(u) for u in uas
+                      if analytics.ua_kind(u) == "bot"), "")
+        return "bot", f"бот в строке браузера: {token}" if token \
+            else "бот в строке браузера"
     if "ai" in kinds:
-        return "ai"
+        token = next((analytics.ua_sign(u) for u in uas
+                      if analytics.ua_kind(u) == "ai"), "")
+        return "ai", f"ИИ-краулер в строке браузера: {token}" if token \
+            else "ИИ-краулер в строке браузера"
     # «Прочие»: ни одного распознанного браузера (пустой UA, обрывки).
     if kinds == {"other"}:
-        return "other"
+        return "other", "строка не распознана как браузер"
     # Остальное — браузерные строки. Проверяем каждую на сканер.
     for u in uas:
-        if _RE_SCANNER.search(u) or _RE_OLD_OS.search(u) or _RE_BAD_UA.search(u):
-            return "scanner"
+        sign = _scan_sign(u)
+        if sign:
+            return "scanner", sign
     # Один IP — один браузер. Больше одного «человеческого» UA с одного
     # адреса — сканер, который крутит список строк.
     if len(set(uas)) > _UA_PER_IP_MAX:
-        return "scanner"
+        return "scanner", f"{len(set(uas))} разных браузера с одного адреса"
     if ua_per_net:
         net = _net(ip)
         if net and ua_per_net.get(net, 0) > _UA_PER_NET_MAX:
-            return "scanner"
+            return "scanner", \
+                f"{ua_per_net[net]} разных браузера с одной подсети"
     # Зашёл и не нажал ничего — не человек. Настоящий посетитель хоть раз
     # нажимает: заполняет форму, открывает вкладку, проходит тест. Сканер
     # открывает страницу и уходит. Заходы повторные (2+) не считаем: живой
     # человек мог вернуться и просто почитать, а не тыкать.
     if clicks == 0 and visits <= 1:
-        return "scanner"
+        return "scanner", "зашёл и ушёл — ни одного клика"
     # Облачный адрес, ни одного клика и только главная — это бот или сканер,
     # даже если заходов несколько. Живой человек за VPN хотя бы раз нажмёт
     # кнопку или откроет статью (тогда content=True и он остаётся человеком).
     if clicks == 0 and not content and _is_cloud(ip):
-        return "scanner"
-    return "human"
+        return "scanner", "облачный адрес, ни одного клика, только главная"
+    return "human", f"обычный браузер, кликов: {clicks}"
 
 def _order_view(o: dict) -> dict:
     plan = o.get("plan") or ""
@@ -491,7 +516,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         if till and (not dates or min(dates) > till):
             continue
 
-        kind = _kind_account(a)
+        kind, kind_reason = _kind_account(a)
         if not _match_who(kind, True, who):
             continue
 
@@ -517,6 +542,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
             "ua": agg["ua"],
             "kind": kind,
             "kind_label": KIND_LABELS[kind],
+            "kind_reason": kind_reason,
             "age": a.get("age"),
             "birth_date": a.get("birth_date") or "",
             "email_confirmed": bool(a.get("email_confirmed")),
@@ -589,9 +615,9 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         uas = sorted({stats[c]["ua"] for c in cids if stats[c]["ua"]})
         last_ip = agg["ips"][-1] if agg["ips"] else ""
         content = _has_content(agg["visit_pages"])
-        kind = _kind_guest(uas, ua_per_net, last_ip,
-                           clicks=agg["clicks"], visits=agg["visits"],
-                           content=content)
+        kind, kind_reason = _kind_guest(uas, ua_per_net, last_ip,
+                                        clicks=agg["clicks"], visits=agg["visits"],
+                                        content=content)
         dates = set(agg["dates"])
         if frm and (not dates or max(dates) < frm):
             continue
@@ -617,6 +643,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
             "ua": agg["ua"],
             "kind": kind,
             "kind_label": KIND_LABELS[kind],
+            "kind_reason": kind_reason,
             "age": None,
             "birth_date": "",
             "email_confirmed": False,

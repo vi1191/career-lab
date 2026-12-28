@@ -240,6 +240,45 @@ async function loadAudit() {
 
 // Отрисовка по вкладкам: каждая рисует только свою разметку. Раньше один
 // render() рисовал всё — и падал, если данных какой-то вкладки ещё нет.
+// «Откуда пришли» с подробностями: у каждого источника — сколько человек и
+// сколько заходов; «Другие сайты» раскрываются в адреса сайтов-источников
+// (refhost в журнале аналитики), «Прямой заход» — на «по адресу» и
+// «внутри сайта». Считается первый источник человека за период, поэтому
+// сумма людей равна числу людей, а не числу заходов.
+function renderSources(el, s) {
+  const items = s.sources || [];
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">Пока пусто</div>`;
+    return;
+  }
+  const max = Math.max(1, ...items.map((x) => x.people));
+  const hosts = (s.source_hosts || []).slice(0, 8);
+  const split = s.direct_split || {};
+  const subOf = (x) => {
+    const parts = [];
+    if (x.visits != null) parts.push(`заходов: ${fmt(x.visits)}`);
+    if (x.src === "direct" && (split.no_ref || split.internal)) {
+      parts.push(`по адресу: ${fmt(split.no_ref || 0)}`);
+      parts.push(`внутри сайта: ${fmt(split.internal || 0)}`);
+    }
+    if (x.src === "other" && hosts.length) {
+      parts.push(hosts.map((h) => `${h.host} — ${fmt(h.people)}`).join(" · "));
+    }
+    return parts.join(" · ");
+  };
+  el.innerHTML = items.map((x) => {
+    const sub = subOf(x);
+    return `<div class="srcRow">
+      <div class="row">
+        <span class="name">${esc(SRC_NAMES[x.src] || x.src)}</span>
+        <span class="bar"><i style="width:${(x.people / max * 100).toFixed(1)}%"></i></span>
+        <span class="num">${fmt(x.people)}</span>
+      </div>
+      ${sub ? `<div class="srcSub">${esc(sub)}</div>` : ""}
+    </div>`;
+  }).join("");
+}
+
 function renderStats(s) {
   if (!s) return;
   const t = s.totals;
@@ -253,8 +292,7 @@ function renderStats(s) {
     { k: "Оплатили", v: fmt(t.paid), d: `конверсия ${pct(t.conversion)}`, cls: "good" },
   ]);
 
-  barRows($("#sources"), s.sources, (x) => SRC_NAMES[x.src] || x.src,
-          (x) => x.people);
+  renderSources($("#sources"), s);
   barRows($("#devices"), s.devices, (x) => x.name, (x) => x.people);
   barRows($("#tabsList"), s.tabs, (x) => TAB_NAMES[x.tab] || x.tab,
           (x) => x.people, "ok");
@@ -269,8 +307,7 @@ function renderStats(s) {
   ]);
 
   chart($("#chartPeople"), s.series, "visits", "#a78bfa", "заходов");
-  barRows($("#sourcesBig"), s.sources, (x) => SRC_NAMES[x.src] || x.src,
-          (x) => x.people);
+  renderSources($("#sourcesBig"), s);
 
   const back = t.returning, once = Math.max(0, t.people - back);
   rows($("#retention"), [
@@ -1082,8 +1119,8 @@ function visitorSrc(u) {
 }
 
 function visitorMatches(u, q) {
-  return [u.name, u.email, u.ip, u.cid, u.kind_label, u.plan_name,
-    visitorSrc(u)]
+  return [u.name, u.email, u.ip, u.cid, u.kind_label, u.kind_reason, u.ua,
+    u.plan_name, visitorSrc(u)]
     .some((x) => String(x || "").toLowerCase().includes(q));
 }
 
@@ -1185,7 +1222,11 @@ function kindPill(u) {
     bot: "bot", ai: "ai", scanner: "bot",
   }[u.kind] || "unknown";
   const short = KIND_SHORT[u.kind] || u.kind_label || u.kind || "—";
-  return `<span class="pill ${cls}" title="${esc(u.kind_label || u.kind)}">` +
+  // Почему такой тип — в подсказке: «бот: curl», «сканер: один заход и
+  // ни одного клика», «аккаунт: 34 года». Без этого человек видел только
+  // ярлык и не мог проверить, верно ли посчитано.
+  const why = u.kind_reason ? ` — ${u.kind_reason}` : "";
+  return `<span class="pill ${cls}" title="${esc((u.kind_label || u.kind) + why)}">` +
     `${esc(short)}</span>`;
 }
 
@@ -1193,8 +1234,15 @@ function visTh(c) {
   const on = state.visitors.sort === c.key;
   const arrow = on ? (state.visitors.dir === "asc" ? "▲" : "▼") : "";
   // Полное название столбца — в подсказке: «Был» в таблице короткий,
-  // чтобы столбцы влезали на 1024 px без прокрутки.
-  const full = { last_seen: "последний вход" }[c.key];
+  // чтобы столбцы влезали на 1024 px без прокрутки. «Тип» объясняет,
+  // откуда он берётся: аккаунт — по дате рождения, гость — по строке
+  // браузера и поведению; причина видна в подсказке плашки и в подробностях.
+  const full = {
+    last_seen: "последний вход",
+    kind: "как определяется тип: аккаунт — по дате рождения; гость — по строке "
+      + "браузера и поведению (клики, заходы, адрес). Причина — в подсказке "
+      + "плашки и в подробностях строки",
+  }[c.key];
   return `<th class="sortable${on ? " on" : ""}${c.num ? " num" : ""}"
     data-sort="${c.key}"${full ? ` title="${full}"` : ""}>${esc(c.label)}${arrow
     ? `<span class="arr">${arrow}</span>` : ""}</th>`;
@@ -1445,6 +1493,7 @@ const top = (u.click_targets && u.click_targets[0])
 function rowVisitorDetail(u) {
   const accRows = [
     kv("Тип", u.kind_label || u.kind || "—"),
+    kv("Почему такой тип", u.kind_reason || "—"),
     kv("Регистрация", u.registered ? "да" : "нет"),
   ];
   if (u.registered) {
@@ -1739,6 +1788,7 @@ function visCsv() {
   const sorted = sortVisitors(items);
   const cols = [
     ["Тип", (u) => u.kind_label || u.kind || ""],
+    ["Почему такой тип", (u) => u.kind_reason || ""],
     ["Имя", (u) => u.name || ""],
     ["Почта", (u) => u.email || ""],
     ["Источник", (u) => visitorSrc(u)],

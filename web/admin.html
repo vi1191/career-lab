@@ -95,6 +95,11 @@ header{display:flex;align-items:flex-start;justify-content:space-between;
 .bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
 .bar.ok i{background:var(--ok)}
 .bar.warn i{background:var(--warn)}
+/* «Откуда пришли» с подробностями: под полосой — вторая строка мелким
+   шрифтом (заходы, адреса сайтов-источников, распаковка «прямого»). */
+.srcRow{display:flex;flex-direction:column;gap:2px}
+.srcSub{color:var(--muted);font-size:11.5px;line-height:1.45;
+  overflow-wrap:anywhere}
 
 /* ---------------------------------------------------------------- таблица */
 table{width:100%;border-collapse:collapse;font-size:13.5px}
@@ -405,6 +410,15 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <div class="panel">
         <h2>Откуда пришли</h2>
         <div class="rows" id="sources"></div>
+        <p class="hint">
+          Считается первый источник человека за период: человек, пришедший
+          из двух мест, считается по первому. «Прямой заход» — пришли без
+          реферера (адрес в строке, закладка, ссылка без метки); в скобках
+          распаковано, сколько зашли по адресу и сколько перешли со страницы
+          самого сайта. «Другие сайты» — переход с адреса, которого нет в
+          списке узнаваемых (ВКонтакте, Telegram, Яндекс, Google); под
+          полосой перечислены сами сайты.
+        </p>
       </div>
       <div class="panel">
         <h2>С каких устройств</h2>
@@ -534,7 +548,7 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         </div>
         <div class="visRange">
           <input type="search" id="visSearch"
-                 placeholder="Поиск: почта, имя, IP, cid">
+                 placeholder="Поиск: почта, имя, IP, cid, тип, UA">
           <button type="button" class="ghost" id="visCsv"
                   title="Скачать таблицу в CSV (только видимые строки)">CSV</button>
           <label>с <input type="date" id="visFrom"></label>
@@ -547,6 +561,14 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <div class="cards" id="visCards"></div>
       <div id="visTable"></div>
       <p class="hint" id="visHint"></p>
+      <p class="hint">
+        Тип считается по дате рождения (аккаунт) либо по строке браузера и
+        поведению (гость): «бот» и «ИИ» — узнаваемое имя в User-Agent,
+        «сканер» — название сканера, старая ОС, битая строка, несколько
+        браузеров с одного адреса или заход без кликов. Точная причина —
+        в подсказке плашки типа и в подробностях строки; поиск находит и по
+        ней («GPTBot», «сканер»).
+      </p>
     </div>
 
     <!-- Почты и коды подтверждения. Отдельный блок, а не колонка в таблице

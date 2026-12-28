@@ -219,6 +219,29 @@ def _source_of(referer: str, host: str, utm: str) -> str:
     return "other"
 
 
+def _ref_parts(referer: str, host: str) -> tuple[str, str]:
+    """Откуда пришёл: хост сайта-источника и признак «внутри сайта».
+
+    Возвращает пару (refhost, refint). refhost — адрес чужого сайта, с
+    которого перешли (чтобы «Другие сайты» в консоли раскрывались в
+    конкретные адреса); refint — «1», если реферер — страница самого
+    сайта (человек ходит по сайту, а это не новый приход). Пустая пара —
+    заход без реферера: адрес в строке, закладка или ссылка без метки.
+    """
+    ref = (referer or "").strip()
+    if not ref:
+        return "", ""
+    try:
+        got = (urlparse(ref).netloc or "").lower()
+    except ValueError:
+        return "", ""
+    if not got:
+        return "", ""
+    if host and got == host.lower():
+        return got, "1"
+    return got, ""
+
+
 def _utm_of(query: dict) -> str:
     """Метка кампании из адреса одной строкой: utm_source/utm_medium/utm_campaign.
 
@@ -1023,6 +1046,7 @@ class Handler(BaseHTTPRequestHandler):
         referer = self.headers.get("Referer") or ""
         utm = (query.get("utm_source") or [""])[0]
         src = _source_of(referer, self.server.server_name, utm)
+        refhost, refint = _ref_parts(referer, self.server.server_name)
         camp = _utm_of(query)
         ref = _ref_of(query)
         dev = _device_of(self.headers.get("User-Agent") or "")
@@ -1043,6 +1067,7 @@ class Handler(BaseHTTPRequestHandler):
             if not accounts.is_owner(user):
                 analytics.record("visit", cid, src=src, dev=dev,
                                  utm=camp, ref=ref,
+                                 refhost=refhost, refint=refint,
                                  path=(self.path or "").split("?", 1)[0],
                                  ip=self._ip(),
                                  ua=self.headers.get("User-Agent") or "",
