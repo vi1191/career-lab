@@ -261,16 +261,21 @@ def _list(counter: Counter, key: str, limit: int = 40) -> list[dict]:
             for k, v in counter.most_common(limit) if k]
 
 
-def _kind_account(account: dict) -> str:
-    """Возрастная группа зарегистрированного человека."""
+def _kind_account(account: dict) -> tuple[str, str]:
+    """Возрастная группа зарегистрированного человека и почему она такая.
+
+    Возвращает пару (ключ типа, объяснение для консоли): «аккаунт: 17 лет»
+    или «аккаунт: возраст не указан». Тип берётся из даты рождения, а не
+    из поведения: у зарегистрированного человека мы знаем, кто он.
+    """
     age = account.get("age")
     if age is None:
-        return "unknown_age"
+        return "unknown_age", "аккаунт: возраст не указан"
     if age < 14:
-        return "child"
+        return "child", f"аккаунт: {age} лет"
     if age < 18:
-        return "teen"
-    return "adult"
+        return "teen", f"аккаунт: {age} лет"
+    return "adult", f"аккаунт: {age} лет"
 
 
 def _net(ip: str) -> str:
