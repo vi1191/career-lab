@@ -83,7 +83,8 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
     способами, которые бывают в живых логах: «настоящий» браузерный UA
     с одной /24 (их много), поддельная старая iOS, битая строка
     («Mozilla/5.0 (compatible)»), один IP под двумя разными браузерами
-    и заход без единого клика. Файл пишется в папку данных сервера набора.
+    и заходы без единого клика и вкладки. Файл пишется в папку данных
+    сервера набора.
     """
     now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     month = datetime.now().strftime("%Y-%m")
@@ -142,16 +143,39 @@ def write_fake_events(srv: "_harness.Server", owner_id: int = 0) -> None:
         {"t": now, "cid": "9999999999999992", "ev": "visit",
          "src": "direct", "dev": "desktop", "ip": "35.254.43.230",
          "ua": human, "path": "/"},
-        # Облачный адрес, но живой человек: два захода без кликов, зато
-        # открыл страницы с текстом (/kuda и /landing) — остаётся человеком.
-        # refint помечает переход внутри сайта: «Прямой заход» распаковывается
-        # на «по адресу» и «внутри сайта».
+        # Облачный адрес, но живой человек: зашёл на статью и нажал кнопку —
+        # взаимодействие есть, значит человек. refint помечает переход
+        # внутри сайта: «Прямой заход» распаковывается на «по адресу» и
+        # «внутри сайта».
         {"t": now, "cid": "eeeeeeeeeeeeeeee", "ev": "visit",
          "src": "direct", "dev": "desktop", "ip": "34.120.5.6",
          "ua": human, "path": "/kuda", "refint": "1"},
+        {"t": now, "cid": "eeeeeeeeeeeeeeee", "ev": "click",
+         "src": "direct", "ip": "34.120.5.6", "ua": human,
+         "el": "a#kuda «Куда поступать»", "path": "/kuda"},
+        # Тот же браузерный UA, но ни клика, ни вкладки: заходы без
+        # взаимодействия — сканер, даже если открывал страницу с текстом.
         {"t": now, "cid": "eeeeeeeeeeeeeeef", "ev": "visit",
-         "src": "direct", "dev": "desktop", "ip": "34.120.5.6",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.9",
          "ua": human, "path": "/landing"},
+        # Живой гость без единого клика, но с открытой вкладкой: переключение
+        # вкладок приходит из его браузера — это взаимодействие, человек.
+        {"t": now, "cid": "2121212121212121", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.10", "ua": human},
+        {"t": now, "cid": "2121212121212121", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.10", "ua": human},
+        {"t": now, "cid": "2121212121212121", "ev": "tab",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.10", "ua": human,
+         "tab": "profile"},
+        # Три захода и ни клика, ни вкладки — шум (мониторинг, скрипт,
+        # чужой парсер): в «Все люди» не входит, виден фильтром «Сканеры»
+        # с причиной в строке.
+        {"t": now, "cid": "2323232323232323", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.11", "ua": human},
+        {"t": now, "cid": "2323232323232323", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.11", "ua": human},
+        {"t": now, "cid": "2323232323232323", "ev": "visit",
+         "src": "direct", "dev": "desktop", "ip": "9.9.1.11", "ua": human},
         # Переход с чужого сайта: «Другие сайты» раскрываются в конкретный
         # адрес (refhost в журнале аналитики). Клик — чтобы гость остался
         # человеком, а не сканером «один заход без кликов».
@@ -482,13 +506,14 @@ def _run(srv: "_harness.Server") -> int:
         # Сканеры: поддельная iOS 13.2.3, «один IP под четырьмя разными
         # Android» (сливаются в одну строку), битая строка
         # «Mozilla/5.0 (compatible)», один IP под двумя браузерами (тоже
-        # одна строка), заход без клика и облачный адрес без кликов и без
-        # страниц с текстом — в люди не попадают, но видны по своему
-        # фильтру. Censys — это бот, он в фильтре «Боты».
+        # одна строка), заходы без кликов и вкладок (в том числе повторные —
+        # три захода и ни одного нажатия) и облачный адрес без кликов.
+        # В люди не попадают, но видны по своему фильтру. Censys — это бот,
+        # он в фильтре «Боты».
         page.click('#visWho .chip[data-who="scanner"]')
         page.wait_for_timeout(900)
         scanned = page.locator('#visTable tr.visRow').count()
-        check(scanned == 6, f"сканеры видны по своему фильтру ({scanned})")
+        check(scanned == 8, f"сканеры видны по своему фильтру ({scanned})")
         check("сканер" in page.inner_text("#visTable"),
               "тип «сканер» подписан в колонке «Тип»")
         # Один IP под двумя браузерами — одна строка, а не две: сканер
@@ -595,12 +620,33 @@ def _run(srv: "_harness.Server") -> int:
               and "/kuda" in pages,
               f"у гостя видны кампания, ref и страница ({camps}, {refs}, "
               f"{pages})")
-        # Живой человек с облачного адреса, открывший статью, — не сканер.
+        # Живой человек с облачного адреса, нажавший кнопку, — не сканер.
         cloud_human = next((x for x in items
                             if "34.120.5.6" in (x.get("ips") or [])), {})
         check(cloud_human.get("kind") == "human",
-              f"облачный адрес со страницей с текстом остаётся человеком "
+              f"облачный адрес с кликом остаётся человеком "
               f"({cloud_human.get('kind')})")
+        # Заходы без кликов и вкладок — не люди: в списке «Все люди» их нет,
+        # но по фильтру «Сканеры» видны, с причиной в строке. Гость с
+        # открытой вкладкой — человек: переключение вкладок приходит из
+        # его браузера.
+        code, j_scan, _ = _harness.call("/api/admin/visitors?who=scanner",
+                                        cookie=admin_cookie(page))
+        scan_items = j_scan.get("items", [])
+        noisy = {x.get("cid"): x for x in scan_items
+                 if x.get("cid") in ("2323232323232323",
+                                     "eeeeeeeeeeeeeeef")}
+        check(len(noisy) == 2
+              and all(x.get("kind") == "scanner" for x in noisy.values())
+              and all("вкладок" in (x.get("kind_reason") or "")
+                      for x in noisy.values())
+              and not any(x.get("cid") in noisy for x in items),
+              "заходы без кликов и вкладок — сканеры, в люди не входят")
+        tab_guest = next((x for x in items
+                          if x.get("cid") == "2121212121212121"), {})
+        check(tab_guest.get("kind") == "human"
+              and tab_guest.get("clicks") == 0,
+              f"гость с открытой вкладкой — человек ({tab_guest.get('kind')})")
         # Визит считается не только на главной: заход на /kuda с рекламной
         # меткой пишется в журнал с путём, utm и ref.
         code, _, kuda_cookie, _ = _harness.call(
