@@ -261,21 +261,21 @@ def _list(counter: Counter, key: str, limit: int = 40) -> list[dict]:
             for k, v in counter.most_common(limit) if k]
 
 
-def _kind_account(account: dict) -> tuple[str, str]:
-    """Возрастная группа зарегистрированного человека и почему она такая.
+def _kind_account(account: dict) -> tuple[str, str, str]:
+    """Возрастная группа зарегистрированного человека, почему и коротко.
 
-    Возвращает пару (ключ типа, объяснение для консоли): «аккаунт: 17 лет»
-    или «аккаунт: возраст не указан». Тип берётся из даты рождения, а не
-    из поведения: у зарегистрированного человека мы знаем, кто он.
+    Возвращает тройку (ключ типа, объяснение для консоли, короткая приписка
+    для таблицы): «аккаунт: 17 лет» / «17 л.». Тип берётся из даты рождения,
+    а не из поведения: у зарегистрированного человека мы знаем, кто он.
     """
     age = account.get("age")
     if age is None:
-        return "unknown_age", "аккаунт: возраст не указан"
+        return ("unknown_age", "аккаунт: возраст не указан", "возраст?")
     if age < 14:
-        return "child", f"аккаунт: {age} лет"
+        return "child", f"аккаунт: {age} лет", f"{age} л."
     if age < 18:
-        return "teen", f"аккаунт: {age} лет"
-    return "adult", f"аккаунт: {age} лет"
+        return "teen", f"аккаунт: {age} лет", f"{age} л."
+    return "adult", f"аккаунт: {age} лет", f"{age} л."
 
 
 def _net(ip: str) -> str:
@@ -293,28 +293,33 @@ def _net(ip: str) -> str:
     return ".".join(parts[:3]) if len(parts) == 4 else s
 
 
-def _scan_sign(u: str) -> str:
-    """Признак сканера в одной строке User-Agent: текст для консоли.
+def _scan_sign(u: str) -> tuple[str, str]:
+    """Признак сканера в одной строке User-Agent: текст и короткая приписка.
 
-    Пустая строка — признак не найден. Порядок проверок тот же, что в
+    Возвращает пару (текст для консоли, короткая приписка для таблицы);
+    пустой текст — признак не найден. Порядок проверок тот же, что в
     `_kind_guest`, чтобы тип и объяснение никогда не расходились.
     """
     m = _RE_SCANNER.search(u)
     if m:
-        return f"название сканера в строке браузера: {m.group(0)}"
+        return (f"название сканера в строке браузера: {m.group(0)}",
+                m.group(0).split("/")[0])
     if _RE_OLD_OS.search(u):
-        return "версия системы из прошлого — сканер берёт готовые строки"
+        return ("версия системы из прошлого — сканер берёт готовые строки",
+                "старая ОС")
     if _RE_BAD_UA.search(u):
-        return "битая строка User-Agent — не притворяется браузером"
-    return ""
+        return ("битая строка User-Agent — не притворяется браузером",
+                "битая строка")
+    return "", ""
 
 
 def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
                 ip: str = "", clicks: int = 0, visits: int = 0,
-                content: bool = False) -> tuple[str, str]:
+                content: bool = False) -> tuple[str, str, str]:
     """Кто гость: человек, бот, ИИ, сканер или неизвестно — и почему.
 
-    Возвращает пару (ключ типа, объяснение для консоли). У одного IP может
+    Возвращает тройку (ключ типа, объяснение для консоли, короткая приписка
+    для таблицы: «GPTBot», «0 кликов», «12 кликов»). У одного IP может
     быть несколько User-Agent (сканер крутит список, каждый заход — новый
     cid). Пустой UA — старые события без User-Agent: в люди не засчитываем,
     но и не выбрасываем — фильтр «Прочие» их покажет. Отдельно отсеиваем
@@ -333,48 +338,52 @@ def _kind_guest(uas: list[str], ua_per_net: dict | None = None,
     # раньше такой гость с 2+ заходами доходил до правила «вернулся —
     # значит человек» и попадал в люди.
     if not uas:
-        return "other", "нет строки браузера — заход без представления"
+        return ("other", "нет строки браузера — заход без представления",
+                "нет UA")
     kinds = {analytics.ua_kind(u) for u in uas}
     # Известный бот или ИИ важнее всего остального: строка узнаётся.
     if "bot" in kinds:
         token = next((analytics.ua_sign(u) for u in uas
                       if analytics.ua_kind(u) == "bot"), "")
-        return "bot", f"бот в строке браузера: {token}" if token \
-            else "бот в строке браузера"
+        return ("bot", f"бот в строке браузера: {token}" if token
+                else "бот в строке браузера", token or "бот")
     if "ai" in kinds:
         token = next((analytics.ua_sign(u) for u in uas
                       if analytics.ua_kind(u) == "ai"), "")
-        return "ai", f"ИИ-краулер в строке браузера: {token}" if token \
-            else "ИИ-краулер в строке браузера"
+        return ("ai", f"ИИ-краулер в строке браузера: {token}" if token
+                else "ИИ-краулер в строке браузера", token or "ИИ")
     # «Прочие»: ни одного распознанного браузера (пустой UA, обрывки).
     if kinds == {"other"}:
-        return "other", "строка не распознана как браузер"
+        return "other", "строка не распознана как браузер", "строка?"
     # Остальное — браузерные строки. Проверяем каждую на сканер.
     for u in uas:
-        sign = _scan_sign(u)
+        sign, note = _scan_sign(u)
         if sign:
-            return "scanner", sign
+            return "scanner", sign, note
     # Один IP — один браузер. Больше одного «человеческого» UA с одного
     # адреса — сканер, который крутит список строк.
     if len(set(uas)) > _UA_PER_IP_MAX:
-        return "scanner", f"{len(set(uas))} разных браузера с одного адреса"
+        return ("scanner", f"{len(set(uas))} разных браузера с одного адреса",
+                f"{len(set(uas))} брауз.")
     if ua_per_net:
         net = _net(ip)
         if net and ua_per_net.get(net, 0) > _UA_PER_NET_MAX:
-            return "scanner", \
-                f"{ua_per_net[net]} разных браузера с одной подсети"
+            return ("scanner",
+                    f"{ua_per_net[net]} разных браузера с одной подсети",
+                    f"{ua_per_net[net]} брауз.")
     # Зашёл и не нажал ничего — не человек. Настоящий посетитель хоть раз
     # нажимает: заполняет форму, открывает вкладку, проходит тест. Сканер
     # открывает страницу и уходит. Заходы повторные (2+) не считаем: живой
     # человек мог вернуться и просто почитать, а не тыкать.
     if clicks == 0 and visits <= 1:
-        return "scanner", "зашёл и ушёл — ни одного клика"
+        return "scanner", "зашёл и ушёл — ни одного клика", "0 кликов"
     # Облачный адрес, ни одного клика и только главная — это бот или сканер,
     # даже если заходов несколько. Живой человек за VPN хотя бы раз нажмёт
     # кнопку или откроет статью (тогда content=True и он остаётся человеком).
     if clicks == 0 and not content and _is_cloud(ip):
-        return "scanner", "облачный адрес, ни одного клика, только главная"
-    return "human", f"обычный браузер, кликов: {clicks}"
+        return ("scanner", "облачный адрес, ни одного клика, только главная",
+                "облачный адрес")
+    return "human", f"обычный браузер, кликов: {clicks}", f"{clicks} кликов"
 
 def _order_view(o: dict) -> dict:
     plan = o.get("plan") or ""
@@ -516,7 +525,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         if till and (not dates or min(dates) > till):
             continue
 
-        kind, kind_reason = _kind_account(a)
+        kind, kind_reason, kind_note = _kind_account(a)
         if not _match_who(kind, True, who):
             continue
 
@@ -543,6 +552,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
             "kind": kind,
             "kind_label": KIND_LABELS[kind],
             "kind_reason": kind_reason,
+            "kind_note": kind_note,
             "age": a.get("age"),
             "birth_date": a.get("birth_date") or "",
             "email_confirmed": bool(a.get("email_confirmed")),
@@ -615,9 +625,10 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
         uas = sorted({stats[c]["ua"] for c in cids if stats[c]["ua"]})
         last_ip = agg["ips"][-1] if agg["ips"] else ""
         content = _has_content(agg["visit_pages"])
-        kind, kind_reason = _kind_guest(uas, ua_per_net, last_ip,
-                                        clicks=agg["clicks"], visits=agg["visits"],
-                                        content=content)
+        kind, kind_reason, kind_note = _kind_guest(
+            uas, ua_per_net, last_ip,
+            clicks=agg["clicks"], visits=agg["visits"],
+            content=content)
         dates = set(agg["dates"])
         if frm and (not dates or max(dates) < frm):
             continue
@@ -644,6 +655,7 @@ def build(since: str = "", until: str = "", who: str = "") -> dict:
             "kind": kind,
             "kind_label": KIND_LABELS[kind],
             "kind_reason": kind_reason,
+            "kind_note": kind_note,
             "age": None,
             "birth_date": "",
             "email_confirmed": False,
