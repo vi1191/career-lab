@@ -107,12 +107,12 @@ def _register(host, data: dict):
         # Благодарность здесь НЕ отправляем: аккаунт ещё не активирован,
         # пока не введены оба кода, — приветственное письмо уйдёт после
         # их подтверждения (см. _parent_code).
-        send_parent_code(user)
+        send_parent_code(user, host._ip())
     else:
         # 14 и старше: единственный шаг — код на свою почту.
         # Благодарность здесь НЕ отправляем: аккаунт активируется вводом
         # кода, и только тогда уходит письмо-спасибо. До кода доступ закрыт.
-        send_email_code(user)
+        send_email_code(user, host._ip())
     # Статус перечитываем: после отправки появились флаги ожидания кодов.
     fresh = accounts.by_id(user["id"])
     return host._json({"ok": True, "user": fresh,
@@ -157,7 +157,41 @@ def _password(host, data: dict):
 
 # ------------------------------------------------------------------- коды
 
-def send_email_code(user: dict) -> bool:
+def _mail_wait(host, *emails: str) -> int:
+    """Секунды до следующей отправки письма: 0 — можно.
+
+    Считается по адресу-получателю, а не по аккаунту: у семьи один адрес
+    родителя на нескольких детей, и порог «3 письма в час» относится именно
+    к нему. По IP — щедро (класс за одним NAT, CGNAT, VPN).
+    """
+    waits = [accounts.rate_hit("mailip:" + host._ip(),
+                               accounts.SEND_IP_HOUR_LIMIT,
+                               accounts.SEND_HOUR_WINDOW)]
+    for addr in emails:
+        addr = (addr or "").strip().lower()
+        if not addr:
+            continue
+        waits.append(accounts.rate_hit("mail:" + addr, 1,
+                                       accounts.SEND_MIN_GAP))
+        waits.append(accounts.rate_hit("mailhour:" + addr,
+                                       accounts.SEND_HOUR_LIMIT,
+                                       accounts.SEND_HOUR_WINDOW))
+    return max(waits)
+
+
+def _mail_error(wait: int) -> dict:
+    """Текст отказа: одна формулировка на все три порога."""
+    if wait < 120:
+        return {"ok": False,
+                "error": "письмо можно отправить не чаще раза в минуту",
+                "wait": wait}
+    return {"ok": False,
+            "error": f"слишком много писем на этот адрес, "
+                     f"подождите {wait // 60 + 1} мин",
+            "wait": wait}
+
+
+def send_email_code(user: dict, ip: str = "") -> bool:
     """Создать код подтверждения почты и отправить его. True — ушло.
 
     Код — 4 цифры на почту самого владельца: ссылка в письме раньше, но код
@@ -167,11 +201,14 @@ def send_email_code(user: dict) -> bool:
     code = accounts.create_email_code(user["id"])
     if not code:
         return False
+    # В реестр — до отправки: если письмо не ушло, попытка всё равно видна
+    # в консоли, и «сколько раз просили» не врёт.
+    accounts.remember_code(user["id"], user.get("email") or "", "child", ip)
     return mailer.send_email_code(user.get("email") or "", code,
                                   user.get("name") or "")
 
 
-def send_parent_code(user: dict) -> dict:
+def send_parent_code(user: dict, ip: str = "") -> dict:
     """Создать два кода и отправить: ребёнку — его, родителю — его.
 
     Возвращает {"child": bool, "parent": bool} — что реально ушло.
@@ -181,6 +218,9 @@ def send_parent_code(user: dict) -> dict:
     codes = accounts.create_parent_codes(user["id"])
     if not codes:
         return {"child": False, "parent": False}
+    accounts.remember_code(user["id"], user.get("email") or "", "child", ip)
+    accounts.remember_code(user["id"], user.get("parent_email") or "",
+                           "parent", ip)
     child_sent = mailer.send_child_code(
         user.get("email") or "", codes["child"], user.get("name") or "")
     parent_sent = mailer.send_parent_code(
@@ -201,7 +241,10 @@ def _parent_resend(host):
         if accounts.email_confirmed(user):
             return host._json({"ok": True, "sent": False,
                                "note": "почта уже подтверждена"})
-        sent = send_email_code(user)
+        wait = _mail_wait(host, user.get("email"))
+        if wait:
+            return host._json(_mail_error(wait), 429)
+        sent = send_email_code(user, host._ip())
         return host._json({
             "ok": True, "sent": sent,
             "note": "код отправлен" if sent else
@@ -213,7 +256,12 @@ def _parent_resend(host):
     if not user.get("parent_email"):
         return host._json({"ok": False,
                            "error": "у аккаунта нет почты родителя"}, 400)
-    sent = send_parent_code(user)
+    # Лимит по обоим адресам: письма уходят на два ящика, и считать надо
+    # каждый отдельно — иначе три перевыпуска подряд забивают ящик родителя.
+    wait = _mail_wait(host, user.get("email"), user.get("parent_email"))
+    if wait:
+        return host._json(_mail_error(wait), 429)
+    sent = send_parent_code(user, host._ip())
     ok = sent["child"] or sent["parent"]
     return host._json({
         "ok": True, "sent": ok, "sent_detail": sent,
@@ -254,7 +302,12 @@ def _parent_email(host, data: dict):
             "ok": False,
             "error": f"слишком часто, подождите {wait // 60 + 1} мин",
         }, 429)
-    new_email = str(data.get("parent_email") or "").strip()
+    new_email = str(data.get("parent_email") or "").strip().lower()
+    # Письмо уйдёт на новый адрес — лимит считаем по нему же, а не по
+    # аккаунту: чужой ящик через эту форму заливать нельзя.
+    wait = _mail_wait(host, new_email)
+    if wait:
+        return host._json(_mail_error(wait), 429)
     if not accounts.set_parent_email(user["id"], new_email):
         return host._json({
             "ok": False,
@@ -263,7 +316,7 @@ def _parent_email(host, data: dict):
     fresh = accounts.by_id(user["id"])
     # Новый адрес — новый код: старый ушёл на прежний ящик и должен
     # считаться недействительным.
-    sent = send_parent_code(fresh)
+    sent = send_parent_code(fresh, host._ip())
     return host._json({
         "ok": True, "email": new_email,
         "sent": sent["child"] or sent["parent"],
@@ -285,16 +338,18 @@ def _parent_code(host, data: dict):
         return need
     user = host._user()
     # Защита от подбора: код — 4 цифры, без лимита его можно перебирать
-    # сутками. Лимит на аккаунт, а не на IP: код всё равно привязан к
-    # аккаунту, и блокировка мешает только тому, кто вводит неверные цифры.
-    key = "code:" + str(user["id"])
-    wait = accounts.locked_out(key, limit=accounts.CODE_MAX_TRIES,
-                               window=accounts.CODE_LOCK_SECONDS)
-    if wait:
+    # сутками. Счётчик привязан к отпечатку каждого кода (см. `code_wait`),
+    # а не к аккаунту: пять опечаток не должны закрывать ввод нового кода,
+    # который человек получил только что. Обход через перевыпуск письма
+    # держит лимит отправки — 3 письма в час на адрес.
+    waits = {kind: accounts.code_wait(user["id"], kind)
+             for kind in ("child", "parent")}
+    worst = max(waits.values())
+    if worst:
         return host._json({
             "ok": False,
             "error": f"слишком много неверных кодов, подождите "
-                     f"{wait // 60 + 1} мин",
+                     f"{worst // 60 + 1} мин",
         }, 429)
     code_child = str(data.get("code_child") or "").strip()
     code_parent = str(data.get("code_parent") or "").strip()
@@ -319,7 +374,7 @@ def _parent_code(host, data: dict):
                 "parent": accounts.parent_status(fresh),
                 "email_confirm": accounts.email_status(fresh),
                 "access": accounts.access_state(fresh)})
-        accounts.note_attempt(key, failed=True)
+        accounts.note_code_attempt(user["id"], "child", failed=True)
         return host._json({
             "ok": False,
             "error": "код из письма на вашу почту не верен или истёк",
@@ -330,20 +385,30 @@ def _parent_code(host, data: dict):
     # Код ребёнка: подтверждает почту. Если почта уже подтверждена —
     # просто пропускаем.
     any_ok = False
+    tried = {}   # вид кода → введён ли он в этом запросе
+    ok_kinds = set()
     if code_child:
+        tried["child"] = True
         if accounts.verify_child_code(user["id"], code_child):
             any_ok = True
+            ok_kinds.add("child")
             notes.append("почта подтверждена")
         else:
             errors.append("код из письма на вашу почту не верен или истёк")
     # Код родителя: подтверждает согласие.
     if code_parent:
+        tried["parent"] = True
         if accounts.verify_parent_code(user["id"], code_parent):
             any_ok = True
+            ok_kinds.add("parent")
             notes.append("согласие родителя подтверждено")
         else:
             errors.append("код родителя не верен или истёк")
-    accounts.note_attempt(key, failed=not any_ok)
+    # Неудача считается по каждому коду отдельно: отпечатки разные, значит
+    # и счётчики — пять опечаток в коде родителя не закрывают ввод кода
+    # ребёнка и наоборот.
+    for kind in tried:
+        accounts.note_code_attempt(user["id"], kind, failed=kind not in ok_kinds)
     fresh = accounts.by_id(user["id"])
     parent = accounts.parent_status(fresh)
     if errors:
@@ -375,7 +440,10 @@ def _email_resend(host):
     if accounts.email_confirmed(user):
         return host._json({"ok": True, "sent": False,
                            "note": "почта уже подтверждена"})
-    sent = send_email_code(user)
+    wait = _mail_wait(host, user.get("email"))
+    if wait:
+        return host._json(_mail_error(wait), 429)
+    sent = send_email_code(user, host._ip())
     return host._json({
         "ok": True, "sent": sent,
         "note": "письмо отправлено" if sent else

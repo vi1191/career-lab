@@ -131,7 +131,7 @@ def _cache_for(ext: str) -> str:
 
 # Файлы, чья версия попадает в адрес как ?v=…
 _ASSET_FILES = ("early.js", "admin_early.js", "app.js", "account.js", "tests.js",
-                "matrix.js", "cosmos.js", "cosmos.css", "style.css", "admin.js",
+                "i18n.js", "matrix.js", "cosmos.js", "cosmos.css", "style.css", "admin.js", 
                 "admin.html", "faq.js",
                 "favicon.svg", "favicon.ico", "apple-touch-icon.png",
                 "icon-192.png", "icon-512.png")
@@ -1369,7 +1369,7 @@ class Handler(BaseHTTPRequestHandler):
             # П10: согласованность слоёв этого же чтения. Ниже порога слои
             # говорят разное — список короче и с оговоркой «гипотеза»:
             # длинный список из расходящихся слоёв читается как точность.
-            # П11: `slim=1` — строка списка без деталей карточки (1129
+            # П11: `slim=1` — строка списка без деталей карточки (1134
             # профессий с duties и разбивками весили 1.16 МБ, лёгкая строка
             # — 200 КБ). Детали приходят из /api/professions/compare.
             slim = query.get("slim", ["0"])[0] == "1"
@@ -1662,7 +1662,7 @@ class Handler(BaseHTTPRequestHandler):
         # Число профессий в текстах страниц — из каталога, а не цифрой в
         # вёрстке: каталог правят (слияние дублей, новые роли), и зашитое
         # число расходилось с тем, что человек видит в подборе. Метка
-        # __PROF_COUNT__ даёт «1129 профессий», __PROF_COUNT_DAT__ и
+        # __PROF_COUNT__ даёт «1134 профессии», __PROF_COUNT_DAT__ и
         # __PROF_COUNT_INS__ — дательный и творительный падежи.
         if ext == ".html" and b"__PROF_COUNT" in data:
             for tag, case in ((b"__PROF_COUNT_INS__", "ins"),
@@ -1785,6 +1785,18 @@ class Handler(BaseHTTPRequestHandler):
                                                  who=who))
             except Exception as exc:
                 return self._fail(exc)
+        if path == "/api/admin/emails":
+            # Реестр писем с кодами подтверждения: строки (аккаунт, адрес,
+            # назначение) и сводка по адресам. Один адрес на нескольких
+            # детей — норма для семьи, поэтому число аккаунтов показывается
+            # рядом, а `suspicious` — только пометка, не блокировка.
+            return self._json({
+                "rows": accounts.email_registry(limit=300),
+                "by_address": accounts.email_by_address()[:300],
+                "suspicious": accounts.email_suspicious(),
+                "shared_accounts": accounts.EMAIL_SHARED_ACCOUNTS,
+                "shared_ips": accounts.EMAIL_SHARED_IP_ADDRESSES,
+            })
         if path == "/api/admin/backups":
             # Только имена и размеры: путь на сервере наружу не нужен.
             items = [{k: v for k, v in it.items() if k != "path"}

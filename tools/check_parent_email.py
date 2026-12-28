@@ -2,9 +2,12 @@ r"""Проверка исправления почты родителя и ли�
 
 Зачем: опечатка в адресе родителя делала аккаунт младше 14 мёртвым — код
 согласия уходил не туда, а поменять адрес было негде. Теперь адрес можно
-исправить, пока согласие не подтверждено, и код уходит заново. Второе: код
-подтверждения — 4 цифры, и без лимита его перебирают за минуты, поэтому
-после 10 неверных попыток ввод закрывается на 15 минут.
+исправлять, пока согласие не подтверждено, и код уходит заново. Второе: код
+подтверждения — 4 цифры, и без лимита его перебирают за минуты, поэтому после
+5 неверных попыток ввод закрывается на час, а перевыпуск письма ограничен
+отдельно (иначе кулдаун обходился бы новой кнопкой «отправить»). Третье:
+подтверждение пишется в реестр парой (аккаунт, адрес, назначение) — один
+ящик родителя на нескольких детях это норма, а не дубль.
 
 Запуск:
     .venv\Scripts\python.exe tools\check_parent_email.py
@@ -222,14 +225,16 @@ def main():
         text = log_text()
         right = re.findall(r"child_code=(\d{4})", text)[-1]
         wrong = f"{(int(right) + 1) % 10000:04d}"
+        # Порог — 5 неудач (accounts.CODE_MAX_TRIES), кулдаун час. Честный
+        # человек опечатывается раз-другой, подбор упирается сразу.
         last = 0
-        for _ in range(10):
+        for _ in range(5):
             last, _, _ = call("/api/auth/parent/code",
                               {"code_child": wrong}, jar_brute)
-        check(last == 400, f"десятая неверная попытка ещё отвечает (код {last})")
+        check(last == 400, f"пятая неверная попытка ещё отвечает (код {last})")
         code, r, _ = call("/api/auth/parent/code",
                           {"code_child": wrong}, jar_brute)
-        check(code == 429, f"одиннадцатая — ввод закрыт (код {code})")
+        check(code == 429, f"шестая — ввод закрыт (код {code})")
         check("подождите" in (r.get("error") or ""),
               f"человеку сказано, сколько ждать ({r.get('error')})")
         # Верный код тоже не проходит, пока лимит не истёк: иначе подбор
@@ -237,6 +242,18 @@ def main():
         code, _, _ = call("/api/auth/parent/code",
                           {"code_child": right}, jar_brute)
         check(code == 429, f"верный код во время блокировки не принимается (код {code})")
+        # Счётчик привязан к отпечатку кода, а не к аккаунту: после
+        # перевыпуска письма (другой отпечаток) ввод снова открыт. Иначе пять
+        # опечаток закрывали бы ввод тому, кто просто попросил письмо заново,
+        # — а обход «5 попыток + 15 минут» держится именно на лимите писем.
+        code, _, _ = call("/api/auth/parent/resend", {}, jar_brute)
+        check(code == 200, f"перевыпуск письма после блокировки проходит (код {code})")
+        text = log_text()
+        right_new = re.findall(r"child_code=(\d{4})", text)[-1]
+        check(right_new != right, "новый код отличается от прежнего")
+        code, _, _ = call("/api/auth/parent/code",
+                          {"code_child": right_new}, jar_brute)
+        check(code == 200, f"верный новый код принимается (код {code})")
 
         print("\n-- лимит на переотправку письма --")
         # Свежий ребёнок: лимит кодов у него не тронут, а адрес — меняется.
@@ -244,14 +261,58 @@ def main():
             "email": "pochtar@example.test", "password": "kl-Test-2026",
             "name": "Почтарь", "birth_date": born_aged(10), "consent_data": 1,
             "parent_email": "roditel3@example.test"})
-        last = 0
-        for _ in range(20):
-            last, _, _ = call("/api/auth/parent/email",
-                              {"parent_email": "roditel4@example.test"}, jar_mail)
-        check(last == 200, f"двадцатая смена адреса проходит (код {last})")
+        # Порог «одно письмо на адрес в минуту» (accounts.SEND_MIN_GAP).
+        # Считается по адресу-цели, а не по аккаунту: у семьи ящик родителя
+        # один, и заливать его нельзя, даже если аккаунтов несколько.
+        code, _, _ = call("/api/auth/parent/email",
+                          {"parent_email": "roditel4@example.test"}, jar_mail)
+        check(code == 200, f"первая смена адреса проходит (код {code})")
         code, r, _ = call("/api/auth/parent/email",
+                          {"parent_email": "roditel4@example.test"}, jar_mail)
+        check(code == 429, f"то же письмо повторно — слишком часто (код {code})")
+        check("в минуту" in (r.get("error") or ""),
+              f"сервер назвал срок ожидания ({r.get('error')})")
+        # Другой адрес в тот же момент проходит: порог по адресу-цели, а не
+        # по аккаунту, иначе семья с двумя детьми получила бы 429.
+        code, _, _ = call("/api/auth/parent/email",
                           {"parent_email": "roditel5@example.test"}, jar_mail)
-        check(code == 429, f"двадцать первая — слишком часто (код {code})")
+        check(code == 200, f"другой адрес в тот же момент проходит (код {code})")
+
+        print("\n-- реестр подтверждений (память по паре аккаунт+адрес) --")
+        # Один адрес родителя на нескольких детях — норма семьи: в реестре
+        # видно оба аккаунта, и это не помечается как нарушение.
+        conn = sqlite3.connect(db_path)
+        rows = conn.execute(
+            "SELECT email, purpose, COUNT(*) FROM email_confirmations "
+            "GROUP BY email, purpose ORDER BY email").fetchall()
+        conn.close()
+        purposes = {p for _, p, _ in rows}
+        check(purposes == {"child", "parent"},
+              f"назначения разделены: своя почта и согласие родителя "
+              f"({sorted(purposes)})")
+        by_addr = {}
+        for addr, _, n in rows:
+            by_addr[addr] = by_addr.get(addr, 0) + n
+        check(sum(by_addr.values()) >= 4,
+              f"каждая отправка на своём месте (строк {sum(by_addr.values())})")
+        ips = sqlite3.connect(db_path).execute(
+            "SELECT COUNT(*) FROM email_confirmations WHERE ip IS NOT NULL "
+            "AND ip != ''").fetchone()[0]
+        check(ips > 0, f"IP заявки записан (строк с IP: {ips})")
+
+        print("\n-- одноразовые домены --")
+        # Код подтверждения на одноразовом ящике ничего не доказывает: адрес
+        # создан минуту назад и через час недоступен.
+        code, r, _ = call("/api/auth/register", {
+            "email": "skazka@mailinator.com", "password": "kl-Test-2026",
+            "name": "Сказка", "birth_date": born_aged(15), "consent_data": 1})
+        check(code == 400, f"одноразовый домен отклонён (код {code})")
+        check("постоянную почту" in (r.get("error") or ""),
+              f"сервер объяснил причину ({r.get('error')})")
+        code, r, _ = call("/api/auth/register", {
+            "email": "real-teen@example.test", "password": "kl-Test-2026",
+            "name": "Реал", "birth_date": born_aged(15), "consent_data": 1})
+        check(code == 200, f"обычная почта проходит (код {code})")
     finally:
         proc.terminate()
         try:

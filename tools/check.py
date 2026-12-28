@@ -60,7 +60,6 @@ BASE = f"http://127.0.0.1:{PORT}"
 # default profile and with the first-visit overlay covering the canvas.
 SEED = {
     "careerlab.profile": "aleksey-1989-11-18",
-    "careerlab.portraitTests": "0",
 }
 VIEWS = ["profile", "tests", "portrait", "professions", "people", "matrix", "cosmos"]
 

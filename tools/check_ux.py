@@ -140,6 +140,44 @@ def main() -> int:
             check("Это не медицинский диагноз" in tail,
                   "дисклеймер на месте")
 
+            # --------------------------------------- сравнение «без тестов / с тестами»
+            # Переключатель режима снят: обе стороны в одном ответе, а
+            # таблица показывает их рядом. Без тестов правая колонка не
+            # пустая и не «ноль сдвига» — в ней честное «нет теста».
+            check(page.locator("#portraitToggle").count() == 0,
+                  "переключателя режима портрета нет")
+            check(page.locator("#ptCompare .ptCompareTable").count() == 1,
+                  "таблица сравнения на месте")
+            check(page.locator("#ptCompare .ptCompareUsed").inner_text().strip()
+                  == "Тестов пока нет", "без тестов список «учтены» пуст")
+            check(page.locator("#ptCompare .ptCmpShift.none").count()
+                  >= 12, "у осей без теста состояние «нет теста», а не пусто")
+            # На телефоне таблица не должна растягивать страницу вбок.
+            wide = page.evaluate(
+                "() => document.documentElement.scrollWidth"
+                " - document.documentElement.clientWidth")
+            check(wide <= 1,
+                  f"на телефоне таблица сравнения не растягивает страницу ({wide} px)")
+
+            # Свёртка: на первом экране — половина осей, остальные по кнопке.
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
+            page.wait_for_selector("#ptCompare", timeout=20000)
+            page.wait_for_timeout(300)
+            shown = page.locator(
+                "#ptCompare .ptCompareTable tbody tr:not(.ptCmpFold)").count()
+            total = page.locator("#ptCompare .ptCompareTable tbody tr").count()
+            check(total == 16 and shown == 10,
+                  f"в таблице 12 осей + 4 строки смысла, видно 10 строк"
+                  f" (получено {shown} из {total})")
+            page.locator("#ptCompare .ptCompareMore").click()
+            page.wait_for_timeout(200)
+            check(page.locator(
+                "#ptCompare .ptCompareTable tbody tr:not(.ptCmpFold)").count()
+                == total, "кнопка «показать все 12 осей» раскрывает таблицу")
+            check(page.locator("#ptCompare .ptCompareMore").inner_text().strip()
+                  == "Свернуть", "после раскрытия кнопка подписана «Свернуть»")
+
             # --------------------------------------- страница «как выбрать профессию»
             # Отдельная страница, а не вкладка: человек приходит из поиска с
             # вопросом «как выбрать профессию» и не должен разбираться в

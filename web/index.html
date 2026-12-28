@@ -448,15 +448,11 @@
 
     <!-- --------------------------------------------------- portrait -->
     <div id="view-portrait" class="view hidden">
-      <!-- Заголовок вкладки и переключатель режима — одной строкой: раньше
-           это была отдельная карточка с тремя строками пояснений, которая
-           отодвигала вывод портрета вниз. -->
+      <!-- Заголовок вкладки. Переключателя «без тестов / с тестами» больше
+           нет: обе стороны едут в одном ответе и показываются таблицей
+           сравнения внутри портрета. -->
       <div class="ptHead">
-        <h3><span data-i18n="nav.portrait">Портрет</span> <span class="tag" id="portraitMode"></span></h3>
-        <div class="seg" id="portraitToggle">
-          <button data-mode="0" class="on">Без тестов</button>
-          <button data-mode="1">С тестами</button>
-        </div>
+        <h3><span data-i18n="nav.portrait">Портрет</span></h3>
       </div>
       <div id="portraitTeaser" class="teaser" hidden>
         <div class="teaserHead">

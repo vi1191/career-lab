@@ -147,18 +147,25 @@ CREATE TABLE IF NOT EXISTS parent_codes (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- Подтверждение собственной почты. Отдельная таблица, а не колонка: ссылку
--- можно пересоздать, и видно историю — сколько раз просили подтверждение.
--- Токен снова только отпечатком: утёкшая база не даёт готовых ссылок.
+-- Реестр писем с кодами подтверждения. Одна строка на отправку, а не на
+-- аккаунт: видно историю (сколько раз просили) и видно, что именно
+-- подтверждали — собственную почту (purpose='child') или согласие родителя
+-- (purpose='parent'). Отсюда же «память»: адрес + назначение, а не адрес
+-- целиком, иначе подтверждение одного адреса стирало бы подтверждение
+-- другого ящика в той же семье.
+-- Токен — отпечаток, а не сам код: утёкшая база не даёт готовых кодов.
 CREATE TABLE IF NOT EXISTS email_confirmations (
     token        TEXT PRIMARY KEY,
     user_id      INTEGER NOT NULL,
     email        TEXT NOT NULL,
+    purpose      TEXT NOT NULL DEFAULT 'child',
+    ip           TEXT,
     created_at   TEXT NOT NULL,
     confirmed_at TEXT,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_email_conf_user ON email_confirmations(user_id);
+CREATE INDEX IF NOT EXISTS idx_email_conf_addr ON email_confirmations(email);
 
 -- Связь аккаунтов внутри семьи: у ребёнка может быть свой аккаунт (например,
 -- на телефоне), а у родителя — семейный тариф. После подтверждения оба
@@ -289,6 +296,19 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("DROP TABLE parent_codes")
         conn.executescript(SCHEMA)
 
+    # Реестр писем с кодами: раньше в таблицу писалась одна строка на аккаунт
+    # («auto-<id>», при подтверждении). Теперь строка — на отправку, с назначением
+    # и адресом. Старые строки читаются как подтверждения собственной почты:
+    # purpose='child' проставляется тем же значением по умолчанию.
+    ec_cols = {row["name"] for row in conn.execute("PRAGMA table_info(email_confirmations)")}
+    if ec_cols and "purpose" not in ec_cols:
+        conn.execute("ALTER TABLE email_confirmations ADD COLUMN purpose TEXT"
+                     " NOT NULL DEFAULT 'child'")
+    if ec_cols and "ip" not in ec_cols:
+        conn.execute("ALTER TABLE email_confirmations ADD COLUMN ip TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_email_conf_addr"
+                 " ON email_confirmations(email)")
+
     # Счётчик созданных анкет. У существующих аккаунтов стартуем с того,
     # сколько анкет у них есть сейчас, — иначе они получили бы лишние места.
     # INSERT OR IGNORE безопасен при каждом запуске: у кого строка уже есть,
@@ -309,7 +329,13 @@ def close_thread() -> None:
 
 
 def now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S")
+    """Метка времени с миллисекундами.
+
+    Секундной точности мало: `profile_version` (эта метка) входит в ключ
+    кэша портрета и типологии. Анкета и сохранённый тест попадают в одну
+    секунду — и кэш отдавал бы ответ, посчитанный до теста.
+    """
+    return time.strftime("%Y-%m-%dT%H:%M:%S") + ".%03d" % (int(time.time() * 1000) % 1000)
 
 
 # ------------------------------------------------------------------ профили

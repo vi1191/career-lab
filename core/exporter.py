@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import io
 import re
+import struct
 import zipfile
 from datetime import datetime
 from html import unescape
+from pathlib import Path
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
@@ -115,8 +117,28 @@ def _top_professions(prof: dict, limit: int = 15) -> list[tuple[str, str, str]]:
 
 # ------------------------------------------------------------------ Word
 
+# `wp`, `a`, `pic` нужны только для картинки в шапке: в них описаны
+# привязка рисунка, его геометрия и сам изображение-блок.
 _NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
-       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+       'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+       'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+       'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"')
+
+# Логотип в шапке документа. Pillow в рантайме нет (правило проекта),
+# поэтому в репозитории лежит готовый PNG — знак сайта, тот же, что в
+# шапке страницы, — а его размеры читаются из заголовка IHDR. Путь от
+# __file__: выгрузка обязана работать и из launchera, и из службы сервера.
+_LOGO = Path(__file__).resolve().parent.parent / "web" / "img" / "logo-mark.png"
+_LOGO_PART = "word/media/logo.png"
+_LOGO_REL_ID = "rId2"
+_LOGO_H_EMU = 504000          # высота 1.4 см; ширина — из пропорций файла
+_EMU_PER_CM = 360000
+
+# Дата записи zip. Без неё документ собирался бы каждым разом разным:
+# zipfile кладёт время записи в заголовок, и правило «тот же профиль —
+# тот же документ» ломалось бы из-за секунды.
+_ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 
 # Палитра документа: тёмный текст, приглушённый серый, акцент сайта, зелёный
 # «опоры» и цвет линий. Цвета читаются и на экране, и в печати.
@@ -161,6 +183,71 @@ def _doc_text(text: str, iso: str = "") -> str:
         text = text.replace(str(iso), _ru_date(iso))
     return text.replace("в конце, под стрелкой",
                         "в разделе «Откуда данные»")
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    """Размеры PNG из заголовка IHDR. Pillow в проекте нет, а размер
+    нужен, чтобы ширина в EMU считалась по пропорциям файла, а не по
+    зашитому числу, которое разъедется с логотипом при его замене."""
+    if (len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n"
+            and data[12:16] == b"IHDR"):
+        w, h = struct.unpack(">II", data[16:24])
+        if w and h:
+            return int(w), int(h)
+    return 0, 0
+
+
+def _logo_bytes() -> bytes:
+    """Логотип для документа. Нет файла — документа без картинки, а не
+    сломанного: выгрузка важнее шапки."""
+    try:
+        return _LOGO.read_bytes()
+    except OSError:
+        return b""
+
+
+def _drawing(data: bytes, doc_pr: int = 1) -> str:
+    """Картинка, прибитая к абзацу (`wp:inline`).
+
+    Порядок элементов внутри `wp:inline` задаёт схема OOXML, а не вкус:
+    `wp:extent`, `wp:effectExtent`, `wp:docPr`, `wp:cNvGraphicFramePr`,
+    `a:graphic`. `docPr id` обязан быть уникальным в документе — на нём
+    Word опознаёт объект; здесь он один, поэтому id фиксирован.
+    """
+    w_px, h_px = _png_size(data)
+    if not (w_px and h_px):
+        return ""
+    cx = round(_LOGO_H_EMU * w_px / h_px)
+    cy = _LOGO_H_EMU
+    return (
+        "<w:r><w:drawing>"
+        f'<wp:inline distT="0" distB="0" distL="0" distR="0">'
+        f'<wp:extent cx="{cx}" cy="{cy}"/>'
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        f'<wp:docPr id="{doc_pr}" name="Career Lab" descr="Логотип Career Lab"/>'
+        '<wp:cNvGraphicFramePr>'
+        '<a:graphicFrameLocks noChangeAspect="1"/>'
+        '</wp:cNvGraphicFramePr>'
+        '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/'
+        'drawingml/2006/picture">'
+        '<pic:pic>'
+        '<pic:nvPicPr><pic:cNvPr id="0" name="logo.png"/>'
+        '<pic:cNvPicPr/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="{_LOGO_REL_ID}"/>'
+        '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        '<pic:spPr><a:xfrm><a:off x="0" y="0"/>'
+        f'<a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        '</pic:pic></a:graphicData></a:graphic>'
+        '</wp:inline></w:drawing></w:r>')
+
+
+def _zip_add(z: zipfile.ZipFile, name: str, data: bytes) -> None:
+    """Запись в zip с фиксированным временем: см. `_ZIP_DATE`."""
+    info = zipfile.ZipInfo(name, date_time=_ZIP_DATE)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o600 << 16
+    z.writestr(info, data)
 
 
 def _run(text: str, style: str = "", size: int = 20) -> str:
@@ -372,8 +459,13 @@ def to_docx(prof: dict) -> bytes:
     mode = "с тестами" if pt.get("mode") == "full" else "без тестов"
 
     body: list[str] = []
+    logo = _logo_bytes()
 
-    # --- шапка документа
+    # --- шапка документа: сначала знак сайта, затем название и человек.
+    # Логотип — не украшение: документ показывают психологу или родителям,
+    # и по шапке видно, откуда он.
+    if logo:
+        body.append(_p(_drawing(logo), after=80))
     body.append(_p(_run("CAREER LAB · ПОРТРЕТ", "m", 16), after=90))
     body.append(_p(_run(name, "b", 44), after=70))
     sub = " · ".join(x for x in (
@@ -557,13 +649,20 @@ def to_docx(prof: dict) -> bytes:
           '<w:t>1</w:t></w:r></w:fldSimple>'
         + "</w:p></w:ftr>")
 
+    # Пункт про png появляется только если картинка действительно внутри:
+    # Default Extension без файла — это тоже ошибка пакета, Word
+    # сообщает о «повреждённом» документе.
+    png_default = (
+        '<Default Extension="png" ContentType="image/png"/>' if logo else "")
+
     content_types = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-'
         'package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
-        '<Override PartName="/word/document.xml" ContentType="application/vnd.'
+        + png_default
+        + '<Override PartName="/word/document.xml" ContentType="application/vnd.'
         'openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
         '<Override PartName="/word/footer1.xml" ContentType="application/vnd.'
         'openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
@@ -576,20 +675,30 @@ def to_docx(prof: dict) -> bytes:
         'officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
         "</Relationships>")
 
+    # Связь на картинку объявляется только вместе с файлом: r:embed в
+    # document.xml ссылается на rId2, и его отсутствие Word не прощает.
+    logo_rel = (
+        f'<Relationship Id="{_LOGO_REL_ID}" Type="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships/image" Target="media/logo.png"/>'
+        if logo else "")
+
     doc_rels = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/'
         'officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
-        "</Relationships>")
+        + logo_rel
+        + "</Relationships>")
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", content_types)
-        z.writestr("_rels/.rels", rels)
-        z.writestr("word/document.xml", document)
-        z.writestr("word/_rels/document.xml.rels", doc_rels)
-        z.writestr("word/footer1.xml", footer)
+        _zip_add(z, "[Content_Types].xml", content_types)
+        _zip_add(z, "_rels/.rels", rels)
+        _zip_add(z, "word/document.xml", document)
+        _zip_add(z, "word/_rels/document.xml.rels", doc_rels)
+        _zip_add(z, "word/footer1.xml", footer)
+        if logo:
+            _zip_add(z, _LOGO_PART, logo)
     return buf.getvalue()
 
 
@@ -703,12 +812,12 @@ def to_xlsx(prof: dict) -> bytes:
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", content_types)
-        z.writestr("_rels/.rels", rels)
-        z.writestr("xl/workbook.xml", workbook)
-        z.writestr("xl/_rels/workbook.xml.rels", wb_rels)
-        z.writestr("xl/styles.xml", styles)
-        z.writestr("xl/worksheets/sheet1.xml", sheet)
+        _zip_add(z, "[Content_Types].xml", content_types)
+        _zip_add(z, "_rels/.rels", rels)
+        _zip_add(z, "xl/workbook.xml", workbook)
+        _zip_add(z, "xl/_rels/workbook.xml.rels", wb_rels)
+        _zip_add(z, "xl/styles.xml", styles)
+        _zip_add(z, "xl/worksheets/sheet1.xml", sheet)
     return buf.getvalue()
 
 

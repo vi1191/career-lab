@@ -17,6 +17,7 @@ import html
 import re
 
 from core.symbols import ANIMALS as _SYMBOL_ANIMALS, ZODIAC as _SYMBOL_ZODIAC
+from core.traits import AXES as _AXES, build_traits as _build_traits
 
 from . import steps
 
@@ -270,10 +271,6 @@ def _apply_gender(portrait: dict, gender: str) -> dict:
         for item in portrait.get(key) or []:
             if item.get("text"):
                 item["text"] = _to_female(item["text"])
-    diff = portrait.get("diff")
-    if diff:
-        diff["sections_moved"] = [_to_female(x) for x in diff.get("sections_moved") or []]
-        diff["sections_added"] = [_to_female(x) for x in diff.get("sections_added") or []]
     portrait["disclaimer"] = _to_female(portrait["disclaimer"])
     return portrait
 
@@ -980,77 +977,238 @@ def _bigfive_words(code: str, value: int) -> str:
     return mid
 
 
-# ------------------------------------------------------- tests-vs-base diff
+# ------------------------------------------------- «без тестов / с тестами»
+#
+# Таблица сравнения живёт в ответе портрета, а не собирается клиентом из
+# двух запросов: два запроса — два расчёта, два ключа кэша и гонка, а
+# пустая правая колонка никуда не девается. Здесь же — состояния ячейки,
+# чтобы «теста нет» не путалось с «тест есть, но ничего не сдвинул».
 
-# Минимальный сдвиг оси, который показываем как изменение.
-AXIS_DELTA_MIN = 4
+# С какого сдвига ось считается изменившейся. Тесты — коррекция формата и
+# темпа (вес слоя 0.25), а не переписывание профиля: сдвиг меньше четырёх
+# баллов человеку не о чём сказать. «Без тестов 61 / с тестами 63»
+# честнее, чем прятать разницу.
+COMPARE_MOVED = 4
+# Сдвиг на столько и больше — «сильно»: тест явно спорит с датой рождения.
+COMPARE_STRONG = 10
+
+# Тесты так, как они называются на вкладке «Тесты»: ключ — как в анкете
+# (prof["tests"]), заголовок — тот же, что человек видит в списке.
+TEST_TITLES = {
+    "bigfive": "Big Five",
+    "riasec": "Интересы (RIASEC)",
+    "riasec_k0": "Что мне нравится · 1–4 класс",
+    "riasec_k1": "Хочу пробовать · 5–8 класс",
+    "riasec_k2": "Кем быть · 9–11 класс",
+    "learning": "Обучаемость",
+    "anchors": "Карьерные якоря",
+    "temperament": "Психотип",
+}
+
+# Что этот тест добавит в портрет: для списка «чего ещё не хватает».
+TEST_GIVES = {
+    "bigfive": "пять базовых черт — экстраверсия, доброжелательность, "
+               "добросовестность, нейротизм, открытость",
+    "riasec": "направления, куда смотреть, и сферы, где твои интересы ценятся",
+    "learning": "как ты учишься: точность и скорость решения задач",
+    "anchors": "что удерживает тебя в работе и что заставит уйти",
+    "temperament": "темп и силу: как ты переносишь нагрузку и восстанавливаешься",
+}
+
+# О каких тестах говорим в сравнении: по одному на смысл. Школьные наборы
+# интересов считаются теми же интересами, что и взрослый RIASEC.
+COMPARE_TESTS = ("bigfive", "riasec", "learning", "anchors", "temperament")
+RIASEC_KEYS = ("riasec", "riasec_k1", "riasec_k2", "riasec_k0")
+
+# Слои, которые появляются только из тестов: по ним видно, какие тесты
+# двигают конкретную ось (поле sources у каждой оси в traits).
+_TEST_LAYERS = {"bigfive", "riasec", "riasec_k0", "riasec_k1", "riasec_k2",
+                "learning", "anchors", "temperament"}
 
 
-def _axis_delta(base_axes: dict, axes: dict) -> list:
-    """Axes that moved after the tests, biggest shift first."""
+def _test_has(tests: dict, key: str) -> bool:
+    """Пройден ли тест. Интересы — любой из четырёх наборов."""
+    if key == "riasec":
+        return any(tests.get(k) for k in RIASEC_KEYS)
+    return bool(tests.get(key))
+
+
+def _axis_tests(axis: dict) -> list:
+    """Какие тесты дали вклад в ось — из слоёв, из которых она собрана."""
     out = []
-    for key, a in axes.items():
-        b = base_axes.get(key)
-        if not b:
-            continue
-        delta = a["mean"] - b["mean"]
-        if abs(delta) < AXIS_DELTA_MIN:
-            continue
-        out.append({
-            "axis": key,
-            "label": a.get("label") or key,
-            "base": b["mean"],
-            "now": a["mean"],
-            "delta": delta,
-            "up": delta > 0,
-        })
-    out.sort(key=lambda x: -abs(x["delta"]))
+    for src in axis.get("sources") or []:
+        layer = src.get("layer")
+        if layer in _TEST_LAYERS and layer not in out:
+            out.append(layer)
     return out
 
 
-def _changed_indexes(items: list, ref_items: list) -> list:
-    """Indexes of items that are new or reworded against the base version."""
-    ref = set(ref_items)
-    return [i for i, x in enumerate(items) if x not in ref]
+def _base_traits(prof: dict) -> dict:
+    """Профиль без тестов: из анкеты или пересчётом на лету.
 
-
-def _mark_changes(sections: list, base_sections: list, summary: list,
-                  base_summary: list, headline: str, base_headline: str,
-                  axis_changes: list) -> dict:
-    """Tag every block that differs from the no-tests version.
-
-    Returns indexes so the front-end can highlight exactly the sentences
-    that the tests moved, not the whole page.
+    `traits_base` пишется в анкету, но у анкет, сохранённых раньше, его
+    может не быть. Тогда считаем заново по тем же слоям: формула весов не
+    менялась, поэтому пересчёт детерминированный и совпадает с тем, что
+    лежит в новых анкетах. Через TRAITS_VERSION это делать нельзя —
+    миграция переписывает сохранённые анкеты, а здесь нужен только ответ.
     """
-    base_by_title = {s["title"]: s for s in base_sections}
-    moved_titles, new_titles = [], []
+    tb = prof.get("traits_base")
+    if tb and tb.get("axes"):
+        return tb
+    return _build_traits(
+        (prof.get("matrix") or {}).get("raw") or {},
+        prof.get("sky") or {},
+        prof.get("chinese") or {},
+        prof.get("name") or {},
+    )
 
-    for s in sections:
-        ref = base_by_title.get(s["title"])
-        if ref is None:
-            s["added"] = True
-            new_titles.append(s["title"])
-            continue
-        marks = {}
-        for key, ref_key in (("paragraphs", "paragraphs"), ("bullets", "bullets")):
-            items = s.get(key) or []
-            if not items:
-                continue
-            idx = _changed_indexes(items, ref.get(ref_key) or [])
-            if idx:
-                marks[key] = idx
-        if marks:
-            s["changed"] = marks
-            moved_titles.append(s["title"])
 
+def _tests_traits(prof: dict, tests: dict) -> dict | None:
+    """Тот же профиль с тестами. None — тестов нет."""
+    if not tests:
+        return None
+    t = prof.get("traits")
+    if t and t.get("axes"):
+        return t
+    return _build_traits(
+        (prof.get("matrix") or {}).get("raw") or {},
+        prof.get("sky") or {},
+        prof.get("chinese") or {},
+        prof.get("name") or {},
+        tests=tests,
+    )
+
+
+def _pair_side(traits: dict | None) -> dict | None:
+    """Одна сторона сравнения: 12 осей в фиксированном порядке и число.
+
+    Порядок — из `core/traits.AXES`, а не «по значению»: строки таблицы не
+    должны перескакивать, когда человек проходит тест или меняет анкету.
+    """
+    if not traits:
+        return None
+    axes = _axes_map(traits)
     return {
-        "axes": axis_changes,
-        "axes_moved": len(axis_changes),
-        "summary": _changed_indexes(summary, base_summary),
-        "headline_changed": headline != base_headline,
-        "sections_moved": moved_titles,
-        "sections_added": new_titles,
+        "axes": [{"axis": key,
+                  "label": (axes.get(key) or {}).get("label", label),
+                  "mean": round(axes[key]["mean"]) if key in axes else None}
+                 for key, label in _AXES.items()],
+        "confidence": traits.get("confidence") or 0,
     }
+
+
+def _state_of(delta: int) -> str:
+    """Состояние ячейки по величине сдвига."""
+    if abs(delta) < COMPARE_MOVED:
+        return "same"
+    return "strong" if abs(delta) >= COMPARE_STRONG else "moved"
+
+
+def _meaning_row(key: str, label: str, tests: dict, need: list,
+                 yes: str, no: str) -> dict:
+    """Строка смысла: раздел уже есть или появится после теста."""
+    got = any(_test_has(tests, k) for k in need)
+    return {"key": key, "kind": "meaning", "label": label,
+            "base": None, "tests": None, "delta": None,
+            "state": "added" if got else "no_test",
+            "source_tests": [k for k in need if _test_has(tests, k)],
+            "note": yes if got else no}
+
+
+def _compare_rows(base_traits: dict, tests_traits: dict | None,
+                  tests: dict) -> list:
+    """Строки таблицы «без тестов / с тестами»: 12 осей и строки смысла.
+
+    Строки осей — одинаковой формы в обоих вариантах, поэтому таблица не
+    прыгает: строка есть всегда, а справа либо число, либо «теста нет».
+    Строки смысла — то, чего в осях нет: согласованность источников и
+    разделы, которые появляются только с тестами.
+
+    Числа не про «0..100 у всех»: шкала оси относительная, поэтому справа
+    от числа — сдвиг, а не сравнение двух абсолютных величин.
+    """
+    base_map = _axes_map(base_traits)
+    tests_map = _axes_map(tests_traits) if tests_traits else {}
+    rows = []
+
+    for key, label in _AXES.items():
+        b = base_map.get(key)
+        t = tests_map.get(key)
+        base_val = round(b["mean"]) if b else None
+        if not tests or t is None:
+            rows.append({"key": key, "kind": "axis", "label": label,
+                         "base": base_val, "tests": None, "delta": None,
+                         "state": "no_test", "source_tests": []})
+            continue
+        tv = round(t["mean"])
+        delta = tv - base_val
+        rows.append({"key": key, "kind": "axis", "label": label,
+                     "base": base_val, "tests": tv, "delta": delta,
+                     "state": _state_of(delta),
+                     "source_tests": _axis_tests(t)})
+
+    # --- строки смысла
+    base_conf = base_traits.get("confidence") or 0
+    if tests and tests_traits:
+        t_conf = tests_traits.get("confidence") or 0
+        delta = t_conf - base_conf
+        rows.append({"key": "confidence", "kind": "meaning",
+                     "label": "Согласованность источников",
+                     "base": base_conf, "tests": t_conf, "delta": delta,
+                     "state": _state_of(delta),
+                     "source_tests": [k for k in COMPARE_TESTS
+                                      if _test_has(tests, k)],
+                     "note": "насколько источники совпали, из 100"})
+    else:
+        rows.append({"key": "confidence", "kind": "meaning",
+                     "label": "Согласованность источников",
+                     "base": base_conf, "tests": None, "delta": None,
+                     "state": "no_test", "source_tests": [],
+                     "note": "насколько источники совпали, из 100"})
+
+    rows.append(_meaning_row("tests_section", "Что показали тесты", tests,
+                             ["bigfive", "riasec"],
+                             "появились разбор пяти базовых черт и "
+                             "профессиональные интересы",
+                             "появятся после Big Five и теста интересов"))
+    rows.append(_meaning_row("directions", "Направления, куда смотреть", tests,
+                             ["riasec"],
+                             "появились три ведущих интереса и сферы, "
+                             "где они ценятся",
+                             "появятся после теста интересов (RIASEC)"))
+    rows.append(_meaning_row("learning", "Как ты учишься", tests,
+                             ["learning"],
+                             "добавился разбор: сколько задач решено, "
+                             "точность и скорость",
+                             "появится после теста обучаемости"))
+    return rows
+
+
+def _compare_tests(tests: dict) -> tuple[list, list]:
+    """Пройденные тесты и чего не хватает — с названием и что он даёт."""
+    used, missing = [], []
+    for key in COMPARE_TESTS:
+        if not _test_has(tests, key):
+            missing.append({"test": key, "title": TEST_TITLES.get(key, key),
+                            "gives": TEST_GIVES.get(key, "")})
+            continue
+        # Интересы показываются тем набором, который человек прошёл:
+        # школьнику не нужен заголовок «RIASEC».
+        real = key
+        if key == "riasec":
+            real = next((k for k in RIASEC_KEYS if tests.get(k)), key)
+        used.append({"test": key, "title": TEST_TITLES.get(real, real)})
+    return used, missing
+
+
+def _compare_pair(prof: dict, tests: dict) -> tuple[dict, dict]:
+    """Два варианта профиля и таблица «без тестов / с тестами»."""
+    base = _base_traits(prof)
+    full = _tests_traits(prof, tests)
+    used, missing = _compare_tests(tests)
+    return ({"base": _pair_side(base), "tests": _pair_side(full)},
+            {"rows": _compare_rows(base, full, tests),
+             "used": used, "missing": missing})
 
 
 # ---------------------------------------------------------------- portrait
@@ -1415,17 +1573,10 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         "если описание не совпадает с тем, как ты себя знаешь, — верь себе."
     )
 
-    # ---- what exactly the tests changed (tests mode only)
-    diff_info = None
-    if has_tests and prof.get("traits_base"):
-        base_prof = dict(prof)
-        base_prof["tests"] = {}
-        base_prof["traits"] = prof["traits_base"]
-        base = build(base_prof, with_tests=False)   # recursion stops: no tests
-        base_axes = _axes_map(prof["traits_base"])
-        diff_info = _mark_changes(
-            sections, base["sections"], summary, base["summary"],
-            headline, base["headline"], _axis_delta(base_axes, axes))
+    # ---- сравнение «без тестов / с тестами»: всегда, в обоих режимах
+    # Переключателя у портрета больше нет: человек смотрит на две стороны
+    # сразу, поэтому обе считаются одним вызовом и едут в одном ответе.
+    pair, compare = _compare_pair(prof, tests)
 
     return _apply_gender({
         "mode": "full" if has_tests else "baseline",
@@ -1439,7 +1590,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
         "confidence": conf,
         "has_tests": bool(tests),
         "tests_used": has_tests,
-        "diff": diff_info,
+        "pair": pair,
+        "compare": compare,
         "disclaimer": disclaimer,
     }, _gender_of(prof))
 

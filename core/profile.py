@@ -218,7 +218,9 @@ def build(data: dict) -> dict:
         "confidence": confidence,
         "verdict": verdict,
         "top_axes": top,
-        "saved_at": datetime.now().isoformat(timespec="seconds"),
+        # Миллисекунды — та же причина, что и в core/db.now(): по этой метке
+        # сверяется версия анкеты в ключе кэша.
+        "saved_at": datetime.now().isoformat(timespec="milliseconds"),
     }
     # Короткие выводы по слоям: их показывает вкладка «Профиль» и печатает
     # Word. Считаются из тех же данных и из паспорта смысла (core/readings.py)

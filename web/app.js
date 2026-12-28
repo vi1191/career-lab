@@ -232,9 +232,8 @@ const state = {
   // кнопка сохранения скрыта, сверху плашка с возвратом.
   familyView: false,
   ownProfileId: null,
-  portraitMode: localStorage.getItem("careerlab.portraitTests") === "1",
   // Как читать список профессий: true — «с учётом тестов» (по умолчанию),
-  // false — «по дате рождения». Выбор сохраняется, как у портрета.
+  // false — «по дате рождения». Выбор сохраняется.
   profMode: localStorage.getItem("careerlab.profTests") !== "0",
   cities: {},
   citiesIndex: {},
@@ -1122,13 +1121,12 @@ function syncTopbarHeight() {
 function renderPortrait(pt) {
   const c = $("#portraitBody");
   c.innerHTML = "";
-  const d = pt.diff || null;
 
   // --- hero: одна главная мысль + из чего сложен профиль ---
   const head = card("", null);
   head.classList.add("hero", "ptHero");
   const h = document.createElement("div");
-  h.className = "portraitHead" + (d && d.headline_changed ? " pChanged" : "");
+  h.className = "portraitHead";
   h.textContent = pt.headline;
   head.appendChild(h);
 
@@ -1138,12 +1136,14 @@ function renderPortrait(pt) {
   // Пороги те же, что в core: 70 — слои близки, 50 — заметный разброс.
   // Слово, а не число: правило проекта — сначала вывод словами, цифры по
   // запросу. Число согласованности осталось в «Как это посчитано».
+  // Метки режима («без тестов / с тестами») здесь больше нет: текст
+  // портрета всегда по дате рождения, а обе стороны сравнения показывает
+  // таблица ниже.
   const confWord = conf >= 70 ? "согласны"
     : conf >= 50 ? "есть расхождения" : "спорят";
   meta.innerHTML =
     `<span class="ptMetaItem" title="Насколько разные источники дают близкие значения">` +
-    `источники <b>${confWord}</b></span>` +
-    `<span class="ptMetaItem">${pt.mode === "full" ? "с тестами" : "без тестов"}</span>`;
+    `источники <b>${confWord}</b></span>`;
   head.appendChild(meta);
 
   // Короткая честная строка рядом с главным выводом: полный дисклеймер
@@ -1168,16 +1168,17 @@ function renderPortrait(pt) {
     sum.className = "card ptSummary";
     const sp = document.createElement("div");
     sp.className = "portraitSummary";
-    const sumMarks = (d && d.summary) || [];
-    sp.innerHTML = pt.summary.map((x, i) =>
-      `<p${sumMarks.includes(i) ? ' class="pChanged"' : ""}>${x}</p>`).join("");
+    sp.innerHTML = pt.summary.map((x) => `<p>${x}</p>`).join("");
     sum.appendChild(sp);
     c.appendChild(sum);
   }
 
-  // --- что изменили тесты: только в режиме «с тестами» ---
-  if (d) {
-    c.appendChild(renderPortraitDiff(d));
+  // --- сравнение «без тестов / с тестами»: обе стороны сразу ---
+  // Заменило переключатель режима и блок «что изменили тесты»: человек
+  // видит базовый профиль и профиль с тестами рядом, а не по очереди.
+  if (pt.compare) {
+    const cmp = renderPortraitCompare(pt.compare);
+    if (cmp) c.appendChild(cmp);
   }
 
   // --- навигация по группам ---
@@ -1326,50 +1327,164 @@ function renderPortrait(pt) {
   }
   if (method.childNodes.length) c.appendChild(method);
 
-  $("#portraitMode").textContent = pt.mode === "full" ? "с тестами" : "без тестов";
-  $("#portraitMode").className = "tag " + (pt.mode === "full" ? "ok" : "");
-
+  // --- выгрузка документа: кнопка внизу, там, где человек дочитал ---
+  // Вкладка «Профиль» умеет то же самое, но там она спрятана в блоке
+  // «Данные и выгрузка» вместе с удалением аккаунта. Тот, кто дочитал
+  // портрет до конца, хочет забрать его с собой — и ищет кнопку здесь.
+  if (state.profileId) {
+    const exp = document.createElement("section");
+    exp.className = "card ptExport";
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "Тот же текст, что выше, — в Word: его удобно "
+      + "распечатать или показать родителям и психологу.";
+    exp.appendChild(note);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ghost";
+    btn.id = "ptExpDocx";
+    btn.textContent = "Скачать Word";
+    btn.onclick = () => download(
+      `/api/profiles/${state.profileId}/export?fmt=docx`);
+    exp.appendChild(btn);
+    c.appendChild(exp);
+  }
 }
 
-// Панель «что изменили тесты» — вынесена из renderPortrait, чтобы сама
-// функция осталась про структуру страницы, а не про разметку diffs.
-// Свёрнута под стрелку: подробность нужна тем, кто сравнивает две версии,
-// а не всем подряд над навигацией.
-function renderPortraitDiff(d) {
-  const panel = document.createElement("details");
-  panel.className = "diffPanel";
-  const axes = d.axes || [];
-  const sum = document.createElement("summary");
-  sum.textContent = axes.length
-    ? `Что изменили тесты: сдвинуто ${axes.length} из 12 осей`
-    : "Что изменили тесты: оси не сдвинулись";
-  panel.appendChild(sum);
+// Таблица «без тестов / с тестами» — то, что заменило переключатель
+// режима и блок «что изменили тесты». Строки осей — в фиксированном
+// порядке (сервер отдаёт их в порядке core.traits.AXES, чтобы после теста
+// строки не перескакивали). Три состояния ячейки: «нет теста» (правая
+// колонка пустая — тест ещё не пройден), «совпало» (сдвиг меньше порога)
+// и сдвиг с меткой «заметно» / «сильно». Сверху — какие тесты учтены,
+// ниже — чего не хватает; строки смысла (согласованность, направления,
+// обучаемость) идут в той же таблице.
+function renderPortraitCompare(cmp) {
+  const rows = (cmp && cmp.rows) || [];
+  if (!rows.length) return null;
+  const used = cmp.used || [];
+  const missing = cmp.missing || [];
+  const axes = rows.filter((r) => r.kind === "axis");
+  const meaning = rows.filter((r) => r.kind !== "axis");
 
-  const chips = axes.map((a) =>
-    `<span class="chip">${esc(a.label)}: ${a.base} → ${a.now}
-      <b class="${a.up ? "up" : "down"}">${a.delta > 0 ? "+" : ""}${a.delta}</b></span>`
-  ).join("");
-  const moved = d.sections_moved || [];
-  const added = d.sections_added || [];
-  const parts = [];
-  parts.push(axes.length
-    ? `Тесты сдвинули ${axes.length} из 12 осей. Сильнее всего: <b>${esc(axes[0].label)}</b> (${axes[0].delta > 0 ? "+" : ""}${axes[0].delta}).`
-    : "Оси не сдвинулись: тесты подтвердили базовый профиль.");
-  if (moved.length) parts.push(`Переписаны разделы: ${moved.map(esc).join(", ")}.`);
-  if (added.length) parts.push(`Добавлены разделы: ${added.map(esc).join(", ")}.`);
-  parts.push("Совпадения с профессиями считаются по этим же осям, поэтому после тестов проценты меняются.");
+  const el = document.createElement("section");
+  el.className = "card ptCompare";
+  el.id = "ptCompare";
 
-  const body = document.createElement("div");
-  body.className = "diffBody";
-  body.innerHTML =
-    `<div>${parts.join(" ")}</div>` +
-    (chips ? `<div class="diffAxes">${chips}</div>` : "") +
-    `<div class="diffLegend">
-       <span><i style="background:#38bdf8"></i>изменено тестами</span>
-       <span><i style="background:#84cc16"></i>добавлено тестами</span>
-     </div>`;
-  panel.appendChild(body);
-  return panel;
+  const t = document.createElement("h4");
+  t.className = "ptSectionTitle";
+  t.textContent = "Без тестов / с тестами";
+  el.appendChild(t);
+
+  const lead = document.createElement("p");
+  lead.className = "muted ptCompareLead";
+  lead.textContent = used.length
+    ? "Слева профиль по дате рождения, справа — он же с твоими тестами. " +
+      "Тесты не переписывают профиль, а уточняют его: видно, насколько " +
+      "сдвинулась каждая ось."
+    : "Слева профиль по дате рождения, справа пока пусто. Пройди тест — " +
+      "и он появится в правой колонке: видно будет, насколько тест " +
+      "сдвинул каждую ось.";
+  el.appendChild(lead);
+
+  const usedLine = document.createElement("div");
+  usedLine.className = "ptCompareUsed";
+  usedLine.innerHTML = used.length
+    ? `Учтены: <b>${used.map((u) => esc(u.title)).join(", ")}</b>`
+    : "Тестов пока нет";
+  el.appendChild(usedLine);
+
+  const table = document.createElement("table");
+  table.className = "ptCompareTable";
+  table.innerHTML =
+    "<thead><tr><th>Ось</th><th>Без тестов</th><th>С тестами</th>" +
+    "<th>Сдвиг</th></tr></thead>";
+  const tb = document.createElement("tbody");
+
+  // Слово вместо голого числа: «совпало» / «заметно» / «сильно» — порог
+  // тот же, что на сервере (COMPARE_MOVED = 4, COMPARE_STRONG = 10).
+  const deltaTxt = (r) => (r.delta > 0 ? "+" + r.delta : String(r.delta));
+  const stateWord = (r) => r.state === "strong" ? "сильно"
+    : r.state === "moved" ? "заметно" : "совпало";
+  const shiftCell = (r) => {
+    if (r.state === "no_test") return '<td class="ptCmpShift none">нет теста</td>';
+    if (r.state === "same") {
+      const d = r.delta ? " " + deltaTxt(r) : "";
+      return `<td class="ptCmpShift same">совпало${d}</td>`;
+    }
+    return `<td class="ptCmpShift ${r.state}"><b>${deltaTxt(r)}</b> ${stateWord(r)}</td>`;
+  };
+
+  // Свёртка: на первом экране — половина осей, остальные по кнопке.
+  // Строки смысла не сворачиваются: их всего четыре.
+  const hiddenFrom = 6;
+  const hiddenRows = [];
+  axes.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.dataset.axis = r.key;
+    if (i >= hiddenFrom) {
+      tr.className = "ptCmpFold";
+      hiddenRows.push(tr);
+    }
+    const tests = r.state === "no_test"
+      ? '<td class="ptCmpNum ptCmpNone">—</td>'
+      : `<td class="ptCmpNum">${r.tests}</td>`;
+    const tip = r.source_tests && r.source_tests.length
+      ? ` title="Из тестов: ${esc(r.source_tests.join(", "))}"` : "";
+    tr.innerHTML =
+      `<td${tip}>${esc(r.label)}</td>` +
+      `<td class="ptCmpNum">${r.base == null ? "—" : r.base}</td>` +
+      tests + shiftCell(r);
+    tb.appendChild(tr);
+  });
+
+  meaning.forEach((r) => {
+    const tr = document.createElement("tr");
+    tr.className = "ptCmpMeaning";
+    if (r.key === "confidence") {
+      tr.innerHTML =
+        `<td>${esc(r.label)}</td>` +
+        `<td class="ptCmpNum">${r.base == null ? "—" : r.base}</td>` +
+        (r.tests == null ? '<td class="ptCmpNum ptCmpNone">—</td>'
+                         : `<td class="ptCmpNum">${r.tests}</td>`) +
+        shiftCell(r);
+    } else {
+      const got = r.state === "added";
+      tr.innerHTML =
+        `<td>${esc(r.label)}</td>` +
+        '<td class="ptCmpNone">нет</td>' +
+        `<td class="ptCmpNone">${got ? "есть" : "—"}</td>` +
+        `<td class="ptCmpShift ${got ? "added" : "none"}">${esc(r.note || "")}</td>`;
+    }
+    tb.appendChild(tr);
+  });
+  table.appendChild(tb);
+  el.appendChild(table);
+
+  if (hiddenRows.length) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "ptCompareMore";
+    more.textContent = `Показать все ${axes.length} осей`;
+    more.onclick = () => {
+      const open = more.dataset.open === "1";
+      hiddenRows.forEach((tr) => tr.classList.toggle("ptCmpFold", open));
+      more.dataset.open = open ? "" : "1";
+      more.textContent = open ? `Показать все ${axes.length} осей` : "Свернуть";
+    };
+    el.appendChild(more);
+  }
+
+  if (missing.length) {
+    const miss = document.createElement("div");
+    miss.className = "ptCompareMissing";
+    miss.innerHTML = "<b>Чего ещё не хватает:</b><ul>" +
+      missing.map((m) => `<li><b>${esc(m.title)}</b> — ${esc(m.gives)}</li>`).join("") +
+      "</ul>";
+    el.appendChild(miss);
+  }
+
+  return el;
 }
 
 // «Что попробовать»: 4–5 конкретных шагов по ведущим осям. Портрет
@@ -1398,39 +1513,27 @@ function renderPortraitActions(actions) {
   return el;
 }
 
-// Один раздел портрета: заголовок + абзацы/список + подсветка изменений.
+// Один раздел портрета: заголовок + абзацы/список. Подсветки «изменено
+// тестами» здесь больше нет: сравнение живёт в таблице выше.
 function renderPortraitSection(s) {
   const el = document.createElement("article");
   el.className = "ptSection";
-  if (s.added) el.classList.add("secAdded");
-  else if (s.changed) el.classList.add("secMoved");
 
   const t = document.createElement("h4");
   t.className = "ptSectionTitle";
   t.textContent = s.title;
   el.appendChild(t);
 
-  const pMarks = (s.changed && s.changed.paragraphs) || [];
-  const bMarks = (s.changed && s.changed.bullets) || [];
-  const pCls = (i) => s.added ? "pAdded" : (pMarks.includes(i) ? "pChanged" : "");
-  const bCls = (i) => s.added ? "liAdded" : (bMarks.includes(i) ? "liChanged" : "");
-
   const body = document.createElement("div");
   body.className = "psec";
   if (s.paragraphs && s.paragraphs.length) {
-    body.innerHTML += s.paragraphs.map((x, i) => {
-      const cls = pCls(i);
-      // Сервер вставляет сюда <b> и <span class='ptScore'> намеренно,
-      // поэтому текст берётся как есть: экранирование клиентски ломало
-      // вёрстку. Пользовательские поля (имя, город) сервер экранирует сам.
-      return `<p${cls ? ` class="${cls}"` : ""}>${x}</p>`;
-    }).join("");
+    // Сервер вставляет сюда <b> и <span class='ptScore'> намеренно,
+    // поэтому текст берётся как есть: экранирование клиентски ломало
+    // вёрстку. Пользовательские поля (имя, город) сервер экранирует сам.
+    body.innerHTML += s.paragraphs.map((x) => `<p>${x}</p>`).join("");
   }
   if (s.bullets && s.bullets.length) {
-    body.innerHTML += `<ul>${s.bullets.map((x, i) => {
-      const cls = bCls(i);
-      return `<li${cls ? ` class="${cls}"` : ""}>${esc(x)}</li>`;
-    }).join("")}</ul>`;
+    body.innerHTML += `<ul>${s.bullets.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   }
   el.appendChild(body);
   return el;
@@ -1460,7 +1563,9 @@ function renderPortraitDetails(details, sections) {
 
 async function loadPortrait() {
   if (!state.profileId) return;
-  const key = `${state.profileId}:${state.portraitMode ? 1 : 0}:${(state.profile && state.profile.saved_at) || ""}`;
+  // Переключателя режима у портрета больше нет: один ответ несёт и текст
+  // по дате рождения, и таблицу сравнения «без тестов / с тестами».
+  const key = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
   const cached = portraitCache.key === key ? portraitCache.data : null;
   const body = $("#portraitBody");
   // Уже отрисованный портрет не мигает «Считаю…» при возврате на вкладку:
@@ -1468,7 +1573,7 @@ async function loadPortrait() {
   // только если он изменился (например, после тестов).
   if (!cached) body.innerHTML = '<div class="empty">Считаю…</div>';
   try {
-    const pt = await api.get(`/api/profiles/${state.profileId}/portrait?tests=${state.portraitMode ? 1 : 0}`);
+    const pt = await api.get(`/api/profiles/${state.profileId}/portrait`);
     const fresh = !cached || JSON.stringify(cached) !== JSON.stringify(pt);
     portraitCache = { key, data: pt };
     if (fresh) renderPortrait(pt);
@@ -2283,7 +2388,9 @@ async function selectProfile(id) {
     window.Account.paintPlanBanner();
   }
   $("#who").value = id;
-  $("#saved").textContent = "профиль " + (prof.saved_at || "").replace("T", " ");
+  // Миллисекунды в saved_at нужны кэшу (анкета и тест могут сохраниться в
+  // одну секунду), человеку — нет: показываем до секунд.
+  $("#saved").textContent = "Профиль " + (prof.saved_at || "").slice(0, 19).replace("T", " ");
   if (window.Matrix) window.Matrix.onProfile();
   // Космос тоже привязан к человеку: без этого при смене профиля на сцене
   // оставалось небо предыдущего — со всеми его планетами и точкой рождения.
@@ -2631,25 +2738,13 @@ $("#form").addEventListener("submit", submitForm);
 
 $$(".tab").forEach((t) => { t.onclick = () => switchView(t.dataset.view); });
 
-$$("#portraitToggle button").forEach((b) => {
-  b.onclick = () => {
-    $$("#portraitToggle button").forEach((x) => x.classList.remove("on"));
-    b.classList.add("on");
-    state.portraitMode = b.dataset.mode === "1";
-    localStorage.setItem("careerlab.portraitTests", state.portraitMode ? "1" : "0");
-    loadPortrait();
-  };
-});
+// Переключателя режима портрета больше нет: обе стороны сравнения едут
+// в одном ответе, а таблица «без тестов / с тестами» показывает их сразу.
 
 // Кнопки «Импорт из файла» и «Экспорт всех» убраны из вкладки «Семья» по
 // решению владельца: переносить анкеты между устройствами мешает импорт
 // JSON, а отдельная анкета скачивается кнопкой «Скачать» в её карточке.
 // Обработчиков больше нет — вместе с разметкой (#importFile, #exportAll).
-
-// Restore the saved portrait toggle
-$$("#portraitToggle button").forEach((b) => {
-  b.classList.toggle("on", (b.dataset.mode === "1") === state.portraitMode);
-});
 
 // ------------------------------------------------- полный доступ (ко всем тестам)
 
@@ -3074,13 +3169,18 @@ function profTreeHtml(t) {
 // Чем заняты в профессии по данным O*NET. Показываем деятельность и
 // навыки; способности и знания не показываем: «Far Vision» или
 // «Oral Comprehension» человек читает как диагноз, а не как описание работы.
+// Заголовки разведены с блоком обязанностей выше: «что делаете каждый день»
+// — это обязанности из каталога, а здесь — данные базы Минтруда США
+// (O*NET) о том, из чего работа состоит и что нужно уметь. Два блока с
+// одинаковым вопросом человек читает как одно и то же, сказанное дважды.
 const PROF_WORK_TITLES = [
-  ["activities", "Что делать каждый день"],
-  ["skills", "Какие навыки нужны"],
+  ["activities", "Из чего состоит работа"],
+  ["skills", "Что нужно уметь"],
 ];
 
-// Названия элементов O*NET приходят по-английски. Показываем их как есть:
-// перевод был бы нашим, а не базой, и разойтись с источником.
+// Названия элементов приходят с сервера уже по-русски и с оригиналом в
+// скобках (`onet_ru_label` в core/professions.py): по-русски человек читает,
+// по английскому находит курс или вакансию.
 function profWorkHtml(t) {
   return PROF_WORK_TITLES
     .filter(([key]) => (t[key] || []).length)

@@ -140,7 +140,8 @@ function cards(el, list) {
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
               visitors: { period: "all", from: "", to: "", who: "",
                           q: "", sort: "last_seen", dir: "desc",
-                          open: new Set(), data: null } };
+                          open: new Set(), data: null },
+              emails: null, emailsQuery: "" };
 
 async function load() {
   const [stats, orders, backups, audit] = await Promise.all([
@@ -880,6 +881,85 @@ async function loadVisitors() {
   renderVisitors();
 }
 
+// ------------------------------------------- почты: коды подтверждения
+//
+// Родитель может дать доступ нескольким детям с одного ящика — и это норма,
+// поэтому адрес показывается с числом аккаунтов, а не как «дубль». Подозрительным
+// он становится вместе с другими признаками (см. `email_suspicious` на сервере):
+// здесь это пометка, а не блокировка.
+
+async function loadEmails() {
+  let data;
+  try {
+    data = await api.get("/api/admin/emails");
+  } catch (err) {
+    const box = $("#mailTable");
+    if (box) box.innerHTML =
+      `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
+    return;
+  }
+  state.emails = data;
+  renderEmails();
+}
+
+function renderEmails() {
+  const data = state.emails;
+  const box = $("#mailTable");
+  if (!data || !box) return;
+  const byAddr = data.by_address || [];
+  const rowsList = data.rows || [];
+  const susp = data.suspicious || [];
+
+  const q = (state.emailsQuery || "").trim().toLowerCase();
+  const shown = q ? byAddr.filter((a) =>
+    (a.email || "").toLowerCase().indexOf(q) >= 0) : byAddr;
+
+  const head = `<thead><tr><th>Почта</th><th>Аккаунтов</th><th>Писем</th>` +
+    `<th>Ждут кода</th><th>Назначение</th><th>Последнее</th></tr></thead>`;
+  const body = shown.map((a) => `
+    <tr>
+      <td class="name">${esc(a.email)}</td>
+      <td>${fmt(a.accounts)}</td>
+      <td>${fmt(a.sends)}</td>
+      <td>${a.pending ? `<span class="pill bot">${fmt(a.pending)}</span>` : "—"}</td>
+      <td>${esc(purposeLabel(a.purposes))}</td>
+      <td>${esc(fmtShortDT(a.last_at) || "—")}</td>
+    </tr>`).join("");
+
+  const suspHtml = susp.length
+    ? `<p class="hint">Пометки (не блокировка): ` +
+      susp.slice(0, 10).map((s) => `${esc(s.note)} — ${esc(s.value)}`).join("; ") +
+      `</p>`
+    : "";
+
+  box.innerHTML = `
+    <div class="visRange">
+      <input type="search" id="mailSearch" placeholder="Поиск по почте"
+             value="${esc(state.emailsQuery || "")}">
+    </div>
+    ${shown.length ? `<table>${head}<tbody>${body}</tbody></table>`
+      : `<div class="empty">Писем с кодами ещё не было</div>`}
+    ${suspHtml}
+    <p class="hint">Один ящик на нескольких детей — обычная ситуация семьи:
+      адрес показывается с числом аккаунтов. ${fmt(rowsList.length)} писем
+      в реестре, порог пометки — ${fmt(data.shared_accounts)} аккаунта на адресе
+      или ${fmt(data.shared_ips)} адреса с одного IP.</p>`;
+
+  const search = $("#mailSearch");
+  if (search) {
+    search.addEventListener("input", () => {
+      state.emailsQuery = search.value;
+      renderEmails();
+    });
+  }
+}
+
+function purposeLabel(purposes) {
+  const parts = String(purposes || "").split(",").filter(Boolean);
+  const names = parts.map((p) => p === "parent" ? "согласие родителя" : "своя почта");
+  return names.length ? names.join(" + ") : "—";
+}
+
 function renderVisitors() {
   const data = state.visitors.data;
   if (!data) return;
@@ -1498,7 +1578,7 @@ function showTab(key) {
   if (key === "overview") loadOverview();
   // Люди и посетители на одной вкладке: таблицу перечитываем при открытии,
   // чтобы свежие регистрации были видны сразу.
-  if (key === "people") loadVisitors();
+  if (key === "people") { loadVisitors(); loadEmails(); }
   // Журнал действий перечитываем при открытии: после выдачи тарифа или
   // копии запись должна появиться без перезагрузки страницы.
   if (key === "actions") refreshAudit();

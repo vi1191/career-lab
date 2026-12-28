@@ -1,0 +1,241 @@
+# -*- coding: utf-8 -*-
+"""Выгрузка в Word и Excel: пакет OpenXML собран правильно.
+
+Зачем. .docx — это ZIP с XML внутри, и его нечем проверить «на глаз»:
+Word не открывает файл с пропущенной связью или неподдерживаемым
+расширением, а пишет «документ повреждён» — и человек думает, что разбор
+пропал. Логотип в шапке добавляет ровно такие места, где ошибка видна
+только в Word: часть `word/media/logo.png`, пункт про `png` в
+`[Content_Types].xml`, связь `rId2` в `word/_rels/document.xml.rels` и
+`r:embed` внутри `document.xml`. Пропало любое — файл не откроется.
+
+Проверяет:
+  1. пакет открывается, на месте все обязательные части;
+  2. каждый XML разбирается `xml.etree` (без этого Word молчит о битом
+     XML тем же «повреждено»);
+  3. каждая цель Relationship существует в пакете;
+  4. каждое расширение файла покрыто `[Content_Types].xml`;
+  5. каждый `r:embed` в `document.xml` объявлен в связях;
+  6. логотип: файл в пакете, `wp:inline` с положительными размерами и
+     уникальным `docPr id`;
+  7. текст сильных и слабых сторон берётся из `portrait.build` — свой
+     набор фраз в выгрузке держать нельзя, документ обязан говорить то
+     же, что сайт;
+  8. детерминизм: тот же профиль — тот же файл (подпись со временем
+     вырезается), иначе «тот же профиль — тот же документ» не выполняется;
+  9. кнопка «Скачать Word» есть в конце портрета.
+
+Запуск:
+    python tools/check_export.py
+"""
+from __future__ import annotations
+
+import io
+import re
+import sys
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE))
+
+from _harness import born_aged, check, summary  # noqa: E402
+
+from core import exporter, portrait  # noqa: E402
+from core.profile import build  # noqa: E402
+
+ADULT = {"name": "Сергей", "date": born_aged(41), "time": "14:30",
+         "place": "Москва", "lat": 55.7558, "lon": 37.6173, "utc": 3}
+
+DOCX_PARTS = ("[Content_Types].xml", "_rels/.rels", "word/document.xml",
+              "word/_rels/document.xml.rels", "word/footer1.xml")
+XLSX_PARTS = ("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml",
+              "xl/_rels/workbook.xml.rels", "xl/styles.xml",
+              "xl/worksheets/sheet1.xml")
+
+# Подпись «Сформировано … 27.12.2026 14:03» — единственное, что меняется
+# от запуска к запуску намеренно.
+_STAMP_RE = re.compile(r"\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}")
+
+
+def _rels_of(z: zipfile.ZipFile, part: str) -> dict[str, str]:
+    """Связи части: Id → Target (для `_rels/.rels` — корня пакета)."""
+    rels_path = (part.rsplit("/", 1)
+                 if "/" in part else "(not)")
+    if rels_path == "(not)":
+        rels_name = "_rels/.rels"
+        base = ""
+    else:
+        folder, name = part.rsplit("/", 1)
+        rels_name = f"{folder}/_rels/{name}.rels"
+        base = folder
+    if rels_name not in z.namelist():
+        return {}
+    tree = ElementTree.fromstring(z.read(rels_name))
+    out: dict[str, str] = {}
+    for rel in tree:
+        target = rel.get("Target") or ""
+        if rel.get("TargetMode") == "External":
+            out[rel.get("Id") or ""] = target
+            continue
+        # Target отсчитывается от папки части; начинается с "/" — от корня.
+        if target.startswith("/"):
+            out[rel.get("Id") or ""] = target.lstrip("/")
+        else:
+            out[rel.get("Id") or ""] = f"{base}/{target}" if base else target
+    return out
+
+
+def _package(name: str, blob: bytes, parts: tuple[str, ...]) -> None:
+    """Общее для .docx и .xlsx: пакет, XML, связи, типы содержимого."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:
+        check(False, f"{name}: пакет не открывается как ZIP")
+        return
+    names = set(z.namelist())
+    missing = [p for p in parts if p not in names]
+    check(not missing, f"{name}: все обязательные части на месте"
+          + (f" (нет: {missing})" if missing else ""))
+    if missing:
+        return
+
+    broken = []
+    for part in sorted(names):
+        if not part.endswith((".xml", ".rels")):
+            continue
+        try:
+            ElementTree.fromstring(z.read(part))
+        except ElementTree.ParseError as e:
+            broken.append(f"{part}: {e}")
+    check(not broken, f"{name}: каждый XML разбирается"
+          + (f" ({broken[:1]})" if broken else ""))
+
+    # Цели связей: файл обязан быть внутри пакета, иначе Word спотыкается
+    # на первом же открытии.
+    for part in ("_rels/.rels", "word/_rels/document.xml.rels",
+                 "xl/_rels/workbook.xml.rels"):
+        if part not in names:
+            continue
+        rels = _rels_of(z, part)
+        absent = [t for t in rels.values()
+                  if not t.startswith("http") and t not in names]
+        check(not absent,
+              f"{name}: связи {part} ведут на существующие файлы"
+              + (f" (нет: {absent})" if absent else ""))
+
+    # Расширение файла обязано быть объявлено: Default по расширению или
+    # Override по PartName. Не объявлено — Word отказывается открывать.
+    types = ElementTree.fromstring(z.read("[Content_Types].xml"))
+    ns = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+    defaults = {d.get("Extension", "").lower() for d in types.findall(ns + "Default")}
+    overrides = {o.get("PartName") for o in types.findall(ns + "Override")}
+    uncovered = []
+    for part in sorted(names):
+        if part == "[Content_Types].xml":
+            continue
+        ext = part.rsplit(".", 1)[-1].lower() if "." in part else ""
+        if ext in defaults or f"/{part}" in overrides:
+            continue
+        uncovered.append(part)
+    check(not uncovered,
+          f"{name}: каждое расширение объявлено в [Content_Types].xml"
+          + (f" (нет: {uncovered})" if uncovered else ""))
+
+    # Лишних Default-пунктов тоже не бывает: обещанный png без файла —
+    # это тот же сломанный пакет. Проверяется только картинка: в Word
+    # она единственная, и появляется ровно тогда, когда найден логотип.
+    has_default = "png" in defaults
+    has_file = "word/media/logo.png" in names
+    check(has_default == has_file,
+          f"{name}: пункт про png объявлен ровно тогда, когда файл внутри")
+
+
+def check_docx(p: dict) -> None:
+    blob = exporter.to_docx(p)
+    check(len(blob) > 20000, f"docx собирается ({len(blob)} байт)")
+    _package("docx", blob, DOCX_PARTS)
+
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        names = set(z.namelist())
+        doc = z.read("word/document.xml").decode("utf-8")
+
+        # Логотип: файл, связь и ссылка внутри документа.
+        check("word/media/logo.png" in names, "логотип лежит в пакете")
+        rels = _rels_of(z, "word/document.xml")
+        embeds = re.findall(r'r:embed="([^"]+)"', doc)
+        check(len(embeds) == 1, f"в документе одна картинка ({len(embeds)})")
+        check(all(e in rels for e in embeds),
+              "каждый r:embed объявлен в связях документа")
+        check(any(t == "word/media/logo.png" for t in rels.values()),
+              "связь ведёт на файл логотипа")
+        check('<wp:inline' in doc and '<a:blip' in doc,
+              "картинка собрана как wp:inline с a:blip")
+        sizes = re.findall(r'<wp:extent cx="(\d+)" cy="(\d+)"/>', doc)
+        check(bool(sizes) and all(int(a) > 0 and int(b) > 0 for a, b in sizes),
+              f"размеры логотипа заданы в EMU ({sizes})")
+        ids = re.findall(r'<wp:docPr id="(\d+)"', doc)
+        check(len(ids) == len(set(ids)),
+              f"docPr id уникальны ({ids})")
+        # Пропорции: высота фиксирована, ширина — из файла, а не из константы.
+        w_px, h_px = exporter._png_size(z.read("word/media/logo.png"))
+        check(w_px > 0, f"размер PNG читается без Pillow ({w_px}×{h_px})")
+        if sizes:
+            cx, cy = int(sizes[0][0]), int(sizes[0][1])
+            check(abs(cx / cy - w_px / h_px) < 0.01,
+                  "пропорции логотипа сохранены")
+
+        # Текст сильных и слабых — из portrait.build, не свой.
+        pt = portrait.build(p)
+        plain = re.sub(r"<[^>]+>", "", doc)
+        for s in (pt.get("strengths") or [])[:2]:
+            check((s.get("label") or "") in plain,
+                  f"в документе есть сильная сторона «{s.get('label')}»")
+        drained = [s for s in pt["sections"]
+                   if s.get("title") == "Что забирает силы — и что помогает"]
+        check(bool(drained), "в документе есть раздел про то, что забирает силы")
+        if drained:
+            label = (pt.get("risks") or [{}])[0].get("label")
+            check(not label or label in plain,
+                  f"в документе есть «что помогает» по оси «{label}»")
+
+    # Детерминизм: тот же профиль — тот же файл.
+    again = exporter.to_docx(p)
+    with zipfile.ZipFile(io.BytesIO(blob)) as a, zipfile.ZipFile(io.BytesIO(again)) as b:
+        same = (a.namelist() == b.namelist() and all(
+            _STAMP_RE.sub("", a.read(n).decode("utf-8"))
+            == _STAMP_RE.sub("", b.read(n).decode("utf-8"))
+            for n in a.namelist() if n.endswith((".xml", ".rels"))))
+    check(same, "тот же профиль — тот же документ (кроме времени в подписи)")
+
+
+def check_xlsx(p: dict) -> None:
+    blob = exporter.to_xlsx(p)
+    check(len(blob) > 3000, f"xlsx собирается ({len(blob)} байт)")
+    _package("xlsx", blob, XLSX_PARTS)
+
+
+def check_button() -> None:
+    """Кнопка «Скачать Word» внизу портрета: человек дочитал и забирает
+    разбор с собой, а не ищет выгрузку в блоке «Данные и удаление»."""
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    check("id = \"ptExpDocx\"" in js or 'id = "ptExpDocx"' in js
+          or "ptExpDocx" in js, "кнопка Word есть в конце портрета")
+    check("ptExport" in js, "блок кнопки вынесен в отдельную карточку")
+    css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
+    check(".ptExport" in css, "у блока кнопки есть стили")
+
+
+def main() -> int:
+    p = build(ADULT)
+    check_docx(p)
+    check_xlsx(p)
+    check_button()
+    return summary("выгрузка в Word и Excel")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

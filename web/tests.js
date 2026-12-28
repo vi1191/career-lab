@@ -457,11 +457,12 @@
       if (typeof invalidatePortraitCache === "function") invalidatePortraitCache();
       T.lastDecode = null;
       renderRunner();
-      renderCards();
-      renderProfile(prof);
-      $("#saved").textContent = "сохранено " + (prof.saved_at || "").replace("T", " ");
+      $("#saved").textContent = "Сохранено " + (prof.saved_at || "").slice(0, 19).replace("T", " ");
     } catch (e) {
       alert("Не удалось сбросить: " + e.message);
+      renderCards();
+      renderProfile(prof);
+      $("#saved").textContent = "Сохранено " + (prof.saved_at || "").slice(0, 19).replace("T", " ");
     }
   }
 
@@ -512,7 +513,10 @@
       renderRunner();
       renderCards();
       renderProfile(prof);
-      $("#saved").textContent = "сохранено " + (prof.saved_at || "").replace("T", " ");
+      // saved_at хранит миллисекунды (нужны для ключа кэша), человеку
+      // показываем только минуту — как и в двух других местах.
+      $("#saved").textContent = "сохранено "
+        + (prof.saved_at || "").slice(0, 19).replace("T", " ");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       alert("Не сохранилось: " + e.message);

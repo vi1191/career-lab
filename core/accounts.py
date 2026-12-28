@@ -25,6 +25,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from core import db
+from core import disposable
 
 ITERATIONS = 200_000
 SESSION_DAYS = 30
@@ -53,6 +54,12 @@ def check_email(email: str) -> str | None:
         return "почта слишком длинная"
     if not RE_EMAIL.match(email):
         return "почта выглядит неправильно — нужен вид имя@сайт.ру"
+    # Одноразовый ящик не подтверждает ничего: код уходит на адрес, который
+    # создан минуту назад и через час недоступен. Проверка здесь, а не в
+    # интерфейсе: галочку в браузере можно не отправить.
+    if disposable.is_disposable(email):
+        return ("укажите постоянную почту: на одноразовый ящик приходит код "
+                "подтверждения, а войти в аккаунт потом нужно с этой же почты")
     return None
 
 
@@ -86,6 +93,13 @@ PARENT_CONSENT_AGE = 14
 # поменять здесь, она же проверяется и в браузере, и на сервере.
 MIN_AGE = 6
 MAX_AGE = 110
+
+# Пороги пометки подозрительности в реестре подтверждений (см.
+# `email_suspicious`). Это метка для человека в консоли, а не отказ в доступе:
+# у семьи может быть два-три аккаунта с одним адресом родителя, и класс за
+# одним NAT даёт один IP на много адресов.
+EMAIL_SHARED_ACCOUNTS = 3
+EMAIL_SHARED_IP_ADDRESSES = 3
 
 
 def check_birth_date(value: str) -> str | None:
@@ -627,7 +641,7 @@ def create_email_code(user_id: int) -> str | None:
         return None
     code = _new_4digit()
     now = _now()
-    expires = (datetime.now() + timedelta(hours=PARENT_CODE_HOURS)
+    expires = (datetime.now() + timedelta(minutes=PARENT_CODE_MINUTES)
                ).strftime("%Y-%m-%dT%H:%M:%S")
     conn = db._connect()
     # Прежний код гасим: новая отправка не должна конфликтовать со старой.
@@ -848,7 +862,11 @@ def mark_renewal_reminded(user_id: int, until: str) -> None:
 # подделать чужую половину: ребёнок не видит почту родителя, родитель — почту
 # ребёнка. Оба кода одноразовые и живут сутки.
 
-PARENT_CODE_HOURS = 24
+# Код живёт 15 минут, а не сутки. Сутки — это окно, в котором украденное
+# письмо остаётся полезным, и время, за которое код успевают «разблокировать»
+# чужим человеком. Письмо приходит сразу, 15 минут на ввод хватает; не успел
+# — кнопка «отправить заново» (у неё свой лимит, см. `send_wait`).
+PARENT_CODE_MINUTES = 15
 
 
 def _hash_parent_code(user_id: int, code: str, kind: str) -> str:
@@ -880,7 +898,7 @@ def create_parent_codes(user_id: int) -> dict | None:
     child_code = _new_4digit()
     parent_code = _new_4digit()
     now = _now()
-    expires = (datetime.now() + timedelta(hours=PARENT_CODE_HOURS)
+    expires = (datetime.now() + timedelta(minutes=PARENT_CODE_MINUTES)
                ).strftime("%Y-%m-%dT%H:%M:%S")
     conn = db._connect()
     # Прежние коды гасим: новая отправка не должна конфликтовать со старой.
@@ -910,6 +928,11 @@ def set_parent_email(user_id: int, email: str) -> bool:
     local, _, domain = value.partition("@")
     if not local or "." not in domain:
         return False
+    # Адрес проверяется строже, чем в `check_email`: он пишется в уже
+    # существующий аккаунт, и одноразовый ящик здесь обесценил бы уже
+    # выданное согласие родителя.
+    if disposable.is_disposable(value):
+        return False
     conn = db._connect()
     row = conn.execute("SELECT parent_confirmed_at FROM users WHERE id=?",
                        (user_id,)).fetchone()
@@ -922,6 +945,151 @@ def set_parent_email(user_id: int, email: str) -> bool:
     conn.execute("UPDATE parent_codes SET parent_email=? WHERE user_id=?",
                  (value, user_id))
     return True
+
+
+# -------------------------------------------------- память подтверждений
+#
+# Подтверждение привязано к паре (аккаунт, адрес, назначение), а не к
+# аккаунту целиком: у одного человека два назначения — своя почта и согласие
+# родителя, — и подтверждение одного не должно стирать другое.
+#
+# Адрес НЕ уникален: у семьи один ящик родителя на нескольких детей, и это
+# норма. Поэтому в реестре строка на каждую отправку, а «сколько детей на
+# адресе» считается группировкой (см. `email_registry`), а не проверкой
+# «свободен ли адрес».
+#
+# Между аккаунтами память НЕ переносится: другой аккаунт с тем же адресом
+# подтверждает заново. Иначе чужой человек, знающий адрес семьи, получил бы
+# доступ, назвав его при регистрации.
+
+def remember_code(user_id: int, email: str, purpose: str,
+                  ip: str = "") -> None:
+    """Отметить отправку письма с кодом: пара (аккаунт, адрес, назначение).
+
+    Вызывается при отправке, а не при подтверждении: если письмо не дошло,
+    в реестре видно, что попытка была. `purpose` — "child" (своя почта) или
+    "parent" (согласие родителя).
+    """
+    addr = (email or "").strip().lower()[:120]
+    if not addr:
+        return
+    conn = db._connect()
+    conn.execute(
+        """INSERT INTO email_confirmations
+           (token, user_id, email, purpose, ip, created_at, confirmed_at)
+           VALUES (?,?,?,?,?,?,NULL)""",
+        (f"{user_id}:{purpose}:{secrets.token_hex(8)}", user_id, addr,
+         purpose[:10], (ip or "")[:45], _now()))
+
+
+def pair_confirmed(user_id: int, email: str, purpose: str) -> bool:
+    """Подтверждалась ли эта пара (аккаунт, адрес, назначение) раньше.
+
+    Нужно, чтобы повторная отправка не отправлялась: подтвердил — и код на
+    тот же адрес снова не уходит, даже если интерфейс зовёт её ещё раз.
+    """
+    addr = (email or "").strip().lower()[:120]
+    if not addr:
+        return False
+    conn = db._connect()
+    row = conn.execute(
+        "SELECT 1 FROM email_confirmations WHERE user_id=? AND email=? "
+        "AND purpose=? AND confirmed_at IS NOT NULL LIMIT 1",
+        (user_id, addr, purpose)).fetchone()
+    return bool(row)
+
+
+def confirm_pair(user_id: int, email: str, purpose: str) -> None:
+    """Отметить последнюю неотмеченную отправку на эту пару как подтверждённую."""
+    addr = (email or "").strip().lower()[:120]
+    if not addr:
+        return
+    conn = db._connect()
+    conn.execute(
+        """UPDATE email_confirmations SET confirmed_at=?
+           WHERE user_id=? AND email=? AND purpose=? AND confirmed_at IS NULL""",
+        (_now(), user_id, addr, purpose))
+
+
+def email_registry(limit: int = 200) -> list[dict]:
+    """Реестр подтверждений для консоли, сгруппированный по адресу.
+
+    Порядок — по последнему подтверждению (сначала свежие), внутри адреса —
+    от старшего аккаунта. Родителю с двумя детьми видно обе строки под одним
+    адресом, и это не повод для тревоги: так и задумано.
+    """
+    conn = db._connect()
+    # Сортировка — по времени; колонки `id` в таблице нет (ключ — token).
+    rows = conn.execute(
+        """SELECT email, user_id, purpose, ip, created_at, confirmed_at,
+                  (SELECT email FROM users u WHERE u.id = ec.user_id) AS account,
+                  (SELECT name FROM users u WHERE u.id = ec.user_id) AS who,
+                  (SELECT birth_date FROM users u WHERE u.id = ec.user_id) AS birth
+           FROM email_confirmations ec
+           ORDER BY COALESCE(confirmed_at, created_at) DESC, email
+           LIMIT ?""", (int(limit),)).fetchall()
+    out = []
+    for r in rows:
+        out.append({
+            "email": r["email"],
+            "account": r["account"] or "",
+            "who": r["who"] or "",
+            "birth_date": r["birth"] or "",
+            "purpose": r["purpose"] or "child",
+            "ip": r["ip"] or "",
+            "created_at": r["created_at"],
+            "confirmed_at": r["confirmed_at"] or "",
+        })
+    return out
+
+
+def email_by_address() -> list[dict]:
+    """Сводка по адресам: сколько аккаунтов, когда подтверждено, с какого IP.
+
+    Один адрес на нескольких детей — обычная ситуация, поэтому число
+    аккаунтов показывается, а не считается нарушением. Подозрительным оно
+    становится только вместе с других признаками (см. `email_suspicious`).
+    """
+    conn = db._connect()
+    rows = conn.execute(
+        """SELECT email, COUNT(*) AS sends, COUNT(DISTINCT user_id) AS accounts,
+                  SUM(CASE WHEN confirmed_at IS NULL THEN 1 ELSE 0 END) AS pending,
+                  MAX(COALESCE(confirmed_at, created_at)) AS last_at,
+                  GROUP_CONCAT(DISTINCT purpose) AS purposes
+           FROM email_confirmations GROUP BY email
+           ORDER BY last_at DESC""").fetchall()
+    return [{"email": r["email"], "sends": int(r["sends"]),
+             "accounts": int(r["accounts"]), "pending": int(r["pending"]),
+             "last_at": r["last_at"], "purposes": r["purposes"] or ""}
+            for r in rows]
+
+
+def email_suspicious() -> list[dict]:
+    """Пометка подозрительности, не блокировка.
+
+    Два признака, оба — поведенческие, ни один не запрещён сам по себе:
+    один адрес на трёх и более аккаунтов, и один IP на три и более разных
+    адреса. Школьный класс за одним NAT даёт второй признак сам по себе,
+    поэтому это метка для человека в консоли, а не отказ в доступе.
+    """
+    conn = db._connect()
+    out = []
+    for r in conn.execute(
+            """SELECT email, COUNT(DISTINCT user_id) AS accounts
+               FROM email_confirmations GROUP BY email
+               HAVING accounts >= ?""", (EMAIL_SHARED_ACCOUNTS,)):
+        out.append({"kind": "shared_address", "value": r["email"],
+                    "count": int(r["accounts"]),
+                    "note": f"{int(r['accounts'])} аккаунта на одном адресе"})
+    for r in conn.execute(
+            """SELECT ip, COUNT(DISTINCT email) AS addresses
+               FROM email_confirmations
+               WHERE ip IS NOT NULL AND ip != '' GROUP BY ip
+               HAVING addresses >= ?""", (EMAIL_SHARED_IP_ADDRESSES,)):
+        out.append({"kind": "shared_ip", "value": r["ip"],
+                    "count": int(r["addresses"]),
+                    "note": f"{int(r['addresses'])} адреса с одного IP"})
+    return out
 
 
 def _check_code(user_id: int, code: str, kind: str) -> dict | None:
@@ -942,7 +1110,9 @@ def _check_code(user_id: int, code: str, kind: str) -> dict | None:
     if not stored:
         # Этот код уже использован (поле очищено) — повторно не принимаем.
         return None
-    if stored != _hash_parent_code(user_id, code, kind):
+    # Сравнение через compare_digest: `!=` на строках выходит раньше на
+    # первом несовпавшем символе, и время ответа выдаёт начало кода.
+    if not hmac.compare_digest(stored, _hash_parent_code(user_id, code, kind)):
         return None
     return {"row": row}
 
@@ -957,14 +1127,13 @@ def verify_child_code(user_id: int, code: str) -> dict | None:
     # Почта ребёнка подтверждена; код ребёнка гасим (поле в NULL).
     conn.execute("UPDATE users SET email_confirmed_at=? WHERE id=?",
                  (now, user_id))
-    conn.execute(
-        """INSERT OR IGNORE INTO email_confirmations
-           (token, user_id, email, created_at, confirmed_at)
-           VALUES (?,?,?,?,?)""",
-        (f"auto-{user_id}", user_id,
-         (by_id(user_id) or {}).get("email") or "", now, now))
+    # Строку в реестре не создаём: она написана при отправке письма
+    # (`remember_code`), здесь её только отмечают как подтверждённую. Иначе
+    # на одно подтверждение приходило бы две строки — «отправка» и «автомат»
+    # со старым токеном `auto-<id>`.
     conn.execute("UPDATE parent_codes SET child_code_hash=NULL WHERE user_id=?",
                  (user_id,))
+    confirm_pair(user_id, (by_id(user_id) or {}).get("email") or "", "child")
     _cleanup_codes(user_id)
     return {"kind": "child", "confirmed_at": now}
 
@@ -980,6 +1149,7 @@ def verify_parent_code(user_id: int, code: str) -> dict | None:
                  (now, user_id))
     conn.execute("UPDATE parent_codes SET parent_code_hash=NULL WHERE user_id=?",
                  (user_id,))
+    confirm_pair(user_id, res["row"]["parent_email"], "parent")
     _cleanup_codes(user_id)
     return {"kind": "parent", "parent_email": res["row"]["parent_email"],
             "confirmed_at": now}
@@ -1266,12 +1436,51 @@ _LOCK = threading.Lock()
 LOCK_SECONDS = 5 * 60
 MAX_TRIES = 20
 
-# Ввод кодов подтверждения (4 цифры). Код живёт сутки, и без лимита его
-# можно перебрать: 10 000 вариантов — это часы, а не века. Порог строже,
-# чем у пароля, но честному человеку его хватает: 10 попыток за 15 минут —
-# это уже не опечатка, а подбор.
-CODE_MAX_TRIES = 10
-CODE_LOCK_SECONDS = 15 * 60
+# Ввод кодов подтверждения (4 цифры). Без лимита 10 000 вариантов перебирают
+# за часы. Порог — 5 неудач подряд: честный человек опечатывается раз-другой,
+# а подбор упирается сразу. Кулдаун час, а не 15 минут: лимит на перевыпуск
+# письма (3 в час) важнее лимита попыток, и короткий кулдаун обходился бы
+# кнопкой «отправить заново» — новый код, новый счётчик, и подбор продолжается.
+CODE_MAX_TRIES = 5
+CODE_COOLDOWN_SECONDS = 60 * 60
+
+
+def _code_key(user_id: int, kind: str, stored: str) -> str:
+    """Ключ счётчика неудач: привязан к отпечатку кода, а не к аккаунту.
+
+    Иначе пять опечаток закрывали бы ввод и для нового кода, который человек
+    получил только что. С отпечатком связка честная: перевыпуск письма даёт
+    новый отпечаток, а лимит отправки (3 письма в час на адрес) остаётся.
+    """
+    return f"code:{user_id}:{kind}:{stored[:16]}"
+
+
+def _code_stored(user_id: int, kind: str) -> str:
+    """Отпечаток живого кода нужного вида: "" — кода нет или он уже введён."""
+    conn = db._connect()
+    row = conn.execute("SELECT child_code_hash, parent_code_hash "
+                       "FROM parent_codes WHERE user_id=?",
+                       (user_id,)).fetchone()
+    if not row:
+        return ""
+    return row["child_code_hash" if kind == "child" else "parent_code_hash"] or ""
+
+
+def code_wait(user_id: int, kind: str) -> int:
+    """Секунды кулдауна ввода кода этого вида: 0 — можно пробовать."""
+    stored = _code_stored(user_id, kind)
+    if not stored:
+        return 0
+    return locked_out(_code_key(user_id, kind, stored),
+                      limit=CODE_MAX_TRIES, window=CODE_COOLDOWN_SECONDS)
+
+
+def note_code_attempt(user_id: int, kind: str, failed: bool) -> None:
+    """Учесть ввод кода. При успехе счётчик этого кода сбрасывается."""
+    stored = _code_stored(user_id, kind)
+    if not stored:
+        return
+    note_attempt(_code_key(user_id, kind, stored), failed=failed)
 
 
 def locked_out(key: str, limit: int = MAX_TRIES,
@@ -1296,9 +1505,39 @@ def note_attempt(key: str, failed: bool):
         # словарь растёт вечно: публичный сервер сканируют круглосуточно, и
         # каждый новый IP добавлял бы строку, которую никто не удалит.
         if len(_ATTEMPTS) > 500:
+            # Порог — самый длинный кулдаун (час), а не LOCK_SECONDS: иначе
+            # счётчик подбора кода стирался бы раньше, чем истекал кулдаун.
             for old in [k for k, v in _ATTEMPTS.items()
-                        if not v or now - v[-1] > LOCK_SECONDS]:
+                        if not v or now - v[-1] > CODE_COOLDOWN_SECONDS]:
                 _ATTEMPTS.pop(old, None)
+
+
+# Письма с кодами. Лимит нужен не только «чтобы не спамили»: без него кулдаун
+# за подбор кода обходится кнопкой «отправить заново» — каждый перевыпуск даёт
+# новый отпечаток и новый счётчик. Поэтому порог строже, чем у попыток ввода.
+SEND_MIN_GAP = 60          # один и тот же адрес — не чаще раза в минуту
+SEND_HOUR_LIMIT = 3        # писем на адрес в час
+SEND_HOUR_WINDOW = 60 * 60
+# По IP — щедро: школьный класс сидит за одним NAT, у мобильных операторов
+# CGNAT, у людей в VPN адреса общие. Строгий порог здесь закрывал бы детям
+# доступ, а не ботам.
+SEND_IP_HOUR_LIMIT = 30
+
+
+def rate_hit(key: str, limit: int, window: int) -> int:
+    """Учесть действие со своим порогом и окном. Секунды ожидания или 0.
+
+    Отличается от `hit` тем, что порог и окно передаются: лимиты писем
+    считаются по часам и по одному адресу, а не по общим 20 за 5 минут.
+    """
+    now = time.time()
+    with _LOCK:
+        tries = [t for t in _ATTEMPTS.get(key, []) if now - t < window]
+        tries.append(now)
+        _ATTEMPTS[key] = tries
+        if len(tries) <= limit:
+            return 0
+        return int(window - (now - tries[0])) + 1
 
 
 def hit(key: str) -> int:

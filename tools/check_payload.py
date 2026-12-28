@@ -16,6 +16,8 @@
      `SHORT_LIMIT`, полный — не режется; метки согласны с порогом.
   5. Сервер: `slim=1` даёт лёгкие строки, `agreement`/`agreement_low` есть
      в обычном и в групповом ответе; фронт рисует оговорку.
+  6. Элементы O*NET в карточке переведены: словарь покрывает всю базу,
+     подпись — «рус (англ)», заголовки блоков разведены с обязанностями.
 
 Запуск:
     python tools/check_payload.py
@@ -196,12 +198,64 @@ def check_api() -> None:
     check("profAgreementLow" in js, "фронт показывает оговорку при низкой согласованности")
 
 
+def check_onet_ru() -> None:
+    """6. Элементы O*NET в карточке — по-русски, с оригиналом в скобках.
+
+    Зачем. Деятельность и навыки приходят из базы Минтруда США по-английски,
+    и человек их не читает. Перевод ручной (`data/onet_ru.json`), поэтому за
+    ним надо следить: новый элемент базы без перевода молча остался бы
+    английским, а переименованный в базе — потерялся бы совсем.
+    """
+    ru = prof._load_onet_ru()
+    check(len(ru) >= 72, f"словарь перевода на месте ({len(ru)} элементов)")
+
+    # Покрытие: каждый элемент, который встречается в базе, переведён.
+    need: set[str] = set()
+    for row in prof._load_onet_extras().values():
+        for key in ("activities", "skills"):
+            need.update(row.get(key) or [])
+    missing = sorted(x for x in need if x not in ru)
+    check(not missing, f"все элементы базы переведены ({missing[:3]})")
+
+    # Форма подписи: русское и оригинал, оригинал не потерялся.
+    label = prof.onet_ru_label("Analyzing Data or Information")
+    check("Разбор данных" in label and "Analyzing Data or Information" in label,
+          f"подпись — «рус (англ)» ({label})")
+    check(prof.onet_ru_label("Не из базы") == "Не из базы",
+          "без перевода элемент отдаётся как есть, а не пропадает")
+
+    # Дерево профессии отдаёт переведённые список и навыки. Профессия берётся
+    # та, у которой данные O*NET действительно есть: у профессий без
+    # `onet_code` дерева занятий в карточке нет по устройству.
+    with_data = next((p["name"] for p in prof.PROFESSIONS
+                      if (prof.onet_extras(p["name"]) or {}).get("activities")), None)
+    check(with_data is not None, "есть профессии с деятельностью из O*NET")
+    tree = prof.tree_for(with_data) if with_data else None
+    check(tree is not None, "дерево профессии строится")
+    if tree:
+        items = (tree.get("activities") or []) + (tree.get("skills") or [])
+        check(bool(items), "в дереве есть деятельность и навыки")
+        untranslated = [x for x in items if not any(
+            x.endswith(f" ({en})") or x == en for en in ru)]
+        check(not untranslated,
+              f"в дереве нет непокрытых переводом элементов ({untranslated[:2]})")
+
+    # Заголовки в карточке разведены с блоком обязанностей: «каждый день»
+    # остаётся за обязанностями из каталога, база говорит про состав работы.
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    check("Что делать каждый день" not in js,
+          "заголовок «Что делать каждый день» переформулирован")
+    check("Из чего состоит работа" in js and "Что нужно уметь" in js,
+          "новые заголовки блоков O*NET на месте")
+
+
 def main() -> int:
     check_slim_fields()
     check_card_details()
     check_size()
     check_agreement_rule()
     check_api()
+    check_onet_ru()
     return summary("пейлоад подбора и согласованность в выдаче")
 
 

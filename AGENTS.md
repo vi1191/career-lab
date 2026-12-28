@@ -63,6 +63,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Переключатель «как читать» профессии (по дате / с тестами) | `web/app.js` (`paintProfToggle`, `profTestsParam`, `profileHasTests`, `profileHasInterests` — подсказка про RIASEC), разметка — `web/index.html` (`#profModeToggle`), выбор — `localStorage` (`careerlab.profTests`) |
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
+| Сравнение «без тестов / с тестами» в портрете: обе стороны и таблица дельт | `core/portrait.py` (`_compare_pair`, `_compare_rows`, `COMPARE_MOVED`, `COMPARE_STRONG`); проверка — `tools/check_compare.py` |
 | Вкладка «Портрет»: раскладка групп (один поток с якорными чипами на всех экранах) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «Матрица судьбы и профессия» (SEO, адрес `/matrica-professii`) | `web/matrica-professii.html` — таблица 22 арканов — сильные стороны — направления — примеры профессий; стили — `web/style.css` (`.arcTable`), аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
@@ -83,17 +84,21 @@ run.bat                  # то же через pythonw (без окна кон�
 | Подача списка (П3 + П9): метка вместо процента, первый экран за кнопкой | `web/app.js` (`scoreLabel`, `PROF_PAGE`, `profShowAll`, `scoreSource`), стили — `web/style.css` (`.profLabel`, `.profMore`, `.profSource`); основание — замер `tools/check_match_stability.py`; проверка — `tools/check_list_ui.py` |
 | Парсинг O*NET Database 29.1 (Work Values, Context, Styles, Interests) | `tools/parse_onet.py`, `tools/map_onet_to_professions.py` |
 | Соседние профессии и навыки из O*NET (Related Occupations, Skills/Abilities/Knowledge/Work Activities) | генератор — `tools/add_onet_extras.py` (пишет `data/onet_extras.json`); чтение — `core/professions.py`, функции onet_extras и tree_for; карточка — `web/app.js` (соседние и навыки в дереве роста). Уровень входа (Job Zone) в карточку не отдаём (П15) — чужая мера, к расчёту не относится |
+| Перевод элементов O*NET в карточке (деятельность и навыки, 72 названия) | `core/professions.py` (`onet_ru_label`, `_load_onet_ru`) — подпись «рус (англ)», нет перевода отдаём как есть; словарь — `data/onet_ru.json` (ручной, генератора нет); заголовки блоков — `web/app.js`, «Из чего состоит работа» и «Что нужно уметь»; проверка — `tools/check_payload.py` |
 | Профессии из O*NET сверх ручного каталога (549 шт., `name_en`, `onet_code`) | `core/_professions_onet.py` (генерируется `tools/add_onet_professions.py`); оси — ridge-регрессия по 83 признакам O*NET (227 кодов с ручными осями), RIASEC — напрямую из Interests (OI); в `data/profession_conditions_mapped.json` записи `matched: "direct"` |
 | Паспорт смысла символов (смысл → оси → «почему»: 22 аркана, 12 знаков, 8 фаз Луны, 8 планет, 12 животных, 5 стихий, 2 полярности, 4 сезона, 11 чисел имени) | `core/symbols.py`; срез осей в `core/traits.py` (ARCANA_TRAITS, SIGN_TRAITS, MOON_PHASE_TRAITS, PLANET_TRAITS, ANIMAL_TRAITS, ELEMENT_TRAITS, YINYANG_TRAITS, SEASON_TRAITS, NAME_NUMBER_TRAITS), имя и подпись в `core/birth.py` (ARCANA), подводки портрета в `core/portrait.py` (ZODIAC_LEAD, ANIMAL_LEAD), тексты в `core/glossary.py`; проверка — `tools/check_symbols.py` |
 | Бланки и скоринг тестов | `core/tests.py`, `web/tests.js` |
 | Сброс результата теста (пересдача без старого снимка) | `app.py` (`POST /api/profiles/<id>/tests` с `null`), кнопка — `web/tests.js` (`resetTest`) |
-| Профессии (1129, 21 направление, дерево) | `core/professions.py` (`match`, `match_by_name`, `conditions_detail`, `tree_for`), `core/_professions_gen.py`, `core/_professions_onet.py` |
+| Профессии (1134, 21 направление, дерево) | `core/professions.py` (`match`, `match_by_name`, `conditions_detail`, `tree_for`), `core/_professions_gen.py`, `core/_professions_onet.py` |
 | Города, координаты, часовой пояс | `core/place.py` (справочник `CITIES` важнее `data/cities.json`) |
 | Имена, нумерология | `core/name.py` |
 | Справочник подсказок (116 текстов) | `core/glossary.py` |
 | Короткие выводы по слоям анкеты (матрица, небо, имя) — один текст для вкладки «Профиль» и для Word | `core/readings.py` (`build`); поле readings в анкете — `core/profile.py`, досчёт при чтении — `app.py`, печать в выгрузке — `core/exporter.py`, на экране — `web/app.js` и его renderMatrix / renderSky / renderName, стили — `web/style.css` |
 | База SQLite (WAL, соединение на поток) | `core/db.py`, обёртка — `core/storage.py` |
 | Аккаунты, сессии, роли, согласия, связь семьи | `core/accounts.py` |
+| Реестр писем с кодами подтверждения (пара аккаунт+адрес+назначение, IP заявки) | `core/accounts.py` (`remember_code`, `confirm_pair`, `pair_confirmed`, `email_registry`, `email_by_address`, `email_suspicious`); endpoint — `/api/admin/emails` |
+| Блок «Почты подтверждений» в консоли владельца (вкладка «Люди», второй блок) | `web/admin.js` (`loadEmails`, `renderEmails`, `purposeLabel`), разметка — `web/admin.html` (`#mailTable`, `#mailSearch`) |
+| Одноразовые почтовые домены (блок-лист, 75 доменов + поддомены) | `core/disposable.py` (`is_disposable`, `domain_of`, `DOMAINS`); вызывается из `check_email` и `set_parent_email` в `core/accounts.py` |
 | Письма (коды, приглашения, напоминания) | `core/mailer.py` |
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
 | Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
@@ -107,7 +112,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Внешние кабинеты в консоли (кэш, фоновое обновление) | `core/ext.py` (`register`, `read`, `wake`, `refresh`, `start_scheduler`) |
 | Кабинет провайдера сервера (Beget) в консоли | `core/beget.py` (`snapshot`, `account_info`, `configured`), `web/admin.js` — `loadBeget`, `renderBeget` |
 | Кэш расчётов (портрет, типология) | `core/cache.py` |
-| Экспорт в Word/Excel | `core/exporter.py` |
+| Экспорт в Word/Excel | `core/exporter.py`; логотип в шапке docx — `web/img/logo-mark.png`; кнопка «Скачать Word» внизу портрета — `web/app.js`, стили — `web/style.css`; проверка — `tools/check_export.py` |
 | Резервные копии | `core/backup.py` |
 | Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html`; ранняя вкладка до первой отрисовки — `web/early.js` (в `<head>`, снимается в `paintView`) |
 | Аккаунт, тарифы, оплата (блок входа и тарифы в левой колонке) | `web/account.js` (`window.Account`) |
@@ -115,9 +120,11 @@ run.bat                  # то же через pythonw (без окна кон�
 | Хостинг (служба, nginx, установщик) | `deploy/`, инструкция — `deploy/README.md` |
 | Деплой с Windows одной командой | `deploy/deploy.ps1` |
 | Знак и логотип сайта (PNG/ICO из исходника) | `tools/make_logo.py`, файлы — `web/img/` |
+| Витринные снимки гостя и лендинга (пересъёмка после правок UI) | `tools/make_demo_shots.py`, кадры — `web/img/demo-portrait.jpg` и `web/img/demo-professions.jpg` |
+| Перевод интерфейса, волна 7 | `web/i18n.js` — модуль, `web/locales/ru.json` — словари ru/en/zh, проверка покрытия — `tools/check_i18n.py` |
 | Каркас наборов проверок | `tools/_harness.py` (порт, улики), запуск всех — `tools/check_all.py` |
 | Перепись обязанностей: откуда наборы, сколько беспризорных | `tools/role_audit.py` (`--list` — имена по направлениям); поле источника — `duties_source` в `_merge_catalog` |
-| Черновики новых ключей ролей и путей (обязанности, вход и рост) | `tools/make_role_drafts.py` — обязанности (волны 1–6 вставлены), `tools/make_path_drafts.py` — вход и рост (волны 1–6 вставлены, путь по роли закрывает все 1129); колонка регрессии обязательна, в каталог ничего не пишут |
+| Черновики новых ключей ролей и путей (обязанности, вход и рост) | `tools/make_role_drafts.py` — обязанности (волны 1–6 вставлены), `tools/make_path_drafts.py` — вход и рост (волны 1–6 вставлены, путь по роли закрывает все 1134); колонка регрессии обязательна, в каталог ничего не пишут |
 
 ## Ключевые функции (точки входа)
 
@@ -130,28 +137,29 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/work_conditions.py` | `build_conditions` (вектор 12 шкал условий: якоря Шейна + Big Five + матрица судьбы + **все 12 домов** (`HOUSE_WEIGHTS`, whole sign) + планета в своём доме + управители домов 1/2/6/7/10 (`HOUSE_RULERS`) + ретроградность + аспекты 12 точек карты (Солнце, Луна, ASC, MC + 8 планет) + фаза Луны + животное + стихия + инь/ян + сезон + свёрнутое число имени), `matched_scales` (сколько из 12 шкал совпало у человека и профессии — описание среды в карточке, в процент подбора условия не входят), `CONDITION_MATCH_DIFF` (порог 15 баллов), `_asc_unstable` (ASC у границы знака → вес личного слоя вдвое меньше) |
 | `core/profile.py` | `build` (сборка профиля), `validate` (валидация входа), `recompute_traits` (пересчёт traits по текущим весам слоёв для миграции старых анкет; если в старой анкете нет планет/сезона — добирает небо, и всегда пересчитывает китайский год по времени и поясу) |
 | `core/traits.py` | `build_traits` (12 осей; `agreement` — разброс с учётом весов слоёв; один тест интересов на человека — первый из riasec, riasec_k1, riasec_k2, riasec_k0), `TRAITS_VERSION` (метка формулы весов, согласованности и паспорта смысла — по ней миграция пересчитывает старые анкеты), `bigfive_to_axes`, `riasec_to_axes`, `layer_name` (метка слоя для текста: «riasec» → «интересы RIASEC»), `arcana_strengths` (топ-3 сильные стороны аркана — те же, что в таблице `/matrica-professii`), `arcana_directions`/`ARCANA_DIRECTIONS` и `arcana_professions`/`ARCANA_PROFESSIONS` (направления и примеры профессий аркана — те же колонки, что в таблице; карточка вкладки «Матрица» показывает их прямо в карточке, перехода на страницу нет; проверка `check_arcana_link.py` сверяет словари со строками таблицы); `ARCANA_TRAITS`, `SIGN_TRAITS`, `MOON_PHASE_TRAITS`, `PLANET_TRAITS`, `ANIMAL_TRAITS`, `ELEMENT_TRAITS`, `YINYANG_TRAITS`, `SEASON_TRAITS`, `NAME_NUMBER_TRAITS` — срез осей из паспорта смысла (`core/symbols.py`); `planet_sign_axes` (планета в знаке: 70% стиль знака + 30% тема планеты), `PLANET_WEIGHT` (вес слоя планет — 0.25, чтобы восемь планет не размывали форму профиля), `aspect_axes` (аспекты карты → оси, вес `ASPECT_WEIGHT` 0.15), `learning_to_axes` (обучаемость: точность → learning и detail, скорость → autonomy), `HOUR_BRANCH_WEIGHT` (вес слоя «час» — 0.10) |
-| `core/portrait.py` | `build` (секции портрета; раздел «Первый шаг» приходит из `core/steps.py`); `_weekly_actions` и `ACTION_TEXT` («что попробовать»: 4–5 шагов по отклонению осей от личного среднего, фраза ссылается на ось и на число) |
+| `core/portrait.py` | `build` (секции портрета; раздел «Первый шаг» приходит из `core/steps.py`; в ответе всегда `pair` и `compare` — обе стороны сравнения «без тестов / с тестами» считаются одним вызовом, переключателя у портрета нет); `_weekly_actions` и `ACTION_TEXT` («что попробовать»: 4–5 шагов по отклонению осей от личного среднего, фраза ссылается на ось и на число); `_compare_pair` (`pair` + `compare`), `_compare_rows` (12 осей в порядке `core/traits.AXES` и строки смысла), `COMPARE_MOVED` (порог «ось сдвинулась», 4 балла), `COMPARE_STRONG` (порог «тест спорит с датой рождения»), `TEST_TITLES` / `TEST_GIVES` (названия тестов и что каждый даёт), `COMPARE_TESTS` (какие тесты обещаем в «чего не хватает») |
 | `core/steps.py` | `build` («первый шаг» по возрасту: школьнику — попробовать, взрослому — переложить опыт; возраст — горизонт, а не фильтр, в расчёте не участвует), `PORTABLE` (что переносится из опыта — по осям), `YEAR_NOTE` (что решает год у школьника) |
 | `core/readings.py` | `build` (короткие личные выводы по слоям: матрица — центр, комфорт, занятость; небо — Солнце и Луна; имя — этимология и число имени; смыслы берутся из паспорта `core/symbols.py`, второго набора фраз у проекта нет) |
 | `core/forecast.py` | `build` (прогноз на дату) |
 | `core/typology.py` | `signals`, `build` («темп и сила»); `KID_STEPS` (шаги школьнику — их же показывает «первый шаг»); `_mean` не отбрасывает ноль (0 — настоящее значение шкалы, а не пропуск) |
 | `core/space.py` | `scene` (планеты и горизонт; имя фазы Луны — из `core.birth.moon_phase_name`) |
 | `core/cosmos.py` | `cosmos` (payload вкладки «Космос»; у гостя без анкеты `birth.now` и `fire: None` — «небо сейчас» без метки «Вы родились здесь») |
-| `core/professions.py` | `_role_key` (ключ роли по названию — тот же порядок «уточняющий, потом общий», что и в `_role_duties`); `group_of` (каноническое имя группы профессии), `profession_groups` (список групп дублей), `group_matches` (свёртка подбора: группа = лучший член, число членов и разброс процента); `match` (подбор с процентом; в записи поле group; `with_tests=False` — чтение «по дате рождения», по символам, без тестов; условия работы в процент не входят; уровень входа (Job Zone) не отдаём — П15), `directions_match` (направления по типовому вектору `DIRECTION_AXES` — ответ первого уровня), `directions_divergence` (расхождение «дата против ответов»: None без тестов и при совпавших топ-3, иначе лидеры и тройки обоих чтений с текстом), `match_response` (сколько строк отдавать и с какой оговоркой: при `agreement` ниже `AGREEMENT_LOW` лёгкий список режется до `SHORT_LIMIT`), `agreement_of` (согласованность слоёв того же чтения), `LIST_FIELDS` (поля лёгкой строки списка; `match` с `slim=True` отдаёт только их — 1161 КБ → 269 КБ на весь каталог), `match_by_name`, `tree_for` (плюс соседние профессии и навыки из O*NET), `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC (`_profile_riasec` — только тест интересов, без теста возвращает None, тогда `_match_scores` считает итог только по осям); `AXES_WEIGHT` (веса осей: шесть осей из `AXIS_TO_RIASEC` — 2, остальные — 1) и `RIASEC_WEIGHT` (доля теста интересов в итоговом проценте); `_fill_axes` — дополняет оси профессии недостающими из базового профиля направления (`DIRECTION_AXES`), точечные правки — `AXIS_OVERRIDES`; `_fill_riasec` — дополняет неполный RIASEC профессии из осей до шести шкал (единое правило для всего каталога); `_centered_cos` сравнивает форму по заполненным осям профессии (П14: стороны косинуса, не зависящие от человека — среднее профессии, центрированный вектор, норма и штраф — готовятся один раз на профессию в `_prep_profession`/`_prep_side`, среднее человека — `_weighted_mean` один раз на подбор; `_code_to_name` кэшируется в `_CODE_TO_NAME` — раньше перестраивался на каждую профессию со списком соседей, и это был главный тормоз полного подбора; порядок вычислений сохранён, проценты совпадают байт-в-байт); `count_phrase` — число каталога со склонением («1129 профессий») для подстановки в тексты страниц; `PROF_MERGES` — слияние дублей каталога в канонические имена; `ROLE_DUTIES` (803 ключей → 5 обязанностей) и `ROLE_PATHS` (812 ключей → вход и рост) — обязанности и карьерный путь по **роли** из названия, `_role_hit` ищет ключ по границе слова (ключ с «+» — и после дефиса), `ROLE_BROAD_KEYS` — общие ключи, которые срабатывают только без уточняющего, `_role_duties` / `_profession_path` — выбор роли, а `DUTIES_BY_DIRECTION` остаётся шаблоном только если роли нет |
+| `core/professions.py` | `_role_key` (ключ роли по названию — тот же порядок «уточняющий, потом общий», что и в `_role_duties`); `group_of` (каноническое имя группы профессии), `profession_groups` (список групп дублей), `group_matches` (свёртка подбора: группа = лучший член, число членов и разброс процента); `match` (подбор с процентом; в записи поле group; `with_tests=False` — чтение «по дате рождения», по символам, без тестов; условия работы в процент не входят; уровень входа (Job Zone) не отдаём — П15), `directions_match` (направления по типовому вектору `DIRECTION_AXES` — ответ первого уровня), `directions_divergence` (расхождение «дата против ответов»: None без тестов и при совпавших топ-3, иначе лидеры и тройки обоих чтений с текстом), `match_response` (сколько строк отдавать и с какой оговоркой: при `agreement` ниже `AGREEMENT_LOW` лёгкий список режется до `SHORT_LIMIT`), `agreement_of` (согласованность слоёв того же чтения), `LIST_FIELDS` (поля лёгкой строки списка; `match` с `slim=True` отдаёт только их — 1161 КБ → 269 КБ на весь каталог), `match_by_name`, `tree_for` (плюс соседние профессии, навыки и деятельность из O*NET), `onet_ru_label` (название элемента O*NET по-русски с оригиналом в скобках; словарь — `data/onet_ru.json`, нет перевода — отдаём как есть), `get_directions`; `_profile_axes` / `_profile_riasec` — откуда берутся оси и RIASEC (`_profile_riasec` — только тест интересов, без теста возвращает None, тогда `_match_scores` считает итог только по осям); `AXES_WEIGHT` (веса осей: шесть осей из `AXIS_TO_RIASEC` — 2, остальные — 1) и `RIASEC_WEIGHT` (доля теста интересов в итоговом проценте); `_fill_axes` — дополняет оси профессии недостающими из базового профиля направления (`DIRECTION_AXES`), точечные правки — `AXIS_OVERRIDES`; `_fill_riasec` — дополняет неполный RIASEC профессии из осей до шести шкал (единое правило для всего каталога); `_centered_cos` сравнивает форму по заполненным осям профессии (П14: стороны косинуса, не зависящие от человека — среднее профессии, центрированный вектор, норма и штраф — готовятся один раз на профессию в `_prep_profession`/`_prep_side`, среднее человека — `_weighted_mean` один раз на подбор; `_code_to_name` кэшируется в `_CODE_TO_NAME` — раньше перестраивался на каждую профессию со списком соседей, и это был главный тормоз полного подбора; порядок вычислений сохранён, проценты совпадают байт-в-байт); `count_phrase` — число каталога со склонением («1134 профессии») для подстановки в тексты страниц; `PROF_MERGES` — слияние дублей каталога в канонические имена; `ROLE_DUTIES` (808 ключей → 5 обязанностей) и `ROLE_PATHS` (817 ключей → вход и рост) — обязанности и карьерный путь по **роли** из названия, `_role_hit` ищет ключ по границе слова (ключ с «+» — и после дефиса), `ROLE_BROAD_KEYS` — общие ключи, которые срабатывают только без уточняющего, `_role_duties` / `_profession_path` — выбор роли, а `DUTIES_BY_DIRECTION` остаётся шаблоном только если роли нет |
 | `core/tests.py` | `bank` (бланки, включая младший набор riasec_k0 для 1–4 класса), `score_bank`, `decode`, `rescore_learning` (пересчёт сохранённой обучаемости по новой формуле скорости для миграции) |
 | `core/place.py` | `resolve` (город → координаты), `historical_utc` |
-| `core/db.py` | `init`, `close_thread` (закрыть соединение этого потока), `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша), `slots_used` / `use_slot` / `reset_slots` (счётчик созданных анкет: удаление место не возвращает) |
+| `core/db.py` | `init`, `close_thread` (закрыть соединение этого потока), `save_profile`, `list_profiles`, `profile_version` (отметка изменения анкеты — часть ключа кэша; `now` даёт метку с миллисекундами: анкета и сохранённый тест попадают в одну секунду, и ключ был бы одинаковым), `slots_used` / `use_slot` / `reset_slots` (счётчик созданных анкет: удаление место не возвращает) |
 | `core/storage.py` | `migrate_legacy` (перенос старых анкет), `migrate_traits` (пересчёт traits анкет, сохранённых по старой формуле весов слоёв, и сохранённой обучаемости по новой формуле скорости; идемпотентна — сверяется с `traits.TRAITS_VERSION`) |
-| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan` (сбрасывает счётчик анкет), `upgrade_plan` (доплата без продления срока), `slots_used`, `use_slot`, `set_birth_date` (дата рождения фиксируется один раз), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit`; связь аккаунтов: `family_invite` (только родитель; ребёнок, подключённый к семье, приглашать не может), `family_accept`, `family_decline`, `family_links_count` (предел `FAMILY_MAX_LINKS`), `family_state`, `family_children`, `family_can_view`, `family_unlink` |
-| `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` |
+| `core/accounts.py` | `register`, `authenticate`, `access_state`; тариф и согласие: `grant_plan` (сбрасывает счётчик анкет), `upgrade_plan` (доплата без продления срока), `slots_used`, `use_slot`, `set_birth_date` (дата рождения фиксируется один раз), `set_parent_email`, `renewal_due`, `mark_renewal_reminded`, `locked_out` / `note_attempt` / `hit` / `rate_hit` (порог и окно свои — для лимитов писем); коды подтверждения: `code_wait` / `note_code_attempt` (счётчик привязан к отпечатку кода, `CODE_MAX_TRIES` 5, кулдаун `CODE_COOLDOWN_SECONDS` час), `PARENT_CODE_MINUTES` (код живёт 15 минут), `remember_code` / `confirm_pair` / `pair_confirmed` (реестр пар аккаунт+адрес+назначение), `email_registry` / `email_by_address` / `email_suspicious` (консоль); связь аккаунтов: `family_invite` (только родитель; ребёнок, подключённый к семье, приглашать не может), `family_accept`, `family_decline`, `family_links_count` (предел `FAMILY_MAX_LINKS`), `family_state`, `family_children`, `family_can_view`, `family_unlink` |
+| `core/disposable.py` | `is_disposable` (одноразовый ящик: домен из `DOMAINS` или его поддомен), `domain_of`, `DOMAINS` (75 доменов; список статический — сторонних сервисов в приложении нет) |
+| `core/api_auth.py` | `handle` (все `/api/auth/*`), `send_email_code`, `send_parent_code` (пишут реестр и принимают IP), `_mail_wait` / `_mail_error` (лимиты писем: адрес не чаще раза в минуту, 3 в час на адрес, 30 в час на IP) |
 | `core/billing.py` | `price`, `upgrade_price` (разница adult → family), `create` (`amount`, `upgrade`, пометка тестового заказа при `KL_TEST_PRICE`), `find_order`, `attach_payment` (номер платежа к заказу), `mark_paid`, `read_all` (все заказы за всё время), `latest_state` (последнее состояние каждого заказа); комиссия: `fee_rate` (ставка из файла `fees.json` в папке данных), `set_fee_rate`, `fee_of` (округление вверх до рубля), `net_of` («на руки») |
 | `core/visitors.py` | `build` (сводная таблица посетителей: аккаунты + гости, клики, оплаты, тип человек/бот/ИИ), `KIND_LABELS` |
 | `core/analytics.py` | `record` (событие visit/tab/test/click/buy_click/pay/signup/export с ip, ua, uid, utm, ref), `read_all` (все события), `ua_kind` (бот/ИИ/человек), `summary` (с `campaigns`) |
 | `core/audience.py` | `summary` (взрослые и дети раздельно, регистрации по дням, взрослые без оплаты), `LOW_CONVERSION` (порог тревоги) |
 | `core/alerts.py` | `expiring`, `abandoned`, `alerts` (включая тревогу «взрослые приходят, но не платят»), `feed`, `overview` (деньги с комиссией, `audience`) |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
-| `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты |
-| `core/exporter.py` | `to_docx` (Word: разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы) |
+| `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты (сейчас 8: портрет стал отдавать обе стороны сравнения «без тестов / с тестами») |
+| `core/exporter.py` | `to_docx` (Word: логотип в шапке, разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы); `_logo_bytes` / `_png_size` (логотип и его размеры без Pillow), `_drawing` (`wp:inline` с размерами в EMU), `_zip_add` (фиксированная дата записи — тот же профиль даёт тот же файл); проверка — `tools/check_export.py` |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `core/ext.py` | `register` (источник + период), `read` / `write` (снимок и запись: ошибка не стирает прошлые данные), `wake` (попросить обновление — из обработчика запроса в сеть не ходим), `due` (пора ли обновлять), `refresh`, `start_scheduler` (фоновый поток; его `loop` и есть обновление источников) |
 | `core/beget.py` | `snapshot` (снимок кабинета для консоли: тариф, цена, баланс, диск, сервер), `account_info` (запрос getAccountInfo), `configured` (ключи на месте), `FIELDS` (что отдаём наружу) |
@@ -167,11 +175,11 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait` (один поток на всех экранах, якорные чипы, «Откуда это» и дисклеймер в конце), `renderPortraitSection`, `renderPortraitDetails` (стрелка «Откуда это» + разделы разбора расхождений), `renderPortraitDiff`, `renderPortraitActions`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf` |
+| Портрет и типология | `renderPortrait` (один поток на всех экранах, якорные чипы, «Откуда это» и дисклеймер в конце), `renderPortraitSection`, `renderPortraitDetails` (стрелка «Откуда это» + разделы разбора расхождений), `renderPortraitCompare` (таблица «без тестов / с тестами»: 12 осей в фиксированном порядке, сдвиг и словесная метка, строки смысла, свёртка «показать все 12», список «чего ещё не хватает»), `renderPortraitActions`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf`; кнопка «Скачать Word» (`#ptExpDocx`) рисуется в самом конце `renderPortrait` — выгрузка рядом с тем, что человек дочитал |
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `clearViewParams` (стереть `?show=`/`?spaceArc=` из адреса после применения), `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderProfDirections` (блок «Твои направления»: полоса оценки направления + 3 примера профессии; плашка расхождения чтений `profDirSplit`), `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `profWorkHtml` (навыки и деятельность из O*NET в дереве), `loadProfConditions` (блок «Условия работы» в карточке: «совпало N из 12 шкал»), `renderProfMatches` (строка списка: словесная метка `scoreLabel` вместо процента, `PROF_PAGE` — первый экран, `profShowAll` — полный каталог за кнопкой), `scoreLabel` (пороги меток по шкале похожести), `scoreSource` («из чего сложилось» в карточке: доли формы и интересов), `groupProfMatches` (сворачивает дубли по полю `group`: карточка с «N названий одной профессии»), `loadProfCard` (детали карточки из `/api/professions/compare`: список приходит лёгким, `slim=1`), `clearProfCardCache` (кэш деталей живёт до смены анкеты или режима чтения), `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать»), `scrollToProfResults` (Enter в поиске опускает экран к первому результату) |
+| Профессии | `initProfessions`, `filterProfessions`, `renderProfDirections` (блок «Твои направления»: полоса оценки направления + 3 примера профессии; плашка расхождения чтений `profDirSplit`), `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `profWorkHtml` (блоки «Из чего состоит работа» и «Что нужно уметь»: деятельность и навыки из O*NET, названия по-русски с оригиналом; заголовки разведены с обязанностями из каталога), `loadProfConditions` (блок «Условия работы» в карточке: «совпало N из 12 шкал»), `renderProfMatches` (строка списка: словесная метка `scoreLabel` вместо процента, `PROF_PAGE` — первый экран, `profShowAll` — полный каталог за кнопкой), `scoreLabel` (пороги меток по шкале похожести), `scoreSource` («из чего сложилось» в карточке: доли формы и интересов), `groupProfMatches` (сворачивает дубли по полю `group`: карточка с «N названий одной профессии»), `loadProfCard` (детали карточки из `/api/professions/compare`: список приходит лёгким, `slim=1`), `clearProfCardCache` (кэш деталей живёт до смены анкеты или режима чтения), `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать»), `scrollToProfResults` (Enter в поиске опускает экран к первому результату) |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -198,6 +206,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
 | Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit` |
+| Почты подтверждений (вкладка «Люди», второй блок) | `loadEmails`, `renderEmails`, `purposeLabel` (своя почта / согласие родителя); данные — `/api/admin/emails` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 
@@ -316,7 +325,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 
 ```
 .venv\Scripts\python.exe tools\check_upgrade.py        # доплата adult → family, напоминание о продлении
-.venv\Scripts\python.exe tools\check_parent_email.py   # смена почты родителя, лимит подбора кодов
+.venv\Scripts\python.exe tools\check_parent_email.py   # смена почты родителя, лимит подбора кодов (5 попыток, час), лимит перевыпуска письма, реестр пар аккаунт+адрес, одноразовые домены
 .venv\Scripts\python.exe tools\check_kid_tests.py      # наборы по возрасту, карточки 1–4 класса
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
@@ -329,6 +338,8 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_steps.py           # первый шаг по возрасту (школьнику — попробовать, взрослому — переложить опыт), «что попробовать» (4–5 шагов от осей) и расхождение «дата против ответов»
 .venv\Scripts\python.exe tools\check_payload.py        # лёгкий список профессий (slim) и оговорка при расхождении слоёв
 .venv\Scripts\python.exe tools\check_list_ui.py        # подача списка: метки вместо процентов, первый экран, «из чего сложилось»
+.venv\Scripts\python.exe tools\check_compare.py        # сравнение «без тестов / с тестами» в портрете: обе стороны, дельты по осям, строки смысла
+.venv\Scripts\python.exe tools\check_export.py         # выгрузка: пакет docx/xlsx (части, XML, связи, Content_Types), логотип, детерминизм, кнопка внизу портрета
 .venv\Scripts\python.exe tools\check_alerts.py         # первый экран консоли: тревоги, истекающие тарифы, заказы
 .venv\Scripts\python.exe tools\check_payments.py       # разбор вебхука, комиссия и тестовые платежи, события воронки
 .venv\Scripts\python.exe tools\check_beget.py          # кабинет Beget: тариф, цена, баланс, диск, сверка цены
@@ -358,7 +369,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Колесо матрицы статично: за секунду покоя ни одной перерисовки (флаг `dirty`).
 - В свёртке матрицы складываются **уже свёрнутые** числа; вычитания 22 нет.
 - Обязанности и карьерный путь в карточке профессии берутся **по роли из
-  названия**, а не по направлению: `ROLE_DUTIES` / `ROLE_PATHS` (803 и 812
+  названия**, а не по направлению: `ROLE_DUTIES` / `ROLE_PATHS` (808 и 817
   ключей) важнее `DUTIES_BY_DIRECTION`. Причина: один управленческий набор
   стоял у 85 разных профессий — «Event-менеджер» и «Начальник рудника»
   рассказывали одно и то же, а у «Телохранителя» и «Оператора аттракциона»
@@ -374,16 +385,19 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   «врач» — «врача-кардиолога». Уточняющий ключ пишите **фразой из названия**
   («геолог / горный инженер», а не «геолог»), иначе он перехватит смежную
   роль. Новая профессия с новой ролью — добавьте строку в `ROLE_DUTIES` /
-  `ROLE_PATHS`, иначе сработает шаблон направления. Сейчас на 1129 профессий
-  658 разных наборов обязанностей (было 67).
+  `ROLE_PATHS`, иначе сработает шаблон направления. Пять сценческих ролей
+  (юморист, клоун, озвучание, фокусник, каскадёр) добавлены вручную: O*NET-кода
+  у них нет, поэтому блока занятий в карточке нет — как у «Актёра» и «Художника»,
+  а векторы осей написаны по смыслу роли, а не шаблоном направления.
+  Сейчас на 1134 профессии 663 разных наборов обязанностей (было 67).
   **Запасной вариант остаётся**: профессия без ключа в `ROLE_DUTIES` берёт
   обязанности из записи направления (`DUTIES_BY_DIRECTION`), а профессия без
   ключа в `ROLE_PATHS` — рост по формуле названия («Младший X → Старший X →
   Руководитель направления»). Это принято как есть и описано в `ALGORITHM.md`;
   убирать запасной вариант без отдельного решения — значит оставить часть
   карточек пустыми. Сейчас шаблон направления не срабатывает ни на одной из
-  1129, но `DUTIES_BY_DIRECTION` не удалять: он нужен для новых записей
-  каталога. Сейчас путь по роли есть у всех 1129 профессий (812 ключей
+  1134, но `DUTIES_BY_DIRECTION` не удалять: он нужен для новых записей
+  каталога. Сейчас путь по роли есть у всех 1134 профессии (817 ключей
   `ROLE_PATHS`); формула осталась в `_profession_path` как запасной путь, но
   на текущем каталоге не срабатывает ни на одной.
   **Набор пишется по O*NET-профилю, а не по русскому названию**: перед
@@ -399,9 +413,9 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   такой сфере». Шаблон направления выдавать за описание конкретной работы
   нельзя, поэтому подпись одна для `catalog` и `direction`. Перепись —
   `tools/role_audit.py` (сколько в каждой группе, список беспризорных по
-  направлениям); сейчас `role` 1075, `catalog` 54 (у всех свои наборы),
+  направлениям); сейчас `role` 1080, `catalog` 54 (у всех свои наборы),
   `direction` 0 — шаблон направления больше не срабатывает ни на одной из
-  1129 (было 185; закрыты волны 1–6 — `tools/make_role_drafts.py --wave 1…6`).
+  1134 (было 185; закрыты волны 1–6 — `tools/make_role_drafts.py --wave 1…6`).
   Поле отдаётся в полном формате (`match`, `match_by_name`) и проверяется в
   `tools/check_payload.py`.
 - Условия работы (`core/work_conditions.py`) считаются по **всем 12 домам**, а
@@ -586,7 +600,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   запоминает их; кэш сбрасывается при смене анкеты и режима чтения
   (`clearProfCardCache`). Из списка убраны чипы топ-5 осей и подпись
   «оси=…% · ри=…%»: это требования профессии, им место в карточке.
-  **Время подбора не изменилось** (445 → ~430 мс) — это косинусы по 1129
+  **Время подбора не изменилось** (445 → ~430 мс) — это косинусы по 1134
   профессиям, а не JSON; экономия в трафике и памяти вкладки. Ускорение
   было бы только от кэша подбора (`core/cache.py`) — отдельное решение.
   **Согласованность слоёв видна в выдаче (П10).** `match_response` — одно
@@ -614,7 +628,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   кнопка «Показать все N». Раскрытие сбрасывается при смене анкеты,
   направления, поиска и режима чтения — «показать все» относилось к
   прежнему срезу. Проверка — `tools/check_list_ui.py`.
-  **Каталог заполнен до 12 осей у всех 1129 профессий:** `_fill_axes`
+  **Каталог заполнен до 12 осей у всех 1134 профессии:** `_fill_axes`
   при сборке каталога дополняет недостающие оси базовым профилем направления
   (`DIRECTION_AXES` — у стройки physical 70, у бухгалтерии detail 85, у
   соцработы empathy 85), а `AXIS_OVERRIDES` точечно правит явные ошибки
@@ -644,7 +658,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   (заполняет `_inject_prices`), а не числом: на `/kuda` число разойтись с
   витриной, особенно при `KL_TEST_PRICE=1`.
 - Число профессий в текстах страниц пишется меткой `__PROF_COUNT__`
-  («1129 профессий»), `__PROF_COUNT_DAT__` («…профессиям»),
+  («1134 профессии»), `__PROF_COUNT_DAT__` («…профессиям»),
   `__PROF_COUNT_INS__` («…профессиями») — подставляет `app.py` из
   `professions.count_phrase()`, а не цифрой в вёрстке: каталог правят
   (слияние дублей, новые роли), и зашитое число расходилось с тем, что
@@ -711,7 +725,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   эмпатия, физика, а не медицинский шаблон. При чистке каталога
   (`core/_professions_gen.py`) заодно разведены транспорт, рабочие, творческие
   и обслуживающие профессии — разные по смыслу роли больше не делят один
-  вектор. Сейчас у каждой из 1129 профессий свой вектор осей (было 306
+  вектор. Сейчас у каждой из 1134 профессии свой вектор осей (было 306
   уникальных на 645: 60 групп дублей держали 353 профессии на общих шаблонах).
 - В текстах сайта не объяснять человеку **вес слоёв** («тесты весят больше,
   символические — меньше», «научно не доказаны»): это информация для
@@ -736,8 +750,11 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 - Вкладка «Профессии» читается двумя способами и переключателем
   `#profModeToggle` (`paintProfToggle` в `web/app.js`): «по дате рождения»
   (`traits_base`) и «с учётом тестов» (по умолчанию). Выбор живёт в
-  `localStorage` (`careerlab.profTests`), как режим портрета
-  (`careerlab.portraitTests`). Параметр `tests=0/1` принимают
+  `localStorage` (`careerlab.profTests`). Переключателя у портрета больше
+  нет: его текст всегда по дате рождения, а обе стороны сравнения
+  «без тестов / с тестами» показывает таблица внутри портрета (`compare`
+  в ответе, `renderPortraitCompare`; `tests=0/1` сервер по-прежнему
+  принимает). Параметр `tests=0/1` принимают
   `/api/professions/match` и `/api/professions/compare` (по умолчанию 1,
   решает `_wants_tests` в `app.py`); без теста интересов кнопка «с тестами»
   выключена с подсказкой — остальные тесты лишь слегка корректируют оси, и два

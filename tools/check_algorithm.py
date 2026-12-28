@@ -44,19 +44,19 @@ def main() -> int:
     import core.typology as typology
 
     # 1. Каталог и словари ролей — те числа, которые названы в документе.
-    check("1129 профессий" in flat,
-          f"в документе 1129 профессий (в коде {len(prof.PROFESSIONS)})")
-    check(len(prof.PROFESSIONS) == 1129,
-          f"каталог всё ещё 1129 (стало {len(prof.PROFESSIONS)}) — правьте ALGORITHM.md")
+    check("1134 профессии" in flat,
+          f"в документе 1134 профессии (в коде {len(prof.PROFESSIONS)})")
+    check(len(prof.PROFESSIONS) == 1134,
+          f"каталог всё ещё 1134 (стало {len(prof.PROFESSIONS)}) — правьте ALGORITHM.md")
     check(len(prof.get_directions()) == 21,
           f"направлений 21 (стало {len(prof.get_directions())})")
-    check("803 ключей" in flat and len(prof.ROLE_DUTIES) == 803,
-          f"ролевых ключей обязанностей 803 (стало {len(prof.ROLE_DUTIES)})")
-    check("812 ключей" in flat and len(prof.ROLE_PATHS) == 812,
-          f"ключей роста 812 (стало {len(prof.ROLE_PATHS)})")
+    check("808 ключей" in flat and len(prof.ROLE_DUTIES) == 808,
+          f"ролевых ключей обязанностей 808 (стало {len(prof.ROLE_DUTIES)})")
+    check("817 ключей" in flat and len(prof.ROLE_PATHS) == 817,
+          f"ключей роста 817 (стало {len(prof.ROLE_PATHS)})")
     distinct = len({tuple(p.get("duties", [])) for p in prof.PROFESSIONS})
-    check("658 разных наборов" in flat and distinct == 658,
-          f"разных наборов обязанностей 658 (стало {distinct})")
+    check("663 разных наборов" in flat and distinct == 663,
+          f"разных наборов обязанностей 663 (стало {distinct})")
 
     # 2. Данные O*NET.
     path = ROOT / "data" / "onet_extras.json"

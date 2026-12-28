@@ -174,7 +174,6 @@ def main() -> int:
             # Seeded профиль с данными для вкладки Космос.
             ctx.add_init_script(
                 "localStorage.setItem('careerlab.profile', 'aleksey-1989-11-18');"
-                "localStorage.setItem('careerlab.portraitTests', '0');"
             )
             page = ctx.new_page()
             page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}")
