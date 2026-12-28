@@ -218,13 +218,77 @@ def check_xlsx(p: dict) -> None:
     _package("xlsx", blob, XLSX_PARTS)
 
 
+def check_brief(p: dict) -> None:
+    """Выжимка на одну страницу: качества плюс и минус, без метода и цифр.
+
+    Отдельная проверка нужна потому, что выжимка собирается из тех же
+    расчётов, что и полный портрет, но режется по длине: если обрезка
+    сломается, человек получит «одну страницу», которая на деле растянется
+    на четыре, и это заметят только при печати.
+    """
+    blob = exporter.to_brief(p)
+    check(len(blob) > 8000, f"выжимка собирается ({len(blob)} байт)")
+    _package("brief", blob, DOCX_PARTS)
+
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        doc = z.read("word/document.xml").decode("utf-8")
+        plain = re.sub(r"<[^>]+>", "", doc)
+        pt = portrait.build(p)
+
+        # Плюс и минус — то, ради чего выжимку и берут.
+        check("СИЛЬНЫЕ СТОРОНЫ" in plain, "в выжимке есть блок сильных сторон")
+        check("ЧТО ЗАБИРАЕТ СИЛЫ" in plain,
+              "в выжимке есть блок «что забирает силы»")
+        check("Что помогает" in plain,
+              "минус сопровождается опорой «что помогает»")
+        for s in (pt.get("strengths") or [])[:2]:
+            check((s.get("label") or "") in plain,
+                  f"в выжимке есть сильная сторона «{s.get('label')}»")
+
+        # Чего в выжимке быть не должно: метод, приложение с цифрами,
+        # разбор расхождений. Это содержимое полного портрета.
+        for banned in ("ОТКУДА ДАННЫЕ", "ПРИЛОЖЕНИЕ", "КАК ЭТО ПОСЧИТАНО"):
+            check(banned not in plain,
+                  f"в выжимке нет блока «{banned}»: он остаётся в полном портрете")
+
+        # Одна страница: считаем не байты, а строки текста — по ним видно,
+        # вырвалась ли выжимка за лист. Полный портрет в 3–4 раза длиннее.
+        lines = [t for t in re.findall(r"<w:t[^>]*>(.*?)</w:t>", doc, re.S)
+                 if t.strip()]
+        chars = len(" ".join(lines))
+        full = exporter.to_docx(p)
+        with zipfile.ZipFile(io.BytesIO(full)) as zf:
+            full_chars = len(" ".join(
+                t for t in re.findall(
+                    r"<w:t[^>]*>(.*?)</w:t>",
+                    zf.read("word/document.xml").decode("utf-8"), re.S)
+                if t.strip()))
+        check(chars < 4000, f"выжимка короткая ({chars} знаков текста)")
+        check(full_chars and chars < full_chars // 2,
+              f"выжимка минимум вдвое короче полного портрета "
+              f"({chars} против {full_chars})")
+        # Колонтитул без номера страницы: одна страница, «страница 1» шумит.
+        footer = z.read("word/footer1.xml").decode("utf-8")
+        check("PAGE" not in footer, "в выжимке нет номера страницы")
+
+    # Тот же профиль — та же выжимка: расчёт детерминированный.
+    check(exporter.to_brief(p) == blob, "тот же профиль — та же выжимка")
+    made = exporter.build(p, "brief")
+    check(made and made[1] == "docx", "выжимка отдаётся как docx (fmt=brief)")
+
+
 def check_button() -> None:
     """Кнопка «Скачать Word» внизу портрета: человек дочитал и забирает
-    разбор с собой, а не ищет выгрузку в блоке «Данные и удаление»."""
+    разбор с собой, а не ищет выгрузку в блоке «Данные и удаление».
+
+    Кнопок две: выжимка (её берут чаще) и полный портрет.
+    """
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     check("id = \"ptExpDocx\"" in js or 'id = "ptExpDocx"' in js
           or "ptExpDocx" in js, "кнопка Word есть в конце портрета")
     check("ptExport" in js, "блок кнопки вынесен в отдельную карточку")
+    check("fmt=brief" in js, "кнопка выжимки просит fmt=brief")
+    check("ptExpBrief" in js, "у кнопки выжимки есть свой id")
     css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
     check(".ptExport" in css, "у блока кнопки есть стили")
 
@@ -232,6 +296,7 @@ def check_button() -> None:
 def main() -> int:
     p = build(ADULT)
     check_docx(p)
+    check_brief(p)
     check_xlsx(p)
     check_button()
     return summary("выгрузка в Word и Excel")

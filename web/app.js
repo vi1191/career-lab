@@ -571,14 +571,13 @@ function mcell(label, a, pointKey) {
 function renderMatrix(matrix, rd) {
   const el = card("Матрица судьбы", "12 чисел");
 
-  // Сначала «что это и зачем» и вывод: сетка чисел без них читается как
-  // шифр — человек не знает, какие точки вообще смотреть и чем они нужны.
+  // Сразу вывод: на какие точки смотреть и чем они нужны. Сетка чисел без
+  // него читается как шифр. Предисловие «что это и зачем» убрано по решению
+  // владельца — оно повторяло то же, только длиннее.
   const about = document.createElement("div");
   about.className = "blockAbout";
   about.innerHTML =
-    "<b>Что это.</b> Матрица судьбы раскладывает дату рождения на числа и " +
-    "называет каждое арканом — так в этом методе описывают, что человеку " +
-    "дано и на что опираться. Смотри на <b>центр</b> (главный способ " +
+    "Смотри на <b>центр</b> (главный способ " +
     "действовать), <b>комфорт</b> (где тебе легче) и <b>занятость</b> (что " +
     "приносит дело); остальные точки — оттенки. Числа считаются только по " +
     "дате, поэтому у людей с одной датой они одинаковые: это не тест и не " +
@@ -731,7 +730,7 @@ function renderChinese(c) {
   const plain = document.createElement("div");
   plain.className = "chPlain";
   plain.innerHTML =
-    `<b>Если коротко:</b> по китайскому календарю ты родился в год ` +
+    `по китайскому календарю ты родился в год ` +
     `<b>${esc(c.animal)}</b>, стихия года — <b>${esc(c.element)}</b> ` +
     `(${esc(c.yin_yang)}-полярность). ` +
     (an && an.short ? `Животное года — это про поведение: <i>${esc(an.short)}</i> ` : "") +
@@ -1098,10 +1097,6 @@ let portraitCache = { key: "", data: null };
 let typologyCache = { key: "", data: null };
 let typologyLoading = "";
 
-// Подсветка активного чипа оглавления: наблюдатель один на сессию, перед
-// новой перерисовкой портрета старый снимается с наблюдения.
-let ptNavObserver = null;
-
 // Сбросить кэш портрета/типологии (после сохранения тестов, смены анкеты).
 function invalidatePortraitCache() {
   portraitCache = { key: "", data: null };
@@ -1181,12 +1176,10 @@ function renderPortrait(pt) {
     if (cmp) c.appendChild(cmp);
   }
 
-  // --- навигация по группам ---
-  // Разложив разделы по ключу group, получаем три смысловых блока.
-  // Портрет идёт одним потоком на всех экранах, а оглавление — якорные
-  // чипы: клик прокручивает к группе и подсвечивает её, контент не
-  // подменяется. Раньше на телефоне те же кнопки переключали контент, и
-  // одинаковая на вид навигация вела по-разному.
+  // --- навигация по группам убрана по решению владельца ---
+  // Кнопки «Кто ты / Энергия и люди / Тесты и направления» только занимали
+  // место: поток и так идёт сверху вниз, а заголовки групп остаются внутри
+  // него. Портрет — один поток на всех экранах, без якорей и подсветки.
   const byGroup = {};
   for (const s of pt.sections) {
     const gk = s.group || "self";
@@ -1201,44 +1194,15 @@ function renderPortrait(pt) {
   const groups = PT_GROUPS.filter((g) =>
     g.id === "self" || g.id === "career" || (byGroup[g.id] || []).length);
 
-  const nav = document.createElement("nav");
-  nav.className = "ptNav ptJump";
-  nav.setAttribute("aria-label", "Разделы портрета");
-
-  // На телефоне чипы прокручиваются вбок; стрелка «ещё» подсказывает, что
-  // справа есть продолжение, и исчезает, когда до конца докрутили.
-  const more = document.createElement("div");
-  more.className = "ptNavMore";
-  more.setAttribute("aria-hidden", "true");
-  more.textContent = "›";
-  const navWrap = document.createElement("div");
-  navWrap.className = "ptNavWrap";
-  navWrap.appendChild(nav);
-  navWrap.appendChild(more);
-  c.appendChild(navWrap);
-
   const stream = document.createElement("div");
   stream.className = "ptStream";
-  const targets = {};
-  const tabs = [];
 
   groups.forEach((grp) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "ptTab";
-    b.id = "ptTab-" + grp.id;
-    b.dataset.group = grp.id;
-    b.title = grp.hint;
-    b.innerHTML = `<span class="ptTabLabel">${esc(grp.label)}</span>`;
-    nav.appendChild(b);
-    tabs.push(b);
-
     const sec = document.createElement("section");
     sec.className = "ptGrp";
     sec.id = "ptGrp-" + grp.id;
 
-    // Подпись группы: тонкий надзаголовок с линией. Полной подписи
-    // (label + hint) больше нет — она дублировала кнопку оглавления.
+    // Подпись группы: тонкий надзаголовок с линией.
     const cap = document.createElement("h4");
     cap.className = "ptGroupHead";
     cap.textContent = grp.label;
@@ -1266,49 +1230,8 @@ function renderPortrait(pt) {
     }
 
     stream.appendChild(sec);
-    targets[grp.id] = sec;
   });
   c.appendChild(stream);
-
-  // Переход к группе — прокрутка к якорю.
-  const gotoGroup = (id) => {
-    const el = targets[id];
-    if (!el) return;
-    const bar = document.querySelector(".topbar");
-    const offset = (bar ? bar.offsetHeight : 0) + nav.offsetHeight + 12;
-    const y = el.getBoundingClientRect().top + window.scrollY - offset;
-    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
-  };
-  tabs.forEach((b) => { b.onclick = () => gotoGroup(b.dataset.group); });
-
-  // Активный чип — тот, чья группа сейчас у верха экрана: человек листает
-  // длинный поток и должен видеть, где он.
-  const paint = (id) => {
-    tabs.forEach((b) => {
-      const on = b.dataset.group === id;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-    });
-  };
-  paint(groups[0].id);
-  if (window.IntersectionObserver) {
-    if (ptNavObserver) ptNavObserver.disconnect();
-    ptNavObserver = new IntersectionObserver((entries) => {
-      entries.forEach((en) => {
-        if (en.isIntersecting) paint(en.target.id.replace("ptGrp-", ""));
-      });
-    }, { rootMargin: "-25% 0px -65% 0px" });
-    groups.forEach((g) => ptNavObserver.observe(targets[g.id]));
-  }
-
-  const paintMore = () => {
-    const overflow = nav.scrollWidth - nav.clientWidth;
-    const left = nav.scrollLeft;
-    more.hidden = overflow <= 2 || left >= overflow - 4;
-  };
-  nav.addEventListener("scroll", paintMore, { passive: true });
-  window.addEventListener("resize", paintMore);
-  requestAnimationFrame(paintMore);
 
   // --- «Откуда это» и дисклеймер: в самом конце ---
   // Группы «Откуда данные» больше нет: это про метод, а не про человека.
@@ -1336,14 +1259,25 @@ function renderPortrait(pt) {
     exp.className = "card ptExport";
     const note = document.createElement("p");
     note.className = "muted";
-    note.textContent = "Тот же текст, что выше, — в Word: его удобно "
-      + "распечатать или показать родителям и психологу.";
+    note.textContent = "Выжимка — одна страница: качества, темп и первый "
+      + "шаг, её удобно распечатать. Полный портрет — тот же текст, что "
+      + "выше, с разбором каждого раздела.";
     exp.appendChild(note);
+    // Выжимка идёт первой: её берут чаще, и она короче. Полный портрет —
+    // рядом, но второй кнопкой, чтобы выбор был виден сразу.
+    const brief = document.createElement("button");
+    brief.type = "button";
+    brief.className = "ghost";
+    brief.id = "ptExpBrief";
+    brief.textContent = "Скачать выжимку (1 страница)";
+    brief.onclick = () => download(
+      `/api/profiles/${state.profileId}/export?fmt=brief`);
+    exp.appendChild(brief);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ghost";
     btn.id = "ptExpDocx";
-    btn.textContent = "Скачать Word";
+    btn.textContent = "Скачать полный портрет";
     btn.onclick = () => download(
       `/api/profiles/${state.profileId}/export?fmt=docx`);
     exp.appendChild(btn);
@@ -1352,13 +1286,19 @@ function renderPortrait(pt) {
 }
 
 // Таблица «без тестов / с тестами» — то, что заменило переключатель
-// режима и блок «что изменили тесты». Строки осей — в фиксированном
-// порядке (сервер отдаёт их в порядке core.traits.AXES, чтобы после теста
-// строки не перескакивали). Три состояния ячейки: «нет теста» (правая
-// колонка пустая — тест ещё не пройден), «совпало» (сдвиг меньше порога)
-// и сдвиг с меткой «заметно» / «сильно». Сверху — какие тесты учтены,
-// ниже — чего не хватает; строки смысла (согласованность, направления,
-// обучаемость) идут в той же таблице.
+// режима и блок «что изменили тесты». Владелец не понял её с первого раза,
+// поэтому она переписана как ответ на вопрос «что добавили тесты»:
+// заголовки колонок словами («Качество / По дате / С тестами / Что
+// изменилось»), пояснение объясняет, что колонки — одно и то же качество
+// в двух чтениях, и строки отсортированы по силе сдвига: сначала то, что
+// тесты изменили сильнее всего. Слово «ось» в подписях убрано — это
+// внутреннее имя, человек читает «качество».
+//
+// Три состояния ячейки: «нет теста» (правая колонка пустая — тест ещё не
+// пройден), «совпало» (сдвиг меньше порога) и сдвиг с меткой «заметно» /
+// «сильно». Сверху — какие тесты учтены, ниже — чего не хватает; строки
+// смысла (согласованность, направления, обучаемость) идут в той же
+// таблице и не сортируются.
 function renderPortraitCompare(cmp) {
   const rows = (cmp && cmp.rows) || [];
   if (!rows.length) return null;
@@ -1373,18 +1313,20 @@ function renderPortraitCompare(cmp) {
 
   const t = document.createElement("h4");
   t.className = "ptSectionTitle";
-  t.textContent = "Без тестов / с тестами";
+  t.textContent = "Что добавили тесты";
   el.appendChild(t);
 
   const lead = document.createElement("p");
   lead.className = "muted ptCompareLead";
   lead.textContent = used.length
-    ? "Слева профиль по дате рождения, справа — он же с твоими тестами. " +
-      "Тесты не переписывают профиль, а уточняют его: видно, насколько " +
-      "сдвинулась каждая ось."
-    : "Слева профиль по дате рождения, справа пока пусто. Пройди тест — " +
-      "и он появится в правой колонке: видно будет, насколько тест " +
-      "сдвинул каждую ось.";
+    ? "Одни и те же 12 качеств, измеренные дважды. Слева — по дате рождения " +
+      "и имени, справа — то же самое плюс твои ответы в тестах. " +
+      "В «Сдвиге» видно, насколько сильно тесты изменили оценку: если " +
+      "написано «совпало», тесты подтвердили дату; если «+12 заметно» — " +
+      "тесты говорят о тебе больше, чем дата."
+    : "Здесь сравниваются два чтения одного профиля: по дате рождения и " +
+      "с твоими ответами в тестах. Пройди тест — и в правой колонке " +
+      "появится, насколько сильно он сдвинул каждую оценку.";
   el.appendChild(lead);
 
   const usedLine = document.createElement("div");
@@ -1397,9 +1339,14 @@ function renderPortraitCompare(cmp) {
   const table = document.createElement("table");
   table.className = "ptCompareTable";
   table.innerHTML =
-    "<thead><tr><th>Ось</th><th>Без тестов</th><th>С тестами</th>" +
-    "<th>Сдвиг</th></tr></thead>";
+    "<thead><tr><th>Качество</th><th>По дате</th><th>С тестами</th>" +
+    "<th>Что изменилось</th></tr></thead>";
   const tb = document.createElement("tbody");
+
+  // Сначала то, что тесты сдвинули сильнее всего: таблица отвечает на
+  // вопрос «что тесты добавили», а не «вот 12 чисел рядом».
+  const shiftOf = (r) => (r.state === "no_test" ? -1 : Math.abs(r.delta));
+  axes.sort((a, b) => shiftOf(b) - shiftOf(a));
 
   // Слово вместо голого числа: «совпало» / «заметно» / «сильно» — порог
   // тот же, что на сервере (COMPARE_MOVED = 4, COMPARE_STRONG = 10).
@@ -1415,7 +1362,7 @@ function renderPortraitCompare(cmp) {
     return `<td class="ptCmpShift ${r.state}"><b>${deltaTxt(r)}</b> ${stateWord(r)}</td>`;
   };
 
-  // Свёртка: на первом экране — половина осей, остальные по кнопке.
+  // Свёртка: на первом экране — половина качеств, остальные по кнопке.
   // Строки смысла не сворачиваются: их всего четыре.
   const hiddenFrom = 6;
   const hiddenRows = [];
@@ -1465,12 +1412,12 @@ function renderPortraitCompare(cmp) {
     const more = document.createElement("button");
     more.type = "button";
     more.className = "ptCompareMore";
-    more.textContent = `Показать все ${axes.length} осей`;
+    more.textContent = `Показать все ${axes.length} качеств`;
     more.onclick = () => {
       const open = more.dataset.open === "1";
       hiddenRows.forEach((tr) => tr.classList.toggle("ptCmpFold", open));
       more.dataset.open = open ? "" : "1";
-      more.textContent = open ? `Показать все ${axes.length} осей` : "Свернуть";
+      more.textContent = open ? `Показать все ${axes.length} качеств` : "Свернуть";
     };
     el.appendChild(more);
   }

@@ -150,6 +150,13 @@ _C_LINE = "CBD5E1"
 _C_SHADE = "EFF6FF"
 _C_CALL = "F0F9FF"
 
+# Краткая выжимка: фиолетовый — фирменный цвет приложения (тема на сайте
+# тёмная, здесь тот же акцент на белом). Плюс и минус различаются цветом:
+# зелёный — сильные стороны, оранжевый — то, что забирает силы.
+_C_BRAND = "6D5BD0"
+_C_BRAND_SOFT = "F3F1FF"
+_C_WARM = "C2410C"
+
 _TAG_RE = re.compile(r"<(/?)(b|strong|span)([^>]*)>", re.IGNORECASE)
 
 _MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня",
@@ -206,7 +213,7 @@ def _logo_bytes() -> bytes:
         return b""
 
 
-def _drawing(data: bytes, doc_pr: int = 1) -> str:
+def _drawing(data: bytes, doc_pr: int = 1, height_emu: int = 0) -> str:
     """Картинка, прибитая к абзацу (`wp:inline`).
 
     Порядок элементов внутри `wp:inline` задаёт схема OOXML, а не вкус:
@@ -217,8 +224,10 @@ def _drawing(data: bytes, doc_pr: int = 1) -> str:
     w_px, h_px = _png_size(data)
     if not (w_px and h_px):
         return ""
-    cx = round(_LOGO_H_EMU * w_px / h_px)
-    cy = _LOGO_H_EMU
+    # В выжимке знак меньше: она держится на тексте, а шапка не должна
+    # съедать строку, которая нужна качеству.
+    cy = height_emu or _LOGO_H_EMU
+    cx = round(cy * w_px / h_px)
     return (
         "<w:r><w:drawing>"
         f'<wp:inline distT="0" distB="0" distL="0" distR="0">'
@@ -261,6 +270,10 @@ def _run(text: str, style: str = "", size: int = 20) -> str:
         props += f'<w:color w:val="{_C_GREEN}"/>'
     elif style == "a":
         props += f'<w:color w:val="{_C_ACCENT}"/>'
+    elif style == "v":
+        props += f'<w:color w:val="{_C_BRAND}"/>'
+    elif style == "w":
+        props += f'<w:color w:val="{_C_WARM}"/>'
     if size:
         props += f'<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>'
     rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
@@ -625,6 +638,34 @@ def to_docx(prof: dict) -> bytes:
              + datetime.now().strftime("%d.%m.%Y %H:%M"), "m", 16),
         before=200, after=0))
 
+    footer = _footer_xml(name, page=True)
+    return _pack(body, footer, logo,
+                 margins='w:top="1134" w:right="850" w:bottom="1134" '
+                         'w:left="1134" ')
+
+
+def _footer_xml(name: str, page: bool = True) -> str:
+    """Колонтитул. В полном документе номер страницы нужен (документ длинный),
+    в выжимке он не нужен: одна страница, и «страница 1 из 1» только шумит."""
+    num = ('<w:fldSimple w:instr=" PAGE "><w:r><w:rPr>'
+           '<w:sz w:val="15"/><w:color w:val="' + _C_MUTED + '"/></w:rPr>'
+           '<w:t>1</w:t></w:r></w:fldSimple>' if page else "")
+    sep = _run("  ·  ", "m", 15) if page else ""
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="center"/>'
+        '<w:spacing w:before="0" w:after="0"/></w:pPr>'
+        + _run(f"{name} · Career Lab · kariernayalab.ru", "m", 15)
+        + sep + num
+        + "</w:p></w:ftr>")
+
+
+def _pack(body: list, footer: str, logo: bytes, margins: str) -> bytes:
+    """Собрать .docx из готовых абзацев, колонтитула и логотипа.
+
+    Обвязка OOXML одинакова для полного портрета и для краткой выжимки,
+    поэтому живёт здесь: разойтись версий пакета друг с другом нельзя.
+    """
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<w:document {_NS}><w:body>'
@@ -632,22 +673,9 @@ def to_docx(prof: dict) -> bytes:
         # footerReference обязан идти первым в sectPr — так требует схема.
         + '<w:sectPr><w:footerReference w:type="default" r:id="rId1"/>'
           '<w:pgSz w:w="11906" w:h="16838"/>'
-          '<w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1134" '
+          f'<w:pgMar {margins}'
           'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
           "</w:body></w:document>")
-
-    # Колонтитул: документ длинный, без номера страницы его неудобно
-    # распечатать и неудобно обсуждать («на пятой странице»).
-    footer = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="center"/>'
-        '<w:spacing w:before="0" w:after="0"/></w:pPr>'
-        + _run(f"{name} · Career Lab · kariernayalab.ru", "m", 15)
-        + _run("  ·  ", "m", 15)
-        + '<w:fldSimple w:instr=" PAGE "><w:r><w:rPr>'
-          '<w:sz w:val="15"/><w:color w:val="' + _C_MUTED + '"/></w:rPr>'
-          '<w:t>1</w:t></w:r></w:fldSimple>'
-        + "</w:p></w:ftr>")
 
     # Пункт про png появляется только если картинка действительно внутри:
     # Default Extension без файла — это тоже ошибка пакета, Word
@@ -700,6 +728,200 @@ def to_docx(prof: dict) -> bytes:
         if logo:
             _zip_add(z, _LOGO_PART, logo)
     return buf.getvalue()
+
+
+# ------------------------------------------------------- Word: выжимка
+
+_LOGO_H_EMU_BRIEF = 288000    # знак в выжимке: 0.8 см вместо 1.4
+
+# Сколько строк каждого блока попадает на страницу. Полный портрет может
+# быть длинным, выжимка — нет: как только блок перестаёт влезать, страница
+# перестаёт быть одной, и документ теряет смысл.
+_BRIEF_STRENGTHS = 4
+_BRIEF_RISKS = 3
+_BRIEF_PROF = 5
+_BRIEF_ACTIONS = 3
+
+
+def _brief_headline(text: str, name: str) -> str:
+    """Заголовок портрета без имени: в выжимке имя уже стоит в шапке.
+
+    `portrait.build` печатает «Валерий: главное в профиле — …». Дублировать
+    имя через строку после шапки нельзя — это повтор, а не акцент.
+    """
+    t = str(text or "").strip()
+    if name and t.startswith(name + ":"):
+        t = t[len(name) + 1:].lstrip()
+    return _first_letter_up(t)
+
+
+def _run_c(text: str, color: str, size: int = 19, bold: bool = False) -> str:
+    """Run с явным цветом: в выжимке цвет несёт роль блока, а не только вид."""
+    props = (f'<w:color w:val="{color}"/>'
+             f'<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>')
+    if bold:
+        props = "<w:b/>" + props
+    return (f"<w:r><w:rPr>{props}</w:rPr>"
+            f'<w:t xml:space="preserve">{_t(unescape(str(text)))}</w:t></w:r>')
+
+
+def _brief_block(title: str, color: str) -> str:
+    """Заголовок блока выжимки: цветная полоса слева и текст тем же цветом.
+
+    Цвет несёт смысл: фиолетовый — нейтральные блоки, зелёный — сильные
+    стороны, оранжевый — то, что забирает силы. На сайте те же роли играют
+    `.ptScore`, `.ptHelp` и метки, поэтому палитра намеренно из приложения.
+    """
+    return (
+        '<w:p><w:pPr>'
+        f'<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" '
+        f'w:color="{color}"/></w:pBdr>'
+        f'<w:shd w:val="clear" w:color="auto" w:fill="{_C_BRAND_SOFT}"/>'
+        '<w:spacing w:before="150" w:after="70" w:line="240" '
+        'w:lineRule="auto"/><w:ind w:left="90"/>'
+        '<w:keepNext/>'
+        '</w:pPr>'
+        + _run_c(title.upper(), color, 19, bold=True)
+        + "</w:p>")
+
+
+def _brief_line(label: str, value, text: str) -> str:
+    """Строка качества: «Лидерство и воля · 66 из 100» и текст под ней.
+
+    Число выводится рядом с названием, а не в конце фразы: человек читает
+    список сканирующим взглядом и ищет сначала название.
+    """
+    out = [
+        _p(_run(f"{label}  ", "b", 20)
+           + _run(f"· {value} из 100", "m", 17),
+           before=60, after=10, line=240, keep=True),
+    ]
+    if text:
+        out.append(_p(_run(_cap(text) + ".", "", 19), after=40, line=240,
+                      indent=200))
+    return "".join(out)
+
+
+def to_brief(prof: dict) -> bytes:
+    """Краткая выжимка: человек и его качества на одной странице.
+
+    Полный портрет (`to_docx`) — для того, кто читает подробно. Здесь другое
+    назначение: одну страницу, которую можно распечатать и держать перед
+    собой. Поэтому внутри только качества (плюс и минус), темп, пять
+    направлений и один шаг; метод, разбор расхождений и приложение с числами
+    остались в полном документе.
+
+    Данные — те же расчёты, что и на вкладке «Портрет»: свой набор фраз
+    здесь держать нельзя, иначе выгрузка разойдётся с сайтом. Белый фон —
+    это фон листа Word; «в стиле приложения» здесь означает палитру и
+    порядок блоков, а не тёмную тему.
+    """
+    from core import portrait as portrait_mod
+    from core import steps as steps_mod
+    from core import typology as typology_mod
+
+    b = prof.get("birth") or {}
+    name = b.get("name") or "Анкета"
+    has_tests = bool(prof.get("tests"))
+    pt = portrait_mod.build(prof, with_tests=has_tests)
+    ty = typology_mod.build(prof)
+
+    conf = pt.get("confidence") or 0
+    conf_word = ("разные источники о тебе почти не спорят" if conf >= 70
+                 else "в источниках есть расхождения" if conf >= 50
+                 else "источники о тебе говорят по-разному")
+
+    body: list[str] = []
+    logo = _logo_bytes()
+
+    # --- шапка: знак, название, человек
+    if logo:
+        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=40))
+    body.append(_p(_run("CAREER LAB · КРАТКАЯ ВЫПИСКА", "v", 17), after=60))
+    body.append(_p(_run(name, "b", 40), after=40, line=260))
+    sub = " · ".join(x for x in (
+        _ru_date(b.get("date")),
+        b.get("place") or "",
+        "с тестами" if has_tests else "без тестов") if x)
+    body.append(_p(_run(sub, "m", 18), after=60, rule=_C_LINE))
+
+    # --- главное: один абзац, который отвечает на «и что это значит».
+    # Согласованность в headline уже сказана («Разные источники о тебе
+    # почти не спорят»), поэтому отдельной строкой её не повторяем —
+    # только если в headline её нет.
+    headline = _brief_headline(pt.get("headline") or "", name)
+    body.append(_p(_runs(headline), after=30, line=250))
+    if "источник" not in headline.lower():
+        body.append(_p(_run(_first_letter_up(conf_word) + ".", "m", 18),
+                       after=60))
+
+    # --- сильные стороны: что работает
+    strengths = (pt.get("strengths") or [])[:_BRIEF_STRENGTHS]
+    if strengths:
+        body.append(_brief_block("Сильные стороны", _C_GREEN))
+        for s in strengths:
+            body.append(_brief_line(s.get("label") or "", s.get("value"),
+                                    s.get("text") or ""))
+
+    # --- что забирает силы: минус и сразу опора. Минус без опоры
+    # демотивирует, поэтому «что помогает» печатается под каждым пунктом.
+    risks = (pt.get("risks") or [])[:_BRIEF_RISKS]
+    if risks:
+        body.append(_brief_block("Что забирает силы", _C_WARM))
+        for r in risks:
+            body.append(_brief_line(r.get("label") or "", r.get("value"),
+                                    r.get("text") or ""))
+            help_text = portrait_mod.REST_TEXT.get(r.get("axis") or "", "")
+            if help_text:
+                body.append(_p(
+                    _run("Что помогает: ", "g", 18)
+                    + _run(_cap(help_text) + ".", "g", 18),
+                    after=40, line=240, indent=200))
+
+    # --- темп: одна строка вердикта и самый близкий тип
+    if ty.get("rows"):
+        body.append(_brief_block("Темп и сила", _C_BRAND))
+        verdict = (ty.get("verdict") or {}).get("text") or ""
+        if verdict:
+            body.append(_p(_runs(_doc_text(verdict, b.get("date"))),
+                           after=30, line=240))
+        r0 = ty["rows"][0]
+        body.append(_p(
+            _run(f"Быстрее всего растёт: «{r0.get('name')}»", "m", 18)
+            + _run(f" · {r0.get('score')}%", "m", 17),
+            after=40, line=240))
+
+    # --- направления: пять профессий вместо сорока. Список нужен как
+    # точка старта, а не как каталог: каталог живёт на сайте.
+    top = _top_professions(prof, _BRIEF_PROF)
+    if top:
+        body.append(_brief_block("Куда смотреть", _C_BRAND))
+        body.append(_p(_run(
+            " · ".join(f"{n} ({s})" for n, s, _d in top) + ".", "", 19),
+            after=40, line=250))
+
+    # --- первый шаг: одно действие. Три — это уже не «первый».
+    step = steps_mod.build(prof)
+    actions = (step or {}).get("steps") or []
+    if actions:
+        first = _first_letter_up(str(actions[0])).rstrip()
+        body.append(_brief_block("Первый шаг", _C_BRAND))
+        body.append(_p(_run(first if first.endswith(".") else first + ".",
+                            "", 19), after=30, line=250))
+    else:
+        acts = pt.get("actions") or []
+        if acts:
+            body.append(_brief_block("Первый шаг", _C_BRAND))
+            body.append(_p(_runs(str(acts[0])), after=30, line=250))
+
+    # --- дисклеймер одной строкой: он короткий по замыслу
+    if pt.get("disclaimer"):
+        body.append(_p(_run(pt["disclaimer"], "m", 16), before=140, after=0,
+                       line=240))
+
+    return _pack(body, _footer_xml(name, page=False), logo,
+                 margins='w:top="680" w:right="850" w:bottom="560" '
+                         'w:left="850" ')
 
 
 # ----------------------------------------------------------------- Excel
@@ -826,6 +1048,12 @@ def to_xlsx(prof: dict) -> bytes:
 def build(prof: dict, fmt: str) -> tuple[bytes, str, str] | None:
     """Собрать файл: (тело, расширение, mime). None — неизвестный формат."""
     fmt = (fmt or "").lower()
+    if fmt in ("brief", "brief.docx"):
+        # Выжимка на одну страницу: тот же Word, но только качества,
+        # темп, направления и один шаг.
+        return to_brief(prof), "docx", (
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document")
     if fmt in ("docx", "word", "doc"):
         return to_docx(prof), "docx", (
             "application/vnd.openxmlformats-officedocument."

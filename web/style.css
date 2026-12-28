@@ -517,12 +517,19 @@ table.sens td:first-child { color: inherit; width: auto; }
 /* ---------------------------------------------------------- forecast */
 
 .fcCard { border-color: rgba(160, 148, 255, .28); }
-.fcBar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+/* Дата и кнопка — в одну строку и без растягивания: общее правило
+   `input { width: 100% }` раздувало карточку прогноза на всю ширину,
+   и до текста дня человек не доходил без прокрутки. */
+.fcBar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 10px; }
+.fcBar .note { font-size: 12px; }
 .fcBar input[type="date"] {
   background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
-  border-radius: 10px; padding: 6px 10px; font: inherit; font-size: 12.5px;
+  border-radius: 10px; padding: 5px 9px; font: inherit; font-size: 12.5px;
+  width: auto; flex: 0 0 auto; max-width: 170px;
 }
 .fcBar input[type="date"]:focus { outline: none; border-color: var(--accent); }
+.fcBar .ghost { flex: 0 0 auto; }
 .fcHead { font-size: 15px; font-weight: 700; margin: 0 0 6px; line-height: 1.45; }
 
 /* Простая сводка дня: что делать, что отложить */

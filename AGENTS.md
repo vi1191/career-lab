@@ -71,7 +71,8 @@ run.bat                  # то же через pythonw (без окна кон�
 | Прогноз на дату | `core/forecast.py` |
 | Портрет (секции с ключом `group`) | `core/portrait.py` |
 | Сравнение «без тестов / с тестами» в портрете: обе стороны и таблица дельт | `core/portrait.py` (`_compare_pair`, `_compare_rows`, `COMPARE_MOVED`, `COMPARE_STRONG`); проверка — `tools/check_compare.py` |
-| Вкладка «Портрет»: раскладка групп (один поток с якорными чипами на всех экранах) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
+| Вкладка «Портрет»: раскладка групп (один поток на всех экранах, без кнопок оглавления — только заголовки групп внутри потока) | `web/app.js` (`renderPortrait`, `PT_GROUPS`), стили — `web/style.css` |
+| Выжимка на одну страницу (качества плюс/минус, темп, 5 направлений, первый шаг) | `core/exporter.py` (`to_brief`); кнопка `#ptExpBrief` и `?fmt=brief` — `web/app.js`, роут — `app.py`; проверка — `tools/check_export.py` |
 | Страница «Как выбрать профессию» (SEO, адрес `/kuda`) | `web/faq.html`, стили — `web/style.css`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Страница «Матрица судьбы и профессия» (SEO, адрес `/matrica-professii`) | `web/matrica-professii.html` — таблица 22 арканов — сильные стороны — направления — примеры профессий; стили — `web/style.css` (`.arcTable`), аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml` |
 | Поисковые страницы под запросы: `/kuda-9-klass` (кем стать после 9 класса), `/kuda-11-klass` (после 11 класса), `/professii-dlya-introvertov`, `/smena-professii` | `web/kuda-9-klass.html`, `web/kuda-11-klass.html`, `web/professii-dlya-introvertov.html`, `web/smena-professii.html`; маршруты — `PAGES` в `app.py`, аккордеон — `web/faq.js`, карта сайта — `web/sitemap.xml`, ссылки — подвал главной и `/kuda` |
@@ -120,7 +121,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Внешние кабинеты в консоли (кэш, фоновое обновление) | `core/ext.py` (`register`, `read`, `wake`, `refresh`, `start_scheduler`) |
 | Кабинет провайдера сервера (Beget) в консоли | `core/beget.py` (`snapshot`, `account_info`, `configured`), `web/admin.js` — `loadBeget`, `renderBeget` |
 | Кэш расчётов (портрет, типология) | `core/cache.py` |
-| Экспорт в Word/Excel | `core/exporter.py`; логотип в шапке docx — `web/img/logo-mark.png`; кнопка «Скачать Word» внизу портрета — `web/app.js`, стили — `web/style.css`; проверка — `tools/check_export.py` |
+| Экспорт в Word/Excel | `core/exporter.py`; логотип в шапке docx — `web/img/logo-mark.png`; две кнопки внизу портрета — «Скачать выжимку (1 страница)» и «Скачать полный портрет» (`#ptExpBrief`, `#ptExpDocx`) — `web/app.js`, стили — `web/style.css`; проверка — `tools/check_export.py` |
 | Резервные копии | `core/backup.py` |
 | Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html`; ранняя вкладка до первой отрисовки — `web/early.js` (в `<head>`, снимается в `paintView`) |
 | Аккаунт, тарифы, оплата (блок входа и тарифы в левой колонке) | `web/account.js` (`window.Account`) |
@@ -167,7 +168,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/alerts.py` | `expiring`, `abandoned`, `alerts` (включая тревогу «взрослые приходят, но не платят»), `feed`, `overview` (деньги с комиссией, `audience`, посещаемость за период, снимки кабинетов без сети через `_external`, число копий, цена тарифа) |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты (сейчас 8: портрет стал отдавать обе стороны сравнения «без тестов / с тестами») |
-| `core/exporter.py` | `to_docx` (Word: логотип в шапке, разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы); `_logo_bytes` / `_png_size` (логотип и его размеры без Pillow), `_drawing` (`wp:inline` с размерами в EMU), `_zip_add` (фиксированная дата записи — тот же профиль даёт тот же файл); проверка — `tools/check_export.py` |
+| `core/exporter.py` | `to_docx` (Word: логотип в шапке, разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_brief` (выжимка на одну страницу: сильные стороны и «что забирает силы» с опорой из словаря REST_TEXT модуля портрета, темп, 5 направлений, первый шаг из `core/steps.py`; метода, разбора расхождений и приложения с числами в ней нет — они остаются в полном портрете), `_pack` (обвязка OOXML: тело документа, настройки страницы, `[Content_Types].xml`, связи — общая для полного документа и выжимки, чтобы версии пакета не разошлись), `_footer_xml` (колонтитул; в выжимке без номера страницы), `to_xlsx` (Excel: листы профиля и советы); `build` с `fmt=brief`; `_logo_bytes` / `_png_size` (логотип и его размеры без Pillow), `_drawing` (`wp:inline` с размерами в EMU), `_zip_add` (фиксированная дата записи — тот же профиль даёт тот же файл); проверка — `tools/check_export.py` |
 | `core/backup.py` | `make`, `restore`, `list_backups` |
 | `core/ext.py` | `register` (источник + период), `read` / `write` (снимок и запись: ошибка не стирает прошлые данные), `wake` (попросить обновление — из обработчика запроса в сеть не ходим), `due` (пора ли обновлять), `refresh`, `start_scheduler` (фоновый поток; его `loop` и есть обновление источников) |
 | `core/beget.py` | `snapshot` (снимок кабинета для консоли: тариф, цена, баланс, диск, сервер), `account_info` (запрос getAccountInfo), `configured` (ключи на месте), `FIELDS` (что отдаём наружу) |
@@ -183,11 +184,11 @@ run.bat                  # то же через pythonw (без окна кон�
 |---|---|
 | Форма и профиль | `fillForm`, `loadCities`, `loadCitiesForCountry`, `loadCountries`, `bindCityEvents`, `findCity`, `submitForm`, `resolveCountryCode`, `countryNameByCode`, `updateProfileSubmit`, `formLocked`, `applyFormLock`, `startNewProfile` |
 | Рендер вкладки «Профиль» | `renderHero`, `renderTraits`, `renderMatrix`, `renderSky`, `renderChinese`, `renderName`, `renderForecast`, `paintForecast`, `loadForecast`, `renderProfile`, `renderFamilyInviteBar` (плашка приглашения в семью для ребёнка), `card`, `mcell`, `paintMasterToggle` |
-| Портрет и типология | `renderPortrait` (один поток на всех экранах, якорные чипы, «Откуда это» и дисклеймер в конце), `renderPortraitSection`, `renderPortraitDetails` (стрелка «Откуда это» + разделы разбора расхождений), `renderPortraitCompare` (таблица «без тестов / с тестами»: 12 осей в фиксированном порядке, сдвиг и словесная метка, строки смысла, свёртка «показать все 12», список «чего ещё не хватает»), `renderPortraitActions`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf`; кнопка «Скачать Word» (`#ptExpDocx`) рисуется в самом конце `renderPortrait` — выгрузка рядом с тем, что человек дочитал |
+| Портрет и типология | `renderPortrait` (один поток на всех экранах, заголовки групп внутри потока, «Откуда это» и дисклеймер в конце; кнопок оглавления нет — они только занимали место), `renderPortraitSection`, `renderPortraitDetails` (стрелка «Откуда это» + разделы разбора расхождений), `renderPortraitCompare` (таблица «Что добавили тесты»: колонки «Качество / По дате / С тестами / Что изменилось», строки отсортированы по силе сдвига, словесная метка, строки смысла, свёртка «показать все 12 качеств», список «чего ещё не хватает»), `renderPortraitActions`, `invalidatePortraitCache`, `loadPortrait`, `loadTypology`, `renderTypology`, `traitRow`, `traitLine`, `axesBase`, `plainOf`; две кнопки выгрузки (`#ptExpBrief` — выжимка, `#ptExpDocx` — полный портрет) рисуются в самом конце `renderPortrait` — рядом с тем, что человек дочитал |
 | Вкладки и профили | `paintView`, `switchView`, `restoreView`, `clearViewParams` (стереть `?show=`/`?spaceArc=` из адреса после применения), `boot`, `selectProfile`, `openFamilyProfile`, `paintFamilyViewBar`, `loadPeople` |
 | Семья: связь аккаунтов | `renderFamily` |
 | Данные и удаление анкеты | `renderDanger` |
-| Профессии | `initProfessions`, `filterProfessions`, `renderProfDirections` (блок «Твои направления»: полоса оценки направления + 3 примера профессии; плашка расхождения чтений `profDirSplit`), `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `profWorkHtml` (блоки «Из чего состоит работа» и «Что нужно уметь»: деятельность и навыки из O*NET, названия по-русски с оригиналом; заголовки разведены с обязанностями из каталога), `loadProfConditions` (блок «Условия работы» в карточке: «совпало N из 12 шкал»), `renderProfMatches` (строка списка: словесная метка `scoreLabel` вместо процента, `PROF_PAGE` — первый экран, `profShowAll` — полный каталог за кнопкой), `scoreLabel` (пороги меток по шкале похожести), `scoreSource` («из чего сложилось» в карточке: доли формы и интересов), `groupProfMatches` (сворачивает дубли по полю `group`: карточка с «N названий одной профессии»), `loadProfCard` (детали карточки из `/api/professions/compare`: список приходит лёгким, `slim=1`), `clearProfCardCache` (кэш деталей живёт до смены анкеты или режима чтения), `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать»), `scrollToProfResults` (Enter в поиске опускает экран к первому результату) |
+| Профессии | `initProfessions`, `filterProfessions`, `renderProfDirections` (блок «Твои направления»: полоса оценки направления + 3 примера профессии; плашка расхождения чтений `profDirSplit`), `renderDirMenu`, `closeDirMenu`, `applyDirFilter`, `dirColor`, `showProfModal`, `closeProfModal`, `loadProfTree`, `profTreeHtml`, `profWorkHtml` (блоки «Из чего состоит работа» и «Что нужно уметь»: деятельность и навыки из O*NET, названия по-русски с оригиналом; заголовки разведены с обязанностями из каталога), `loadProfConditions` (блок «Условия работы» в карточке: «совпало N из 12 шкал»), `renderProfMatches` (строка списка: словесная метка `scoreLabel` вместо процента, `PROF_PAGE` — первый экран, `profShowAll` — полный каталог за кнопкой), `scoreLabel` (пороги меток по шкале похожести), `scoreSource` («из чего сложилось» в карточке: доли формы и интересов), `groupProfMatches` (сворачивает дубли по полю group: карточка с «N названий одной профессии»), `loadProfCard` (детали карточки из `/api/professions/compare`: список приходит лёгким, `slim=1`), `clearProfCardCache` (кэш деталей живёт до смены анкеты или режима чтения), `profTitle` (английское название при не-русском языке: `name_en`), `condRowHtml` (строка шкалы условий в карточке), `profFamilyOf` (семейство профессии по ключевому слову), `paintCatalog` (чипы семейств: появляются сразу после выбора направления), `paintMatrixCareerNote` (блок «аркан занятости»: ведёт в карточку аркана на вкладке «Матрица»), `profileHasTests`, `profileHasInterests` (RIASEC — для подсказки), `profTestsParam` (параметр `tests=0/1` для запросов профессий), `paintProfToggle` (переключатель «как читать»), `scrollToProfResults` (Enter в поиске опускает экран к первому результату) |
 | Окно подтверждения | `askConfirm`, `askCheck`, `askClose` |
 | Космос (ленивая загрузка) | `ensureCosmos` |
 | Язык интерфейса | `initLangSwitch`, `updateLangBtn` |
@@ -211,7 +212,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Обзор (первый экран) | `loadOverview`, `renderOverview` (тревоги плашкой `#ovAttention` через `renderAttention`; точки статуса из `alerts` через `alertLevel`; истекающие тарифы, брошенные заказы с кнопкой «перепроверить» → `/api/admin/order_check`; обзор обновляется сам раз в минуту), `renderAttention`, `alertLevel`, `worstLevel`, `setDot`, `ovRow` |
 | Рисунок по вкладкам | `renderStats`, `renderMoney`, `renderBackups` (вместо общего render), `chart`, `cards`, `rows`, `barRows` |
 | Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft`; тариф сервера — `loadHosting`, `renderHosting` (`GET/POST /api/admin/hosting`: тариф, цена, «Оплачен до», смена тарифа, отметка оплаты) |
-| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors` (страница строк `VIS_PAGE` + кнопка «показать ещё»; поиск с задержкой 180 мс), `rowVisitor` (User-Agent в подсказке строки), `rowVisitorDetail`, `toggleVisitorRow` (точечная вставка/удаление строки подробностей без перерисовки таблицы), `visCsv` (экспорт видимых строк в CSV), `visitorKey`, `visitorMatches`, `visitorSrc` (источник перехода — самая частая метка из `u.sources`), `sortVisitors`, `visSortValue`, `visTh`, `kindPill` |
+| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors` (страница строк `VIS_PAGE` + кнопка «показать ещё»; поиск с задержкой 180 мс), `rowVisitor` (User-Agent в подсказке строки), `rowVisitorDetail`, `toggleVisitorRow` (точечная вставка/удаление строки подробностей без перерисовки таблицы), `visCsv` (экспорт видимых строк в CSV), `visitorKey`, `visitorMatches`, `visitorSrc` (источник перехода — самая частая метка из `u.sources`), `sortVisitors` (числа — числами, даты — хронологически, пустые вниз; при равенстве порядок задаёт «Был», затем ключ; `KIND_RANK` группирует «Тип» по смыслу, `VIS_DESC_FIRST` — первый клик по числу и дате сверху вниз), `visSortValue`, `saveVisSort` (выбор столбца и направления в `localStorage`, переживает перезагрузку), `visTh`, `kindPill` |
 | Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку и ждёт смены отметки времени снимка) |
 | Кабинет Beget | `loadBeget`, `renderBeget`, `pollFresh` (опрос GET раз в секунду до 15 с до смены отметки времени снимка — вместо таймера) |
 | Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit`, `fillAuditFilter` (фильтр по типу действия — `#auditFilter`) |
@@ -868,15 +869,31 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   выгрузка начнёт расходиться с сайтом (так и было до переписывания).
   Расчёт детерминированный: тот же профиль — тот же документ. Новый раздел
   портрета попадает в Word сам, по ключу `group`.
+- Внизу портрета **две** выгрузки (`#ptExpBrief` и `#ptExpDocx`): выжимка на
+  одну страницу (`exporter.to_brief`, `?fmt=brief`) и полный портрет
+  (`to_docx`, `?fmt=docx`). Выжимка — для печати и «одной карточки на
+  человека»: сильные стороны, «что забирает силы» с опорой из REST_TEXT,
+  темп и сила, 5 направлений и один шаг из `core/steps.py`; метода, разбора
+  расхождений и приложения с числами в ней нет. Данные те же, что в полном
+  портрете (`portrait.build`, `typology.build`, `steps.build`), — свой набор
+  фраз в выжимке держать нельзя. Длину держит `tools/check_export.py`: текст
+  выжимки обязан быть короче половины полного портрета (сейчас ~3 000 знаков
+  против ~29 000), иначе одна страница перестанет быть одной. Фон белый —
+  это лист Word; «в стиле приложения» здесь палитра (фиолетовый акцент,
+  зелёный — сильные стороны, оранжевый — минусы), а не тёмная тема.
 - После изменений UI прогонять соответствующий `tools\check_*.py`, а не
   полагаться на DOM-дамп: canvas в HTML не виден.
-- Портрет рисуется одним потоком на всех экранах: группы (`#ptGrp-<id>`) и
-  оглавление-якоря (`.ptNav.ptJump`: клик прокручивает, контент не
-  подменяется; активный чип подсвечивает `IntersectionObserver`). Раньше на
-  телефоне те же кнопки переключали контент, и одинаковая на вид навигация
-  вела по-разному — это было главной жалобой. Селекторы `#ptTab-<id>`,
-  `.ptNav`, `#typologyBox` — на них держатся `tools/check_ux.py` и
-  `tools/check.py`. Группы «Откуда данные» (`method`) в навигации нет:
+- Портрет рисуется одним потоком на всех экранах: группы (`#ptGrp-<id>`) с
+  заголовком внутри потока (`.ptGroupHead`). **Кнопок оглавления нет** —
+  `.ptNav`, `.ptTab`, `#ptTab-<id>` и наблюдатель `ptNavObserver` убраны по
+  решению владельца: они только занимали место. Раньше на телефоне те же
+  кнопки переключали контент, и одинаковая на вид навигация вела
+  по-разному — это было главной жалобой; сначала якоря стали прокруткой,
+  теперь навигации нет вовсе, портрет листается прокруткой. Селектор
+  `#typologyBox` остался — на нём держатся `tools/check_ux.py` и
+  `tools/check.py`; проверка `tools/check_ux.py` сверяет, что кнопок
+  оглавления нет и группы подписаны заголовками.
+  Группы «Откуда данные» (`method`) в потоке нет:
   её содержимое (подробности по слоям и разбор расхождений) перенесено в
   самый конец портрета под стрелку «Откуда это»
   (`renderPortraitDetails`), а `disclaimer` печатается под ней точной

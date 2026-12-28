@@ -117,21 +117,29 @@ def main() -> int:
             # --------------------------------------- телефон: та же раскладка
             # Портрет идёт одним потоком на всех экранах: раньше на телефоне
             # те же кнопки переключали контент, и одинаковая на вид навигация
-            # вела по-разному. Проверяем, что на телефоне все группы на месте
-            # и чип прокручивает к своей группе, а не подменяет экран.
+            # вела по-разному. Кнопок оглавления больше нет вовсе — они
+            # только занимали место (решение владельца), поэтому проверяется,
+            # что на телефоне все группы видны сразу и ничего не прячется.
             page.set_viewport_size({"width": 380, "height": 780})
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector(".ptNav", timeout=20000)
+            page.wait_for_selector(".ptGrp", timeout=20000)
             page.wait_for_timeout(300)
             check(page.locator("#ptPanel").count() == 0,
                   "на телефоне нет переключения контента: портрет один поток")
+            check(page.locator(".ptNav").count() == 0
+                  and page.locator(".ptTab").count() == 0,
+                  "кнопок оглавления в портрете нет: только поток")
             check(page.locator(".ptGrp").count() >= 2,
                   "на телефоне все группы видны сразу")
+            check(page.locator(".ptGroupHead").count() >= 2,
+                  "группы подписаны заголовками внутри потока")
+            # Поток листается: прокрутка страницы к концу портрета работает
+            # без кнопок — это и есть замена оглавлению.
             y0 = page.evaluate("window.scrollY")
-            page.locator(".ptTab").last.click()
-            page.wait_for_timeout(700)
+            page.evaluate("window.scrollBy(0, 1200)")
+            page.wait_for_timeout(300)
             check(page.evaluate("window.scrollY") != y0,
-                  "чип оглавления на телефоне прокручивает к группе")
+                  "портрет листается прокруткой")
             # «Откуда это» и дисклеймер — в самом конце, а не отдельной группой.
             page.locator("details.portraitDetails > summary").click()
             tail = page.inner_text("#portraitBody")

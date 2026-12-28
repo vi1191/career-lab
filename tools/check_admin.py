@@ -461,6 +461,28 @@ def _run(srv: "_harness.Server") -> int:
         page.wait_for_timeout(400)
         check(page.locator('#visTable th[data-sort="visits"].on').count() == 1,
               "сортировка по визитам включилась")
+        # Первый клик по числу — сверху вниз: значения колонки не возрастают.
+        nums = page.evaluate(
+            "() => Array.from(document.querySelectorAll('#visTable tr.visRow'))"
+            ".map((r) => parseInt(r.children[5].textContent.replace(/\\D/g, ''),"
+            " 10) || 0)")
+        check(all(nums[i] >= nums[i + 1] for i in range(len(nums) - 1)),
+              f"сортировка по визитам сверху вниз ({nums[:6]})")
+        # Первый клик по дате «Был» — тоже сверху вниз (свежие первыми),
+        # а не снизу вверх: раньше дата попала в текстовый список и
+        # сортировалась от старых к новым.
+        page.click('#visTable th[data-sort="last_seen"]')
+        page.wait_for_timeout(400)
+        check(page.evaluate("state.visitors.dir") == "desc"
+              and "▼" in page.inner_text('#visTable th[data-sort="last_seen"]'),
+              "первый клик по дате сортирует свежие первыми")
+        # Текст («Посетитель») — по алфавиту, снизу вверх.
+        page.click('#visTable th[data-sort="visitor"]')
+        page.wait_for_timeout(400)
+        check(page.evaluate("state.visitors.dir") == "asc",
+              "текстовый столбец сортируется по алфавиту")
+        page.click('#visTable th[data-sort="last_seen"]')
+        page.wait_for_timeout(300)
         # Подробности: клик по строке раскрывает визиты, клики и заказы.
         page.click('#visTable tr.visRow')
         page.wait_for_timeout(400)

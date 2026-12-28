@@ -1056,6 +1056,15 @@ const fmtShortDT = (s) => {
   return `${fmtShort(m[1])} ${m[2]}`;
 };
 
+// Полная отметка с секундами — для подсказки: в ячейке время обрезано до
+// минут, а сортировка идёт по секундам, и две строки с одинаковым «16:57»
+// могли стоять в порядке, который без секунд выглядит ошибкой.
+const fmtFull = (s) => {
+  const t = String(s || "");
+  if (!t) return "—";
+  return t.replace("T", " ").slice(0, 19);
+};
+
 const kv = (label, val) =>
   `<div class="kv"><span>${esc(label)}</span><span>${esc(val)}</span></div>`;
 
@@ -1078,34 +1087,96 @@ function visitorMatches(u, q) {
     .some((x) => String(x || "").toLowerCase().includes(q));
 }
 
+// Ранг типа: люди первыми (дети → подростки → взрослые → гости), затем
+// машины. Сортировка по «Типу» группирует строки по смыслу, а не по
+// алфавиту подписей: «до 14» и «взрослый» в алфавитном порядке стояли бы
+// вперемешку с «бот» и «сканер».
+const KIND_RANK = {
+  child: 0, teen: 1, adult: 2, unknown_age: 2, human: 3,
+  bot: 4, ai: 5, scanner: 6, other: 7,
+};
+
+// Столбцы, где первый клик должен сортировать сверху вниз: числа («кто
+// больше») и даты («кто свежее»). Текст — по алфавиту, снизу вверх.
+const VIS_DESC_FIRST = ["visits_today", "visits", "days", "per_day",
+                        "clicks", "paid_sum", "last_seen", "created_at",
+                        "last_payment_at", "first_visit"];
+
 function visSortValue(u, key) {
+  if (key === "kind") {
+    const r = KIND_RANK[u.kind];
+    return r === undefined ? 99 : r;
+  }
+  // «Посетитель»: имя, а у гостя — почта или IP. Раньше сюда склеивались
+  // имя+почта+IP в одну строку, и порядок не совпадал с тем, что видно
+  // в ячейке: строка начиналась с имени, а сортировалась по склейке.
   if (key === "visitor") {
-    return ((u.name || "") + " " + (u.email || "") + " " + (u.ip || ""))
-      .toLowerCase();
+    return String(u.name || u.email || u.ip || "").toLowerCase();
   }
   if (key === "src") return visitorSrc(u).toLowerCase();
-  if (key === "kind") return String(u.kind_label || u.kind || "").toLowerCase();
   if (key === "plan") return String(u.plan_name || u.plan || "").toLowerCase();
   const v = u[key];
   return v === undefined || v === null ? "" : v;
 }
 
+// Сортировка таблицы посетителей. Правила, чтобы порядок всегда совпадал
+// с тем, что человек видит в ячейках:
+//   - числа сравниваются числами, даты — как строки ISO (их формат
+//     «ГГГГ-ММ-ДДTЧЧ:ММ:СС» и так сортируется хронологически);
+//   - пустые значения всегда внизу, независимо от направления;
+//   - при равных значениях порядок задаёт «Был» (свежие первыми), затем
+//     ключ строки — сортировка детерминирована и не «прыгает» между
+//     перерисовками (раньше равные значения оставались в порядке сервера,
+//     и при смене столбца порядок плыл);
+//   - направление учитывается во всех ветках, включая смешанные типы.
 function sortVisitors(items) {
   const key = state.visitors.sort || "last_seen";
   const dir = state.visitors.dir === "asc" ? 1 : -1;
+  const tie = (a, b) => {
+    const at = String(a.last_seen || ""), bt = String(b.last_seen || "");
+    if (at !== bt) return at < bt ? 1 : -1;  // свежие первыми
+    const ak = visitorKey(a), bk = visitorKey(b);
+    return ak < bk ? -1 : ak > bk ? 1 : 0;
+  };
   return items.slice().sort((a, b) => {
     const av = visSortValue(a, key), bv = visSortValue(b, key);
+    const aEmpty = av === "" || av === null || av === undefined;
+    const bEmpty = bv === "" || bv === null || bv === undefined;
+    if (aEmpty && bEmpty) return tie(a, b);
+    if (aEmpty) return 1;
+    if (bEmpty) return -1;
     const an = typeof av === "number", bn = typeof bv === "number";
-    if (an && bn) return (av - bv) * dir;
-    if (an) return -1;
-    if (bn) return 1;
+    if (an && bn) {
+      if (av !== bv) return (av - bv) * dir;
+      return tie(a, b);
+    }
+    if (an !== bn) return an ? -1 : 1;  // числа первыми (редкий случай)
     const as = String(av), bs = String(bv);
-    if (as === bs) return 0;
-    if (!as) return 1;
-    if (!bs) return -1;
-    return as.localeCompare(bs, "ru") * dir;
+    if (as !== bs) return as.localeCompare(bs, "ru") * dir;
+    return tie(a, b);
   });
 }
+
+// Выбор столбца и направления живёт в localStorage: переключение вкладок
+// и перезагрузка не сбрасывают сортировку, человек возвращается к тому
+// срезу, который смотрел.
+function saveVisSort() {
+  try {
+    localStorage.setItem("careerlab.visSort", JSON.stringify({
+      sort: state.visitors.sort, dir: state.visitors.dir,
+    }));
+  } catch (_) { /* localStorage может быть недоступен */ }
+}
+
+(function restoreVisSort() {
+  try {
+    const s = JSON.parse(localStorage.getItem("careerlab.visSort") || "null");
+    if (s && s.sort) {
+      state.visitors.sort = s.sort;
+      state.visitors.dir = s.dir === "asc" ? "asc" : "desc";
+    }
+  } catch (_) { /* битая запись — остаётся сортировка по умолчанию */ }
+})();
 
 function kindPill(u) {
   const cls = {
@@ -1301,7 +1372,7 @@ function rowVisitor(u, open) {
     ? (email ? `<div class="muted">${email}</div>` : "")
     : `<div class="muted">без регистрации</div>`;
   const reg = u.created_at
-    ? `<span title="${esc(fmtDate(u.created_at))}">${
+    ? `<span title="регистрация: ${esc(fmtFull(u.created_at))}">${
         esc(fmtShort(u.created_at))}</span>`
     : `<span class="muted">—</span>`;
   const plan = u.registered ? esc(u.plan_name || u.plan || "—") : "—";
@@ -1360,11 +1431,11 @@ const top = (u.click_targets && u.click_targets[0])
     <td class="num">${u.per_day ? String(u.per_day).replace(".", ",") : "0"}</td>
     <td class="num">${fmt(u.clicks)}${top}</td>
     <td class="muted">${reg}</td>
-    <td class="muted" title="первый вход: ${esc(fmtDate(u.first_visit))} ·
-        был в сети: ${esc(fmtDate(u.last_seen))}">${
+    <td class="muted" title="первый вход: ${esc(fmtFull(u.first_visit))} ·
+        был в сети: ${esc(fmtFull(u.last_seen))}">${
       esc(fmtShortDT(u.last_seen) || "—")}</td>
     <td class="num">${money} ${pill}</td>
-    <td class="muted" title="оплачено: ${esc(fmtDate(u.last_payment_at))}">${u.last_payment_at
+    <td class="muted" title="оплачено: ${esc(fmtFull(u.last_payment_at))}">${u.last_payment_at
       ? esc(fmtShort(u.last_payment_at)) : "—"}</td>
     <td class="muted" title="${esc(until ? "до " + fmtDate(u.plan_until) : "")}">${plan}</td>
     <td>${del}</td>
@@ -1543,11 +1614,13 @@ $("#visTable").addEventListener("click", async (e) => {
     } else {
       state.visitors.sort = key;
       // Числа и даты обычно смотрят сверху вниз: «кто больше» или
-      // «кто свежее». Текст — по алфавиту.
-      const num = ["visits_today", "visits", "days", "per_day", "clicks",
-                   "paid_sum"];
-      state.visitors.dir = num.includes(key) ? "desc" : "asc";
+      // «кто свежее». Текст — по алфавиту. Столбец сбрасывает страницу
+      // на первую: показывать «ещё» со старого среза под новый порядок
+      // смысла нет.
+      state.visitors.dir = VIS_DESC_FIRST.includes(key) ? "desc" : "asc";
+      state.visitors.limit = VIS_PAGE;
     }
+    saveVisSort();
     renderVisitors();
     return;
   }
