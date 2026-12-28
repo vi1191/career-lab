@@ -43,7 +43,6 @@ from core import hosting                                           # noqa: E402
 from core import live                                              # noqa: E402
 from core import audit                                             # noqa: E402
 from core import alerts                                            # noqa: E402
-from core import audience                                          # noqa: E402
 from core import api_auth                                          # noqa: E402
 from core import ext                                               # noqa: E402
 from core import readings                                          # noqa: E402
@@ -1716,18 +1715,15 @@ class Handler(BaseHTTPRequestHandler):
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(analytics.summary(days))
         if path == "/api/admin/overview":
-            # Первый экран: тревоги, деньги, люди, лента событий — одним
-            # ответом. Отдельные блоки уже есть, но консоль открывают,
-            # чтобы за минуту понять «всё ли в порядке», а не собрать это
-            # из пяти запросов на пяти вкладках.
+            # Первый экран: тревоги, деньги, люди, посещаемость, аудитория,
+            # снимки внешних кабинетов — одним ответом. Отдельные блоки
+            # уже есть, но консоль открывают, чтобы за минуту понять
+            # «всё ли в порядке», а не собрать это из пяти запросов на
+            # пяти вкладках. Раньше здесь были ещё /api/admin/alerts и
+            # /api/admin/audience — их данные целиком в этом ответе,
+            # поэтому отдельные роуты убраны (никто, кроме проверок, не звал).
             days = max(1, min(365, int(query.get("days", ["30"])[0])))
             return self._json(alerts.overview(days))
-        if path == "/api/admin/alerts":
-            return self._json({"items": alerts.alerts()})
-        if path == "/api/admin/audience":
-            # Регистрации и оплаты по отдельности: взрослые платят, дети — нет.
-            days = max(1, min(365, int(query.get("days", ["30"])[0])))
-            return self._json(audience.summary(days))
         if path == "/api/admin/fee":
             # Комиссия платёжной системы: ставку меняет владелец, сумма
             # комиссии и «на руки» считаются в кассе (billing.revenue).

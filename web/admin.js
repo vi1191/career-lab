@@ -35,6 +35,61 @@ const SRC_NAMES = { vk: "ВКонтакте", tg: "Telegram", yandex: "Янде�
 const TAB_NAMES = { profile: "Профиль", tests: "Тесты", portrait: "Портрет",
   professions: "Профессии", people: "Люди", matrix: "Матрица", cosmos: "Космос" };
 
+// ------------------------------------------------------ диалог и тост
+// Свой диалог вместо нативных alert/confirm/prompt: нативные окна
+// блокируют вкладку, выглядят чужим окном браузера и на телефоне
+// показывают URL сайта в заголовке. Разметка — в admin.html (#modal, #toast).
+function notify(text, kind) {
+  const box = $("#toast");
+  if (!box) return;
+  const t = document.createElement("div");
+  t.className = "t " + (kind || "");
+  t.textContent = text;
+  box.appendChild(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+// askModal({title, text, ok, danger, input, type}) → Promise:
+//   без input — true / null (подтверждение),
+//   с input  — строка / null (ввод).
+function askModal(opts) {
+  const m = $("#modal"), title = $("#modalTitle"), text = $("#modalText"),
+        input = $("#modalInput"), ok = $("#modalOk"), cancel = $("#modalCancel");
+  return new Promise((resolve) => {
+    title.textContent = opts.title || "";
+    text.textContent = opts.text || "";
+    text.style.display = opts.text ? "" : "none";
+    ok.textContent = opts.ok || "OK";
+    ok.className = opts.danger ? "danger" : "primary";
+    if (opts.input) {
+      input.classList.remove("hide");
+      input.type = opts.type || "text";
+      input.value = "";
+    } else {
+      input.classList.add("hide");
+    }
+    m.classList.remove("hide");
+    if (opts.input) setTimeout(() => input.focus(), 0);
+    const done = (val) => {
+      m.classList.add("hide");
+      ok.removeEventListener("click", onOk);
+      cancel.removeEventListener("click", onCancel);
+      m.removeEventListener("keydown", onKey);
+      resolve(val);
+    };
+    const onOk = () => done(opts.input ? input.value : true);
+    const onCancel = () => done(null);
+    const onKey = (e) => {
+      if (e.key === "Escape") onCancel();
+      else if (e.key === "Enter" && opts.input) onOk();
+    };
+    ok.addEventListener("click", onOk);
+    cancel.addEventListener("click", onCancel);
+    // Слушатель на контейнере: Enter и Escape в поле ввода всплывают сюда.
+    m.addEventListener("keydown", onKey);
+  });
+}
+
 // ---------------------------------------------------------------- график
 // Рисуем сами, без библиотек: один SVG на десятки точек, грузится мгновенно.
 function chart(el, series, valueKey, color, label) {
@@ -137,31 +192,56 @@ function cards(el, list) {
 }
 
 // ---------------------------------------------------------------- данные
+// Сколько строк таблицы посетителей показывать сразу: при «всё время»
+// строк сотни, и рисовать их все — это сотни узлов DOM на каждый клик.
+const VIS_PAGE = 100;
+
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
+              ready: false, begetAt: "", payAt: "",
               visitors: { period: "all", from: "", to: "", who: "",
                           q: "", sort: "last_seen", dir: "desc",
-                          open: new Set(), data: null },
+                          open: new Set(), data: null, limit: VIS_PAGE },
               emails: null, emailsQuery: "" };
 
-async function load() {
-  const [stats, orders, backups, audit] = await Promise.all([
-    api.get(`/api/admin/stats?days=${state.days}`),
-    api.get(`/api/admin/orders?days=${state.days}`),
-    api.get("/api/admin/backups").catch(() => ({ items: [], keep: 30, hours: 24 })),
-    api.get("/api/admin/audit").catch(() => ({ items: [] })),
-  ]);
-  state.stats = stats;
-  state.orders = orders;
-  state.backups = backups;
-  state.audit = audit.items || [];
-  render();
-  // Таблицу посетителей грузим сразу, а не только по клику: иначе вкладка
-  // кажется пустой, пока её не переключишь, и выглядит сломанной.
-  loadVisitors();
+// Загрузка по вкладкам: каждая вкладка тянет только своё. Раньше консоль
+// при старте дёргала 11 запросов (stats и orders — два раза, visitors и
+// beget — по два), и самый тяжёлый /api/admin/visitors грузился всегда,
+// даже когда открыт «Обзор».
+async function loadStats() {
+  try {
+    state.stats = await api.get(`/api/admin/stats?days=${state.days}`);
+    renderStats(state.stats);
+    if (state.orders) renderMoney(state.orders, state.stats);
+  } catch (err) { /* прошлые данные остаются на экране */ }
 }
 
-function render() {
-  const s = state.stats, o = state.orders;
+async function loadOrders() {
+  try {
+    state.orders = await api.get(`/api/admin/orders?days=${state.days}`);
+    renderMoney(state.orders, state.stats);
+  } catch (err) { /* прошлые данные остаются на экране */ }
+}
+
+async function loadBackups() {
+  try {
+    state.backups = await api.get("/api/admin/backups");
+  } catch (_) {
+    state.backups = { items: [], keep: 30, hours: 24 };
+  }
+  renderBackups(state.backups);
+}
+
+async function loadAudit() {
+  try {
+    state.audit = (await api.get("/api/admin/audit")).items || [];
+  } catch (_) { /* прошлый список остаётся на экране */ }
+  renderAudit();
+}
+
+// Отрисовка по вкладкам: каждая рисует только свою разметку. Раньше один
+// render() рисовал всё — и падал, если данных какой-то вкладки ещё нет.
+function renderStats(s) {
+  if (!s) return;
   const t = s.totals;
   $("#stamp").textContent = `за ${s.days} дн. · обновлено ${s.generated_at}`;
 
@@ -179,6 +259,34 @@ function render() {
   barRows($("#tabsList"), s.tabs, (x) => TAB_NAMES[x.tab] || x.tab,
           (x) => x.people, "ok");
 
+  // ---------------------------------------------------------- люди
+  cards($("#cardsPeople"), [
+    { k: "Всего людей", v: fmt(t.people), d: "за период" },
+    { k: "Заходов", v: fmt(t.visits), d: `в среднем ${(t.visits / s.days).toFixed(1)}/день` },
+    { k: "Вернулись", v: fmt(t.returning), d: pct(t.returning_share) },
+    { k: "Прошли тест", v: fmt(s.funnel.find((f) => f.step === "test")?.people || 0),
+      d: pct(s.funnel.find((f) => f.step === "test")?.share || 0), cls: "good" },
+  ]);
+
+  chart($("#chartPeople"), s.series, "visits", "#a78bfa", "заходов");
+  barRows($("#sourcesBig"), s.sources, (x) => SRC_NAMES[x.src] || x.src,
+          (x) => x.people);
+
+  const back = t.returning, once = Math.max(0, t.people - back);
+  rows($("#retention"), [
+    { n: "Пришли один раз", v: once },
+    { n: "Вернулись", v: back },
+  ], (x) => `
+    <div class="row">
+      <span class="name">${x.n}</span>
+      <span class="bar"><i style="width:${t.people ? (x.v / t.people * 100).toFixed(1) : 0}%"></i></span>
+      <span class="num">${fmt(x.v)}</span>
+    </div>`);
+}
+
+function renderMoney(o, s) {
+  if (!o) return;
+  const t = s && s.totals;
   // ---------------------------------------------------------- деньги
   cards($("#cardsMoney"), [
     { k: "Выручка", v: rub(o.sum), d: `${o.paid_count} оплат`, cls: "money" },
@@ -186,7 +294,8 @@ function render() {
     { k: "На руки", v: rub(o.net), d: "после комиссии", cls: "good" },
     { k: "Средний чек", v: rub(o.avg), d: "по боевым оплатам" },
     { k: "Начали, не оплатили", v: fmt(o.unpaid_count), d: "брошенные заказы" },
-    { k: "Конверсия в оплату", v: pct(t.conversion), d: "от всех зашедших", cls: "good" },
+    { k: "Конверсия в оплату", v: t ? pct(t.conversion) : "—",
+      d: t ? "от всех зашедших" : "от всех зашедших" },
   ]);
 
   // Ставка комиссии — поле ввода: значение приходит с сервера, не из формы.
@@ -215,33 +324,11 @@ function render() {
   } else {
     $("#planSums").innerHTML = `<div class="empty">Оплат ещё не было</div>`;
   }
+}
 
-  // ---------------------------------------------------------- люди
-  cards($("#cardsPeople"), [
-    { k: "Всего людей", v: fmt(t.people), d: "за период" },
-    { k: "Заходов", v: fmt(t.visits), d: `в среднем ${(t.visits / s.days).toFixed(1)}/день` },
-    { k: "Вернулись", v: fmt(t.returning), d: pct(t.returning_share) },
-    { k: "Прошли тест", v: fmt(s.funnel.find((f) => f.step === "test")?.people || 0),
-      d: pct(s.funnel.find((f) => f.step === "test")?.share || 0), cls: "good" },
-  ]);
-
-  chart($("#chartPeople"), s.series, "visits", "#a78bfa", "заходов");
-  barRows($("#sourcesBig"), s.sources, (x) => SRC_NAMES[x.src] || x.src,
-          (x) => x.people);
-
-  const back = t.returning, once = Math.max(0, t.people - back);
-  rows($("#retention"), [
-    { n: "Пришли один раз", v: once },
-    { n: "Вернулись", v: back },
-  ], (x) => `
-    <div class="row">
-      <span class="name">${x.n}</span>
-      <span class="bar"><i style="width:${t.people ? (x.v / t.people * 100).toFixed(1) : 0}%"></i></span>
-      <span class="num">${fmt(x.v)}</span>
-    </div>`);
-
-  // ------------------------------------------------- резервные копии
-  const b = state.backups;
+// ------------------------------------------------- резервные копии
+function renderBackups(b) {
+  if (!b) return;
   if (!b.items.length) {
     $("#backups").innerHTML =
       `<div class="empty">Копий пока нет — первая появится сама в течение суток</div>`;
@@ -268,9 +355,6 @@ function render() {
              download>скачать</a>
         </div>`).join("")}</div>`;
   }
-
-  // ------------------------------------------------- журнал действий
-  renderAudit();
 }
 
 // Действия владельца по-русски: код события в журнале короткий, но читать
@@ -322,10 +406,45 @@ function ovRow(name, value, extra) {
   </div>`;
 }
 
-function renderOverview(d, extra) {
+// Уровень точки раздела: по тревогам сервера, а не «всегда зелёная».
+// Раньше ovMoneyDot и ovPeopleDot были захардкожены в "ok" — обзор
+// показывал спокойствие, даже когда сервер насчитал тревоги.
+function alertLevel(alerts, keys) {
+  let lvl = "ok";
+  for (const a of alerts || []) {
+    if (!keys.includes(a.key)) continue;
+    if ((LEVEL_RANK[a.level] ?? 0) > (LEVEL_RANK[lvl] ?? 0)) lvl = a.level;
+  }
+  return lvl;
+}
+
+// Плашка «требует внимания»: список тревог сверху обзора. Сервер их
+// считает (core/alerts.py) — экран обязан их показать, иначе сборка
+// overview'а шла бы впустую.
+function renderAttention(alerts) {
+  const box = $("#ovAttention");
+  if (!box) return;
+  const list = alerts || [];
+  if (!list.length) {
+    box.classList.add("hide");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hide");
+  box.innerHTML = list.map((a) => `
+    <div class="att ${esc(a.level || "info")}">
+      <span class="dot ${esc(a.level || "info") === "info" ? "ok" : esc(a.level)}"></span>
+      <div class="t">
+        <b>${esc(a.title || "")}</b>
+        <span>${esc(a.text || "")}</span>
+      </div>
+    </div>`).join("");
+}
+
+function renderOverview(d) {
   if (!d) return;
-  const e = extra || {};
-  const load = e.load, beget = e.beget, pays = e.pays, stats = e.stats;
+  $("#stamp").textContent = `обновлено ${d.at}`;
+  renderAttention(d.alerts);
 
   cards($("#ovCards"), [
     { k: "Оплатили сегодня", v: rub(d.money.today),
@@ -345,33 +464,36 @@ function renderOverview(d, extra) {
   ]);
 
   // Сервер: оплата хостинга и вердикт нагрузки.
-  const loadV = load && load.verdict;
-  const loadLevel = (loadV && loadV.level) || d.load.level || "ok";
-  const loadTitle = (loadV && loadV.title) || d.load.title || "—";
-  setDot($("#ovServerDot"), worstLevel([d.hosting.level || "ok", loadLevel]));
+  const loadLevel = d.load.level || "ok";
+  const srvLevel = worstLevel([d.hosting.level || "ok", loadLevel,
+                               alertLevel(d.alerts, ["hosting", "load"])]);
+  setDot($("#ovServerDot"), srvLevel);
   $("#ovServer").innerHTML = [
+    ovRow("Тариф", d.hosting.plan || "—",
+      d.hosting.price_rub ? `${rub(d.hosting.price_rub)}/мес` : ""),
     ovRow("Оплата сервера", d.hosting.days_left >= 0
       ? `осталось ${d.hosting.days_left} дн.`
       : `просрочен ${-d.hosting.days_left} дн.`, d.hosting.next_due_human),
-    ovRow("Нагрузка", loadTitle),
+    ovRow("Нагрузка", d.load.title || "—"),
   ].join("");
 
-  // Кабинет Beget: подключён ли и что с балансом.
+  // Кабинет Beget: подключён ли и что с балансом. Снимок приходит в
+  // overview — отдельный запрос /api/admin/beget на обзор не нужен.
   let bgLevel = "ok", bgText = "нет данных", bgExtra = "";
-  if (!beget) {
-    bgLevel = "warn"; bgText = "не удалось загрузить";
-  } else if (!beget.configured) {
+  const bg = d.beget || {};
+  if (!bg.configured) {
     bgLevel = "warn"; bgText = "не подключён";
-  } else if (!beget.ok) {
+  } else if (!bg.ok) {
     bgLevel = "warn"; bgText = "не ответил";
   } else {
     bgText = "кабинет доступен";
-    if (beget.data && beget.data.plan_name) bgExtra = beget.data.plan_name;
+    if (bg.data && bg.data.plan_name) bgExtra = bg.data.plan_name;
   }
-  setDot($("#ovBegetDot"), bgLevel);
+  const bgAlert = alertLevel(d.alerts, ["payments"]);
+  setDot($("#ovBegetDot"), worstLevel([bgLevel, bgAlert]));
   const bgRows = [ovRow("Кабинет", bgText, bgExtra)];
-  if (beget && beget.data) {
-    const b = beget.data;
+  if (bg.data) {
+    const b = bg.data;
     if (b.balance !== null && b.balance !== undefined) {
       bgRows.push(ovRow("Баланс", rub(b.balance)));
     }
@@ -381,79 +503,99 @@ function renderOverview(d, extra) {
   }
   $("#ovBeget").innerHTML = bgRows.join("");
 
-  // Деньги: выручка, комиссия и «на руки».
-  setDot($("#ovMoneyDot"), "ok");
-  $("#ovMoney").innerHTML = [
+  // Деньги: выручка, комиссия и «на руки». Точка — по тревогам no_sales,
+  // abandoned и expired; список незакрытых заказов с кнопкой перепроверки.
+  setDot($("#ovMoneyDot"), alertLevel(d.alerts, ["no_sales", "abandoned", "expired"]));
+  const moneyRows = [
     ovRow("Сегодня", rub(d.money.today), `${fmt(d.money.today_count)} платежей`),
     ovRow(`За ${d.days} дн.`, rub(d.money.month), `${fmt(d.money.month_count)} платежей`),
     ovRow("На руки", rub(d.money.net), `комиссия ${rub(d.money.fee)}`),
     ovRow("Ставка комиссии", `${d.money.fee_rate}%`),
-  ].join("");
+  ];
+  const lost = d.abandoned || [];
+  if (lost.length) {
+    const sum = lost.reduce((s, o) => s + (o.price || 0), 0);
+    moneyRows.push(ovRow("Брошено заказов", fmt(lost.length), rub(sum)));
+    moneyRows.push(`<div class="rows" style="margin-top:8px">${lost.slice(0, 5).map((o) => `
+      <div class="ovRow">
+        <span class="name">${esc(o.email || o.order)}</span>
+        <span class="num">${esc(o.plan_name || o.plan || "—")} · ${rub(o.price)}</span>
+        <button type="button" class="ghost ovCheck" data-order="${esc(o.order)}"
+                title="Перепроверить платёж в ЮKassa">перепроверить</button>
+      </div>`).join("")}</div>`);
+    if (lost.length > 5) moneyRows.push(ovRow("…и ещё", fmt(lost.length - 5)));
+  }
+  $("#ovMoney").innerHTML = moneyRows.join("");
 
-  // Люди: аккаунты и посещения за период.
-  setDot($("#ovPeopleDot"), "ok");
+  // Люди: аккаунты, посещаемость (из overview), истекающие тарифы.
+  setDot($("#ovPeopleDot"), alertLevel(d.alerts, ["expiring", "login_fail"]));
   const peopleRows = [
     ovRow("Аккаунтов всего", fmt(d.people.total),
       `новых за неделю +${fmt(d.people.new_week)}`),
     ovRow("С действующим тарифом", fmt(d.people.active_paid)),
   ];
-  if (stats && stats.totals) {
-    const t = stats.totals;
-    peopleRows.push(ovRow("Заходов сегодня", fmt(t.visits_today),
-      `${fmt(t.people_today)} человек`));
-    peopleRows.push(ovRow(`Заходов за ${stats.days} дн.`, fmt(t.visits),
-      `${fmt(t.people)} человек`));
-    peopleRows.push(ovRow("Вернулись", fmt(t.returning), pct(t.returning_share)));
+  const tr = d.traffic || {};
+  if (tr.visits_today !== undefined) {
+    peopleRows.push(ovRow("Заходов сегодня", fmt(tr.visits_today),
+      `${fmt(tr.people_today)} человек`));
+    peopleRows.push(ovRow(`Заходов за ${d.days} дн.`, fmt(tr.visits),
+      `${fmt(tr.people)} человек`));
+    peopleRows.push(ovRow("Вернулись", fmt(tr.returning),
+      pct(tr.returning_share)));
+  }
+  const expiring = d.expiring || [];
+  for (const u of expiring.slice(0, 4)) {
+    peopleRows.push(ovRow("Скоро тариф", u.email || u.cid,
+      `${u.days_left} дн.`));
+  }
+  if (expiring.length > 4) {
+    peopleRows.push(ovRow("…и ещё истекают", fmt(expiring.length - 4)));
+  }
+  const adults = (d.audience || {}).adults || {};
+  if (adults.new_week) {
+    peopleRows.push(ovRow("Взрослых за неделю", `+${fmt(adults.new_week)}`,
+      `платят ${fmt(adults.paid)} · ${pct(adults.conversion)}`));
   }
   $("#ovPeople").innerHTML = peopleRows.join("");
 
   // Платежи в ЮKassa: настроена ли касса и что в последней выборке.
   let payLevel = "ok", payText = "нет данных";
-  if (!pays) {
-    payLevel = "warn"; payText = "не удалось загрузить";
-  } else if (!pays.configured) {
+  const pays = d.payments || {};
+  if (!pays.configured) {
     payLevel = "warn"; payText = "не настроена";
   } else if (!pays.ok) {
     payLevel = "warn"; payText = "кабинет не ответил";
   } else {
     payText = "кабинет доступен";
   }
-  setDot($("#ovPayDot"), payLevel);
+  setDot($("#ovPayDot"), worstLevel([payLevel,
+    alertLevel(d.alerts, ["payments"])]));
   const payRows = [ovRow("ЮKassa", payText)];
-  const pdata = pays && pays.data;
-  if (pdata && pdata.summary) {
-    const sm = pdata.summary;
-    payRows.push(ovRow("В выборке", `${fmt(sm.count)} платежей`,
-      `${fmt(sm.succeeded)} прошло`));
-    payRows.push(ovRow("Сумма", rub(sm.sum)));
-    if (sm.refunded) payRows.push(ovRow("Возвраты", rub(sm.refunded)));
+  const pdata = pays.summary;
+  if (pdata) {
+    payRows.push(ovRow("В выборке", `${fmt(pdata.count)} платежей`,
+      `${fmt(pdata.succeeded)} прошло`));
+    payRows.push(ovRow("Сумма", rub(pdata.sum)));
+    if (pdata.refunded) payRows.push(ovRow("Возвраты", rub(pdata.refunded)));
   }
   $("#ovPay").innerHTML = payRows.join("");
 
   // Резервные копии: когда последняя и сколько всего.
   const bk = d.backup;
-  setDot($("#ovBackupDot"), bk ? "ok" : "warn");
+  setDot($("#ovBackupDot"), worstLevel([bk ? "ok" : "warn",
+    alertLevel(d.alerts, ["backup"])]));
   if (!bk) {
     $("#ovBackup").innerHTML = `<div class="empty">Копий ещё не было</div>`;
   } else {
     const bkRows = [ovRow("Последняя копия", bk.when || "—", bk.size_human || "")];
-    const total = state.backups && state.backups.items
-      ? state.backups.items.length : null;
-    if (total !== null) bkRows.push(ovRow("Всего копий", fmt(total)));
+    if (bk.count !== undefined) bkRows.push(ovRow("Всего копий", fmt(bk.count)));
     $("#ovBackup").innerHTML = bkRows.join("");
   }
 }
 
 async function loadOverview() {
   try {
-    const [d, stats, load, beget, pays] = await Promise.all([
-      api.get("/api/admin/overview"),
-      api.get("/api/admin/stats?days=" + state.days).catch(() => null),
-      api.get("/api/admin/load").catch(() => null),
-      api.get("/api/admin/beget").catch(() => null),
-      api.get("/api/admin/payments").catch(() => null),
-    ]);
-    renderOverview(d, { stats, load, beget, pays });
+    renderOverview(await api.get("/api/admin/overview"));
   } catch (err) {
     $("#ovCards").innerHTML =
       `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
@@ -466,7 +608,7 @@ $("#feeSave").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   const value = Number($("#feeRate").value);
   if (!Number.isFinite(value) || value < 0 || value > 100) {
-    alert("Ставка — число от 0 до 100");
+    notify("Ставка — число от 0 до 100", "bad");
     return;
   }
   btn.disabled = true;
@@ -474,10 +616,30 @@ $("#feeSave").addEventListener("click", async (e) => {
     const r = await api.post("/api/admin/fee", { rate: value });
     $("#feeRate").value = r.rate;
     state.orders = await api.get("/api/admin/orders?days=" + (state.stats?.days || 30));
-    render();
+    renderMoney(state.orders, state.stats);
   } catch (err) {
-    alert("Не получилось: " + err.message);
+    notify("Не получилось: " + err.message, "bad");
   } finally {
+    btn.disabled = false;
+  }
+});
+
+// Кнопка «перепроверить» у брошенного заказа на обзоре: POST
+// /api/admin/order_check — сервер переспрашивает ЮKassa и при успехе
+// открывает доступ. Сеть в обработчике запроса не ходит, поэтому после
+// ответа просто перечитываем обзор.
+$("#ovMoney").addEventListener("click", async (e) => {
+  const btn = e.target.closest(".ovCheck");
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    const r = await api.post("/api/admin/order_check", { order: btn.dataset.order });
+    notify(r.paid
+      ? `Оплата найдена — доступ выдан (${rub(r.amount)})`
+      : `Заказ ${r.order}: ${r.note || r.status || "не оплачен"}`);
+    loadOverview();
+  } catch (err) {
+    notify("Не получилось: " + err.message, "bad");
     btn.disabled = false;
   }
 });
@@ -504,6 +666,9 @@ function renderPayments(d) {
         at = $("#paySyncAt"), hint = $("#paySyncHint");
   const btn = $("#paySyncBtn");
   if (btn) btn.hidden = !d.configured;
+  // Отметка времени снимка: по ней «Обновить» понимает, что поток снял
+  // новые данные, вместо того чтобы угадывать задержку.
+  state.payAt = d.fetched_at || "";
 
   if (!d.configured) {
     if (dot) dot.className = "dot";
@@ -628,6 +793,9 @@ function renderBeget(d) {
         hint = $("#bgHint"), btn = $("#bgBtn");
   if (!dot) return;
   if (btn) btn.hidden = !d.configured;
+  // Отметка времени снимка: по ней «Обновить» понимает, что поток снял
+  // новые данные, вместо того чтобы угадывать задержку.
+  state.begetAt = d.fetched_at || "";
 
   if (!d.configured) {
     dot.className = "dot";
@@ -682,18 +850,102 @@ function renderBeget(d) {
   ]);
 }
 
+// «Обновить» больше не угадывает время ответа чужого API: поток снимает
+// данные сам, а консоль опрашивает GET, пока снимок не сменится.
+// setTimeout(4000) угадывал: если поток успевал раньше — экран висел
+// зря, если медленнее — показывались старые данные без объяснения.
+async function pollFresh(url, prevAt, apply, btn, busyText) {
+  btn.disabled = true;
+  btn.textContent = busyText;
+  try {
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const d = await api.get(url);
+      apply(d);
+      if (d.fetched_at && d.fetched_at !== prevAt) return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Обновить";
+  }
+}
+
 $("#bgBtn").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
-  btn.disabled = true;
   try {
     await api.post("/api/admin/beget/refresh", {});
   } catch (err) {
     /* ошибка покажется в следующем снимке */
   }
-  setTimeout(async () => {
-    btn.disabled = false;
-    await loadBeget();
-  }, 4000);
+  const before = state.begetAt || "";
+  const ok = await pollFresh("/api/admin/beget", before, renderBeget,
+                             btn, "обновляю…");
+  if (!ok) {
+    notify("Кабинет не ответил за 15 секунд — показаны прошлые данные", "bad");
+  }
+});
+
+// ------------------------------------------------- тариф сервера
+// Деньги и календарь хостинга: GET /api/admin/hosting — hosting.summary,
+// POST — смена тарифа и отметка оплаты. Роут был в API, но консоль его
+// не звала: теперь тариф сервера виден и правится рядом с нагрузкой.
+async function loadHosting() {
+  try {
+    renderHosting(await api.get("/api/admin/hosting"));
+  } catch (err) {
+    const rows = $("#hostingRows");
+    if (rows) rows.innerHTML =
+      `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
+  }
+}
+
+function renderHosting(d) {
+  const rows = $("#hostingRows");
+  if (!rows) return;
+  const p = d.plan || {};
+  rows.innerHTML = [
+    ovRow("Тариф", p.title || "—", d.price_rub ? `${rub(d.price_rub)}/мес` : ""),
+    ovRow("Оплачен до", d.next_due_human || "—",
+      d.days_left >= 0 ? `осталось ${d.days_left} дн.`
+                       : `просрочен ${-d.days_left} дн.`),
+  ].join("");
+  const sel = $("#hostingPlan");
+  if (sel && d.plans && d.plans.length) {
+    if (!sel.options.length) {
+      sel.innerHTML = d.plans.map((x) =>
+        `<option value="${esc(x.id)}">${esc(x.title)} · ${rub(x.price_rub)}/мес</option>`
+      ).join("");
+    }
+    sel.value = p.id || "";
+  }
+  const hint = $("#hostingHint");
+  if (hint) hint.textContent = d.hint || d.note || "";
+}
+
+$("#hostingPlanBtn").addEventListener("click", async () => {
+  const sel = $("#hostingPlan");
+  try {
+    await api.post("/api/admin/hosting", { action: "plan", plan_id: sel.value });
+    notify("Тариф сервера: " + sel.options[sel.selectedIndex].textContent);
+    loadHosting();
+    loadOverview();
+  } catch (err) {
+    notify("Не получилось: " + err.message, "bad");
+  }
+});
+
+$("#hostingPaidBtn").addEventListener("click", async () => {
+  try {
+    await api.post("/api/admin/hosting", { action: "paid" });
+    notify("Оплата отмечена");
+    loadHosting();
+    loadOverview();
+  } catch (err) {
+    notify("Не получилось: " + err.message, "bad");
+  }
 });
 
 async function refreshAudit() {
@@ -703,10 +955,25 @@ async function refreshAudit() {
   } catch (_) { /* прошлый список остаётся на экране */ }
 }
 
+// Фильтр журнала по типу действия: список опций заполняется из тех же
+// данных, что и таблица, — новый тип действия не требует правки разметки.
+function fillAuditFilter() {
+  const sel = $("#auditFilter");
+  if (!sel) return;
+  const acts = [...new Set((state.audit || []).map((r) => r.act))];
+  const current = sel.value;
+  sel.innerHTML = `<option value="">Все действия</option>` + acts.map((a) =>
+    `<option value="${esc(a)}">${esc(AUDIT_NAMES[a] || a)}</option>`).join("");
+  if (acts.includes(current)) sel.value = current;
+}
+
 function renderAudit() {
   const el = $("#auditLog");
   if (!el) return;
-  const items = state.audit || [];
+  fillAuditFilter();
+  const sel = $("#auditFilter");
+  const want = sel ? sel.value : "";
+  const items = (state.audit || []).filter((r) => !want || r.act === want);
   if (!items.length) {
     el.innerHTML = `<div class="empty">Записей пока нет</div>`;
     return;
@@ -932,11 +1199,10 @@ function renderEmails() {
       `</p>`
     : "";
 
+  // Поле поиска живёт в статичной разметке (admin.html), а не здесь:
+  // пересобирать innerHTML вместе с <input> на каждое нажатие клавиши —
+  // значит терять фокус посередине слова. Здесь обновляется только таблица.
   box.innerHTML = `
-    <div class="visRange">
-      <input type="search" id="mailSearch" placeholder="Поиск по почте"
-             value="${esc(state.emailsQuery || "")}">
-    </div>
     ${shown.length ? `<table>${head}<tbody>${body}</tbody></table>`
       : `<div class="empty">Писем с кодами ещё не было</div>`}
     ${suspHtml}
@@ -944,15 +1210,13 @@ function renderEmails() {
       адрес показывается с числом аккаунтов. ${fmt(rowsList.length)} писем
       в реестре, порог пометки — ${fmt(data.shared_accounts)} аккаунта на адресе
       или ${fmt(data.shared_ips)} адреса с одного IP.</p>`;
-
-  const search = $("#mailSearch");
-  if (search) {
-    search.addEventListener("input", () => {
-      state.emailsQuery = search.value;
-      renderEmails();
-    });
-  }
 }
+
+// Поиск по почтам: слушатель один, поле статичное — фокус не теряется.
+$("#mailSearch").addEventListener("input", (e) => {
+  state.emailsQuery = e.target.value;
+  renderEmails();
+});
 
 function purposeLabel(purposes) {
   const parts = String(purposes || "").split(",").filter(Boolean);
@@ -995,16 +1259,25 @@ function renderVisitors() {
 
   const sorted = sortVisitors(items);
   const head = VIS_COLS.map(visTh).join("") + "<th></th>";
-  const body = sorted.map((u) => {
+  // Показываем страницу строк, а не весь список: при «всё время» строк
+  // сотни, и рисовать их все — это сотни узлов DOM на каждый клик.
+  const limit = state.visitors.limit || VIS_PAGE;
+  const shown = sorted.slice(0, limit);
+  const body = shown.map((u) => {
     const key = visitorKey(u);
     const open = state.visitors.open.has(key);
     return rowVisitor(u, open) + (open ? rowVisitorDetail(u) : "");
   }).join("");
+  const rest = sorted.length - shown.length;
+  const more = rest > 0
+    ? `<div class="visMore"><button type="button" class="ghost" id="visMoreBtn">` +
+      `Показать ещё ${Math.min(VIS_PAGE, rest)} (осталось ${fmt(rest)})</button></div>`
+    : "";
   $("#visTable").innerHTML = `
     <table>
       <thead><tr>${head}</tr></thead>
       <tbody>${body}</tbody>
-    </table>`;
+    </table>${more}`;
   const who = state.visitors.who;
   $("#visHint").textContent =
     `Всего ${fmt(data.total)} (аккаунтов ${fmt(data.accounts || 0)}, ` +
@@ -1058,6 +1331,9 @@ const top = (u.click_targets && u.click_targets[0])
   const money = `<span class="${u.paid_sum ? "money" : "muted"}">${
     rub(u.paid_sum || 0)}</span>`;
   const key = esc(visitorKey(u));
+  // User-Agent — прямо в строке: в подробностях он есть, но чтобы
+  // отличить «человека» от «сканера с пустым UA» не надо раскрывать строку.
+  const uaTitle = (u.kind_label || u.kind || "") + (u.ua ? "\n" + u.ua : "");
   // Источник перехода — прямо в строке: видно, откуда пришёл человек,
   // без раскрытия подробностей. Если меток несколько, первая — самая частая.
   const srcs = u.sources || [];
@@ -1072,7 +1348,8 @@ const top = (u.click_targets && u.click_targets[0])
     ? `<button class="ghost visDel" type="button"
         data-email="${email}" data-name="${name}">удалить</button>`
     : "";
-  return `<tr class="visRow${open ? " open" : ""}" data-key="${key}">
+  return `<tr class="visRow${open ? " open" : ""}" data-key="${key}"
+    title="${esc(uaTitle)}">
     <td>${kindPill(u)}</td>
     <td class="name">${name}${who}</td>
     <td class="muted" title="${esc(srcTitle)}">${srcCell}</td>
@@ -1235,9 +1512,28 @@ function rowVisitorDetail(u) {
   </td></tr>`;
 }
 
-// Делегирование: таблица перерисовывается целиком, поэтому слушатель — на
-// контейнере, а не на кнопках. Здесь же сортировка по заголовку и открытие
-// подробностей по клику на строку.
+// Делегирование: слушатель на контейнере, а не на кнопках. Здесь же
+// сортировка по заголовку, раскрытие строки и удаление.
+// Раскрытие больше не перерисовывает всю таблицу: вставляется или
+// удаляется одна строка <tr class="visDetail"> — раньше каждый клик
+// пересобирал сотни строк и сбрасывал скролл.
+function toggleVisitorRow(row) {
+  const key = row.dataset.key;
+  const items = (state.visitors.data && state.visitors.data.items) || [];
+  const u = items.find((x) => visitorKey(x) === key);
+  if (!u) return;
+  if (state.visitors.open.has(key)) {
+    state.visitors.open.delete(key);
+    row.classList.remove("open");
+    const next = row.nextElementSibling;
+    if (next && next.classList.contains("visDetail")) next.remove();
+  } else {
+    state.visitors.open.add(key);
+    row.classList.add("open");
+    row.insertAdjacentHTML("afterend", rowVisitorDetail(u));
+  }
+}
+
 $("#visTable").addEventListener("click", async (e) => {
   const th = e.target.closest("th.sortable");
   if (th) {
@@ -1255,37 +1551,45 @@ $("#visTable").addEventListener("click", async (e) => {
     renderVisitors();
     return;
   }
+  // «Показать ещё»: страница строк растёт на VIS_PAGE.
+  if (e.target.closest("#visMoreBtn")) {
+    state.visitors.limit = (state.visitors.limit || VIS_PAGE) + VIS_PAGE;
+    renderVisitors();
+    return;
+  }
   const btn = e.target.closest(".visDel");
   if (!btn) return;
   const email = btn.dataset.email;
   const name = btn.dataset.name || email;
-  if (!confirm(`Удалить аккаунт «${name}» (${email}) со всеми анкетами? `
-               + "Восстановить его будет нельзя.")) return;
+  // Свой диалог вместо confirm(): нативное окно блокирует вкладку и
+  // выглядит чужеродно; текст и кнопки задаёт разметка admin.html.
+  const yes = await askModal({
+    title: "Удалить аккаунт?",
+    text: `«${name}» (${email}) со всеми анкетами. Восстановить его будет нельзя.`,
+    ok: "Удалить", danger: true,
+  });
+  if (!yes) return;
   btn.disabled = true;
   try {
     const r = await api.post("/api/admin/delete", { email });
-    alert(`Аккаунт ${r.email} удалён` +
-          (r.profiles ? `, анкет: ${r.profiles}` : "") + ".");
+    notify(`Аккаунт ${r.email} удалён` +
+           (r.profiles ? `, анкет: ${r.profiles}` : "") + ".");
     await loadVisitors();
-    state.audit = (await api.get("/api/admin/audit")
-      .catch(() => ({ items: [] }))).items || [];
-    render();
+    await loadAudit();
   } catch (err) {
     btn.disabled = false;
-    alert("Не получилось: " + err.message);
+    notify("Не получилось: " + err.message, "bad");
   }
 });
 
 // Клик по строке — подробности. Отдельный слушатель, потому что удаление
 // выше обрабатывает свою кнопку и прерывает обработку.
 $("#visTable").addEventListener("click", (e) => {
-  if (e.target.closest(".visDel") || e.target.closest("th.sortable")) return;
+  if (e.target.closest(".visDel") || e.target.closest("th.sortable") ||
+      e.target.closest("#visMoreBtn")) return;
   const row = e.target.closest("tr.visRow");
   if (!row) return;
-  const key = row.dataset.key;
-  if (state.visitors.open.has(key)) state.visitors.open.delete(key);
-  else state.visitors.open.add(key);
-  renderVisitors();
+  toggleVisitorRow(row);
 });
 
 // Пресеты периода и свой диапазон дат.
@@ -1296,6 +1600,7 @@ document.querySelectorAll("#visChips .chip").forEach((b) => {
     state.visitors.period = b.dataset.period;
     state.visitors.from = "";
     state.visitors.to = "";
+    state.visitors.limit = VIS_PAGE;
     $("#visFrom").value = "";
     $("#visTo").value = "";
     loadVisitors();
@@ -1309,16 +1614,26 @@ $("#visWho").addEventListener("click", (e) => {
   document.querySelectorAll("#visWho .chip").forEach((x) =>
     x.classList.toggle("on", x === b));
   state.visitors.who = b.dataset.who;
+  state.visitors.limit = VIS_PAGE;
   loadVisitors();
 });
-// Поиск по уже загруженной таблице: почта, имя, IP, cid.
+// Поиск по уже загруженной таблице: почта, имя, IP, cid. С задержкой:
+// на каждое нажатие клавиши пересобирать таблицу незачем, а без задержки
+// строки прыгают на глазах.
+let visSearchTimer = null;
 $("#visSearch").addEventListener("input", (e) => {
-  state.visitors.q = e.target.value;
-  renderVisitors();
+  clearTimeout(visSearchTimer);
+  const v = e.target.value;
+  visSearchTimer = setTimeout(() => {
+    state.visitors.q = v;
+    state.visitors.limit = VIS_PAGE;
+    renderVisitors();
+  }, 180);
 });
 $("#visApply").addEventListener("click", () => {
   state.visitors.from = $("#visFrom").value;
   state.visitors.to = $("#visTo").value;
+  state.visitors.limit = VIS_PAGE;
   // Свой диапазон снимает выделение с пресетов: иначе непонятно, что
   // фильтрует — кнопка «Неделя» или введённые даты.
   document.querySelectorAll("#visChips .chip").forEach((x) => x.classList.remove("on"));
@@ -1329,12 +1644,63 @@ $("#visReset").addEventListener("click", () => {
   state.visitors.from = "";
   state.visitors.to = "";
   state.visitors.q = "";
+  state.visitors.limit = VIS_PAGE;
   $("#visFrom").value = "";
   $("#visTo").value = "";
   $("#visSearch").value = "";
   document.querySelectorAll("#visChips .chip").forEach((x) =>
     x.classList.toggle("on", x.dataset.period === "all"));
   loadVisitors();
+});
+
+// ------------------------------------------- экспорт таблицы в CSV
+// Таблица посетителей — источник цифр для отчётов; выгрузить её в Excel
+// или Google Sheets должно быть одним нажатием. CSV с BOM и точкой с
+// запятой как разделителем: Excel на русском Windows открывает его без
+// импорта и не путает десятичную запятую.
+function visCsv() {
+  const data = state.visitors.data;
+  const all = (data && data.items) || [];
+  const query = (state.visitors.q || "").trim().toLowerCase();
+  const items = query ? all.filter((u) => visitorMatches(u, query)) : all;
+  const sorted = sortVisitors(items);
+  const cols = [
+    ["Тип", (u) => u.kind_label || u.kind || ""],
+    ["Имя", (u) => u.name || ""],
+    ["Почта", (u) => u.email || ""],
+    ["Источник", (u) => visitorSrc(u)],
+    ["IP", (u) => ((u.ips && u.ips.length) ? u.ips.join(", ") : u.ip || "")],
+    ["Визитов сегодня", (u) => u.visits_today],
+    ["Входов", (u) => u.visits],
+    ["Дней", (u) => u.days],
+    ["В день", (u) => u.per_day],
+    ["Кликов", (u) => u.clicks],
+    ["Регистрация", (u) => u.created_at || ""],
+    ["Был", (u) => u.last_seen || ""],
+    ["Сумма", (u) => u.paid_sum || 0],
+    ["Оплачено", (u) => u.last_payment_at || ""],
+    ["Тариф", (u) => u.plan_name || u.plan || ""],
+    ["cid", (u) => u.cid || ""],
+    ["User-Agent", (u) => u.ua || ""],
+  ];
+  const cell = (v) => {
+    const s = String(v ?? "").replace(/\r?\n/g, " ");
+    return /[",;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const lines = [cols.map((c) => cell(c[0])).join(";")];
+  for (const u of sorted) lines.push(cols.map((c) => cell(c[1](u))).join(";"));
+  return "\ufeff" + lines.join("\r\n");
+}
+
+$("#visCsv").addEventListener("click", () => {
+  const blob = new Blob([visCsv()], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "posetiteli.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
 // ---------------------------------------------------------------- нагрузка
@@ -1408,7 +1774,7 @@ function renderLoad(data) {
 }
 
 async function refreshLoad() {
-  if (!state.stats) return;               // консоль ещё не открыта
+  if (!state.ready) return;               // консоль ещё не открыта
   if (document.hidden) return;            // вкладка в фоне — не дёргаем сервер
   if ($("#tab-now").classList.contains("hide")) return;
   try {
@@ -1420,6 +1786,15 @@ async function refreshLoad() {
 }
 
 setInterval(refreshLoad, 15000);
+
+// Обзор обновляется сам раз в минуту, пока вкладка открыта и видна:
+// тревоги — то, ради чего на него смотрят, и держать устаревший экран
+// с красной точкой, уже снятой на сервере, нечестно.
+setInterval(() => {
+  if (!state.ready || document.hidden) return;
+  if ($("#tab-overview").classList.contains("hide")) return;
+  loadOverview();
+}, 60000);
 
 // ------------------------------------------------------- выдать тариф
 // Пока оплата не подключена, или когда человек заплатил переводом,
@@ -1469,14 +1844,14 @@ async function trySession() {
   if (!ok) return false;
   $("#gate").classList.add("hide");
   $("#app").classList.remove("hide");
-  await load();
-  // Обновление страницы возвращает в ту же вкладку консоли и перечитывает
-  // её данные: раньше консоль всегда открывалась на «Обзоре», и человек,
-  // смотревший «Люди», терял место.
+  state.ready = true;
+  // Обновление страницы возвращает в ту же вкладку консоли и читает
+  // только её данные: showTab сам решает, что грузить. Раньше здесь
+  // сначала грузились stats, orders, backups, audit и вся таблица
+  // посетителей, а потом вкладка перечитывала то же самое ещё раз.
   let tab = "";
   try { tab = localStorage.getItem("careerlab.adminTab") || ""; } catch (_) {}
   showTab(tab);
-  loadBeget();
   return true;
 }
 
@@ -1498,13 +1873,17 @@ $("#outBtn").addEventListener("click", async () => {
 });
 
 $("#pwBtn").addEventListener("click", async () => {
-  const pw = prompt("Новый пароль (не короче 8 символов):");
+  const pw = await askModal({
+    title: "Новый пароль",
+    text: "Не короче 8 символов. Старые сессии консоли погасятся.",
+    ok: "Сменить", input: true, type: "password",
+  });
   if (!pw) return;
   try {
     await api.post("/api/admin/password", { password: pw });
-    alert("Пароль изменён");
+    notify("Пароль изменён", "good");
   } catch (err) {
-    alert(err.message);
+    notify(err.message, "bad");
   }
 });
 
@@ -1514,12 +1893,11 @@ $("#backupNow").addEventListener("click", async (e) => {
   btn.textContent = "Делаю копию…";
   try {
     const r = await api.post("/api/admin/backup");
-    state.backups = await api.get("/api/admin/backups");
-    state.audit = (await api.get("/api/admin/audit").catch(() => ({ items: [] }))).items || [];
-    render();
-    alert(`Копия готова: ${r.item.file} (${r.item.size_human})`);
+    await loadBackups();
+    await loadAudit();
+    notify(`Копия готова: ${r.item.file} (${r.item.size_human})`, "good");
   } catch (err) {
-    alert("Не получилось: " + err.message);
+    notify("Не получилось: " + err.message, "bad");
   } finally {
     btn.disabled = false;
     btn.textContent = "Сделать копию сейчас";
@@ -1527,22 +1905,23 @@ $("#backupNow").addEventListener("click", async (e) => {
 });
 
 // Кнопка «Обновить» на вкладке «Деньги»: ставит флаг фоновому потоку и
-// через пару секунд перечитывает снимок. (Сам поток — в core/ext.py: в
-// браузере и в обработчике запроса к чужому API не ходим.)
+// ждёт, пока в снимке сменится fetched_at (опрос раз в секунду, до 15 с).
+// (Сам поток — в core/ext.py: в браузере и в обработчике запроса к чужому
+// API не ходим.) Раньше здесь стоял setTimeout(3000): если поток не успевал,
+// на экране оставались старые данные без всякого объяснения.
 $("#paySyncBtn").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
-  btn.disabled = true;
-  btn.textContent = "обновляю…";
   try {
     await api.post("/api/admin/payments/refresh", {});
-    // Поток просыпается раз в 10 секунд; 3 секунды — обычно хватает.
-    await new Promise((r) => setTimeout(r, 3000));
-    await loadPayments();
   } catch (err) {
-    alert("Не получилось: " + err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Обновить";
+    notify("Не получилось: " + err.message, "bad");
+    return;
+  }
+  const before = state.payAt || "";
+  const ok = await pollFresh("/api/admin/payments", before, renderPayments,
+                             btn, "обновляю…");
+  if (!ok) {
+    notify("Кабинет не ответил за 15 секунд — показаны прошлые данные", "bad");
   }
 });
 
@@ -1568,26 +1947,35 @@ function showTab(key) {
     $("#tab-" + k).classList.toggle("hide", k !== key));
   try { localStorage.setItem("careerlab.adminTab", key); } catch (_) {}
   // Графики пересчитываются после показа: у скрытого блока ширина 0.
-  if (state.stats) setTimeout(render, 0);
-  // Показания нагрузки и кабинет Beget нужны только на вкладке «Сейчас».
-  if (key === "now") { refreshLoad(); loadBeget(); }
-  // Кабинет ЮKassa живёт на вкладке «Деньги»: снимок перечитываем при открытии.
-  if (key === "money") loadPayments();
-  // Обзор обновляем при каждом открытии: тревоги и сводка зависят от того,
-  // что успело измениться с прошлого захода в консоль.
+  setTimeout(() => {
+    if (state.stats) renderStats(state.stats);
+    if (state.orders) renderMoney(state.orders, state.stats);
+  }, 0);
+  // Каждая вкладка тянет только своё — при входе это 1–3 запроса вместо 11.
   if (key === "overview") loadOverview();
-  // Люди и посетители на одной вкладке: таблицу перечитываем при открытии,
-  // чтобы свежие регистрации были видны сразу.
-  if (key === "people") { loadVisitors(); loadEmails(); }
-  // Журнал действий перечитываем при открытии: после выдачи тарифа или
-  // копии запись должна появиться без перезагрузки страницы.
-  if (key === "actions") refreshAudit();
+  if (key === "now") { loadStats(); refreshLoad(); loadBeget(); loadHosting(); }
+  if (key === "money") {
+    if (!state.stats) loadStats();
+    loadOrders();
+    loadPayments();
+  }
+  if (key === "people") {
+    if (!state.stats) loadStats();
+    loadVisitors();
+    loadEmails();
+  }
+  if (key === "actions") { loadBackups(); loadAudit(); }
 }
+
+$("#auditFilter").addEventListener("change", () => renderAudit());
 
 document.querySelectorAll(".tabs button").forEach((b) => {
   b.addEventListener("click", () => showTab(b.dataset.tab));
 });
 
-window.addEventListener("resize", () => { if (state.stats) render(); });
+window.addEventListener("resize", () => {
+  if (state.stats) renderStats(state.stats);
+  if (state.orders) renderMoney(state.orders, state.stats);
+});
 
 trySession();

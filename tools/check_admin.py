@@ -264,8 +264,23 @@ def _run(srv: "_harness.Server") -> int:
                      "#chart", "#ovAlerts", "#ovExpiring", "#ordersBox"):
             check(page.locator(gone).count() == 0,
                   f"удалённый блок {gone} отсутствует")
+        # Тревоги сервера видны на обзоре: раньше overview их считал, а
+        # экран молчал. На чистой установке это письма и оплата.
+        check(page.is_visible("#ovAttention")
+              and page.inner_text("#ovAttention").strip() != "",
+              "тревоги обзора показаны плашкой")
+        page.click('button[data-tab="now"]')
+        page.wait_for_function(
+            "() => document.querySelectorAll('#hostingRows .ovRow').length > 0",
+            timeout=10000)
+        check(page.locator("#hostingPlan option").count() >= 3,
+              "тариф сервера показан с выбором тарифа")
+        check(page.locator("#hostingRows .ovRow").count() >= 2,
+              "строки тарифа сервера заполнены")
         page.click('button[data-tab="money"]')
-        page.wait_for_timeout(400)
+        page.wait_for_function(
+            "() => document.querySelectorAll('#cardsMoney .card').length > 0",
+            timeout=10000)
         check(page.is_visible("#tab-money"), "вкладка «Деньги» открывается")
         # Комиссия: карточки «комиссия»/«на руки» и поле ставки заполнено
         # значением с сервера, а не пустое.
@@ -374,6 +389,16 @@ def _run(srv: "_harness.Server") -> int:
               "в реестре есть строки")
         check(page.locator("#mailSearch").count() == 1,
               "у реестра есть поиск по почте")
+        # Поиск по почтам не теряет фокус: поле статичное, перерисовывается
+        # только таблица. Раньше ввод пересобирал <input> и фокус слетал.
+        page.click("#mailSearch")
+        page.keyboard.type("prosy", delay=40)
+        page.wait_for_timeout(300)
+        check(page.evaluate("document.activeElement && document.activeElement.id")
+              == "mailSearch",
+              "поиск по почтам не теряет фокус при вводе")
+        page.fill("#mailSearch", "")
+        page.wait_for_timeout(200)
 
         # --------------------------------------------- полная аналитика
         # Таблица показывает не только аккаунты: бот и ИИ-краулер
@@ -454,6 +479,23 @@ def _run(srv: "_harness.Server") -> int:
         page.fill('#visSearch', "")
         page.wait_for_timeout(300)
 
+        # Экспорт таблицы в CSV: функция visCsv() отдаёт видимые строки
+        # с колонкой User-Agent — таблицу можно выгрузить одним нажатием.
+        csv = page.evaluate("visCsv()")
+        check(EMAIL in csv and "User-Agent" in csv and ";" in csv,
+              "таблица посетителей выгружается в CSV")
+        # Таблица режет список страницей и добавляет строки по кнопке:
+        # рисовать сотни строк сразу — значит тормозить каждый клик.
+        page.evaluate("state.visitors.limit = 1; renderVisitors();")
+        page.wait_for_timeout(200)
+        check(page.locator("#visMoreBtn").count() == 1,
+              "таблица показывает страницу строк с кнопкой «показать ещё»")
+        page.click("#visMoreBtn")
+        page.wait_for_timeout(200)
+        check(page.locator("#visTable tr.visRow").count() >= 2,
+              "кнопка «показать ещё» добавляет строки")
+        page.evaluate("state.visitors.limit = 100; renderVisitors();")
+
         # API-сверка: визит и клик дошли с IP/UA, аккаунт связан по uid,
         # гость — по cid. Это то, что таблица не покажет текстом строки.
         code, j, _ = _harness.call("/api/admin/visitors",
@@ -507,8 +549,22 @@ def _run(srv: "_harness.Server") -> int:
               and ev.get("ref") == "partner-1",
               f"визит на /kuda записал путь, источник, utm и ref ({ev})")
 
+        # Удаление спрашивает своим диалогом, а не нативным confirm():
+        # сначала отмена — аккаунт остаётся, потом подтверждение.
         page.click(f'button.visDel[data-email="{EMAIL}"]')
-        page.wait_for_timeout(1200)
+        page.wait_for_selector("#modal:not(.hide)", timeout=3000)
+        check(EMAIL in page.inner_text("#modal"),
+              "диалог удаления называет почту")
+        page.click("#modalCancel")
+        page.wait_for_timeout(400)
+        check(_harness.user_id(srv.db, EMAIL) != 0,
+              "отмена в диалоге не удаляет аккаунт")
+        page.click(f'button.visDel[data-email="{EMAIL}"]')
+        page.wait_for_selector("#modal:not(.hide)", timeout=3000)
+        page.click("#modalOk")
+        page.wait_for_function(
+            f"() => !document.querySelector('#visTable').textContent"
+            f".includes('{EMAIL}')", timeout=5000)
         check(EMAIL not in page.inner_text("#visTable"),
               "после удаления строки аккаунта в таблице нет")
         check(_harness.user_id(srv.db, EMAIL) == 0,
@@ -520,6 +576,14 @@ def _run(srv: "_harness.Server") -> int:
             ".includes('удаление аккаунта')", timeout=10000)
         check("удаление аккаунта" in page.inner_text("#auditLog"),
               "удаление попало в журнал действий")
+        page.select_option("#auditFilter", "account_delete")
+        page.wait_for_timeout(300)
+        filtered = page.inner_text("#auditLog")
+        check("удаление аккаунта" in filtered
+              and "вход в консоль" not in filtered,
+              "журнал фильтруется по типу действия")
+        page.select_option("#auditFilter", "")
+        page.wait_for_timeout(200)
         check(page.is_visible("#grantPanel"),
               "выдача тарифа — на вкладке «Действия»")
 

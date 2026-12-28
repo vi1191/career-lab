@@ -223,6 +223,43 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
 .ovRow .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
 .ovRow .num{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}
+.ovRow button{padding:2px 8px;font-size:11.5px}
+/* Плашка «требует внимания»: только когда есть тревоги. Скрыта, когда всё
+   в порядке, — экран начинается с карточек, а не с warnings. */
+#ovAttention{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+#ovAttention .att{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;
+  padding:10px 14px;border-radius:10px;background:var(--panel);
+  border:1px solid var(--line)}
+#ovAttention .att.bad{border-color:#5b2530}
+#ovAttention .att.warn{border-color:#5a4520}
+#ovAttention .att .dot{margin-top:5px}
+#ovAttention .att .t{flex:1;min-width:0}
+#ovAttention .att b{display:block;font-weight:600}
+#ovAttention .att span{color:var(--muted);font-size:12.5px}
+
+/* ---------------------------------------------------- диалог и тост */
+/* Свой диалог вместо alert/confirm/prompt: нативные окна блокируют вкладку,
+   а удаление аккаунта — необратимое действие и должно спрашивать по-человечески. */
+#modal{position:fixed;inset:0;background:rgba(4,8,16,.72);display:flex;
+  align-items:center;justify-content:center;z-index:50;padding:20px}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  padding:22px;max-width:420px;width:100%}
+#modal h3{margin:0 0 8px;font-size:16px}
+#modal p{margin:0 0 14px;color:var(--muted);font-size:13.5px;line-height:1.5}
+#modal input{margin-bottom:4px}
+#modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+#modal .btns button{padding:8px 14px;font-size:13.5px}
+#modal .btns .danger{background:var(--bad);border-color:var(--bad);color:#2a0a0a;
+  font-weight:600}
+#toast{position:fixed;right:18px;bottom:18px;z-index:60;display:flex;
+  flex-direction:column;gap:8px;max-width:340px}
+#toast .t{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  padding:10px 14px;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.4);
+  animation:toastIn .15s ease-out}
+#toast .t.good{border-color:#1f5c3d}
+#toast .t.bad{border-color:#5b2530}
+@keyframes toastIn{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+
 
 </style>
 <!-- Ранняя вкладка консоли: синхронно в <head>, до разбора body. CSP не
@@ -274,8 +311,11 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
 
   <!-- ---------------------------------------------------------- обзор -->
   <!-- Первый экран: «всё ли в порядке». Краткая сводка каждого
-       раздела с точкой статуса — без переходов по остальным вкладкам. -->
+       раздела с точкой статуса — без переходов по остальным вкладкам.
+       Тревоги сверху: сервер их считает (core/alerts.py), экран обязан
+       их показать, иначе данныеoverview'а собираются впустую. -->
   <section id="tab-overview">
+    <div id="ovAttention" class="hide"></div>
     <div class="cards" id="ovCards"></div>
 
     <div class="grid2">
@@ -341,6 +381,22 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <ul class="loadWhy" id="loadWhy"></ul>
       <div class="cards" id="loadCards"></div>
       <p class="hint" id="loadHint"></p>
+    </div>
+
+    <!-- Тариф сервера: деньги и календарь хостинга. Данные — GET
+         /api/admin/hosting (hosting.summary), смена тарифа и отметка
+         оплаты — POST /api/admin/hosting. -->
+    <div class="panel" id="hostingPanel">
+      <h2>Тариф сервера</h2>
+      <div class="rows" id="hostingRows"></div>
+      <div class="visRange" style="margin-top:10px">
+        <select id="hostingPlan" style="width:auto"></select>
+        <button type="button" class="ghost" id="hostingPlanBtn"
+                title="Сменить тариф сервера (деньги не списываются)">Сменить</button>
+        <button type="button" class="ghost" id="hostingPaidBtn"
+                title="Отметить оплату за этот месяц">Отметить оплату</button>
+        <span class="sub" id="hostingHint"></span>
+      </div>
     </div>
 
     <div class="cards" id="cardsNow"></div>
@@ -479,6 +535,8 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         <div class="visRange">
           <input type="search" id="visSearch"
                  placeholder="Поиск: почта, имя, IP, cid">
+          <button type="button" class="ghost" id="visCsv"
+                  title="Скачать таблицу в CSV (только видимые строки)">CSV</button>
           <label>с <input type="date" id="visFrom"></label>
           <label>по <input type="date" id="visTo"></label>
           <button type="button" class="ghost" id="visApply">Показать</button>
@@ -503,6 +561,9 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         видеть, сколько детей у одного ящика, когда подтверждено и с какого
         адреса пришла заявка.
       </p>
+      <div class="visRange" style="margin-bottom:10px">
+        <input type="search" id="mailSearch" placeholder="Поиск по почте">
+      </div>
       <div id="mailTable"></div>
     </div>
   </section>
@@ -543,6 +604,11 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
 
     <div class="panel">
       <h2>Действия в консоли</h2>
+      <div class="visRange" style="margin-bottom:10px">
+        <select id="auditFilter" style="width:auto">
+          <option value="">Все действия</option>
+        </select>
+      </div>
       <div class="rows" id="auditLog"></div>
       <p class="hint">
         Кто входил, что менял и когда. Пароли и ключи сюда не записываются.
@@ -551,6 +617,23 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
     </div>
   </section>
 </div>
+
+<!-- ------------------------------------------------- диалог и тост -->
+<!-- Свой диалог и всплывающая плашка: вместо нативных alert/confirm/prompt.
+     Разметка статичная, скрипт только переключает классы. -->
+<div id="modal" class="hide" role="dialog" aria-modal="true">
+  <div class="box">
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <input id="modalInput" type="text" class="hide">
+    <div class="btns">
+      <button type="button" id="modalCancel">Отмена</button>
+      <button type="button" class="primary" id="modalOk"
+              style="width:auto;margin:0">OK</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
 
 <script src="admin.js?v=__ASSET_V__"></script>
 </body>

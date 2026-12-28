@@ -14,6 +14,12 @@ Career Lab: локальный веб-сервер (Python 3.10+, **только
 слоёв, шкалу подбора или набор собираемых данных — правьте его же, иначе
 документ начнёт расходиться с кодом.
 
+Как устроена консоль владельца — вход и сессии, пять вкладок, поток данных
+«запрос → роут → core-модуль → источник», фоновые потоки, действия и журнал —
+в `CONSOLE.md`. Правите консоль (`web/admin.js`, `/api/admin/*`, `core/`
+консоли) — прочитайте его перед правкой и обновите после, если поменяли
+экраны, роуты или источники данных.
+
 ## Запуск
 
 ```
@@ -51,6 +57,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Что меняем | Файлы |
 |---|---|
 | Как работает расчёт: какие данные собираются, что с ними происходит, куда кладутся | `ALGORITHM.md` (проверка — `tools/check_algorithm.py`) |
+| Как устроена консоль владельца: вход, вкладки, поток данных, фоновые потоки, действия и журнал | `CONSOLE.md` (читать перед правкой консоли) |
 | План работ по аудиту алгоритма: цель и ограничения, что отложено, чего не делать, краткая сводка закрытого (П1…П18) | `PLAN.md` (рабочий документ; читать целиком перед правкой расчёта) |
 | План правок вкладок «Профиль» и «Портрет»: волны, решения владельца, что не делать | `PLAN_UI.md` (рабочий документ; читать перед правкой этих вкладок) |
 | API-роуты, раздача статики | `app.py` (все `/api/*`, словарь `PAGES`) |
@@ -101,11 +108,11 @@ run.bat                  # то же через pythonw (без окна кон�
 | Одноразовые почтовые домены (блок-лист, 75 доменов + поддомены) | `core/disposable.py` (`is_disposable`, `domain_of`, `DOMAINS`); вызывается из `check_email` и `set_parent_email` в `core/accounts.py` |
 | Письма (коды, приглашения, напоминания) | `core/mailer.py` |
 | Маршруты входа и регистрации (`/api/auth/*`) | `core/api_auth.py` |
-| Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py`, `web/admin.js` |
+| Консоль владельца: вход, журнал | `core/adminauth.py`, `core/audit.py` (журнал с кэшем на 5 с по mtime и размеру месячных файлов), `web/admin.js` |
 | Ранняя вкладка консоли до первой отрисовки (без вспышки «Обзора» при F5) | `web/admin_early.js` — синхронно в `<head>`, стиль снимает showTab в `web/admin.js` |
-| Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС, больше трёх разных UA с одной /24 или облачный адрес без кликов и без захода на страницы с текстом); интерфейс — `web/admin.js`; период `today`/`week`/`month`/`year` — `app.py` (`/api/admin/visitors`) |
+| Полная таблица посетителей консоли (аккаунты, гости, боты, ИИ, сканеры, клики, оплаты) | `core/visitors.py` (`build`; по умолчанию только люди, входы владельца исключены; сканер — браузерный UA с названием сканера, нереалистично старая ОС, больше трёх разных UA с одной /24, облачный адрес без кликов и без захода на страницы с текстом или гость вовсе без User-Agent — «прочий»); интерфейс — `web/admin.js`; период `today`/`week`/`month`/`year` — `app.py` (`/api/admin/visitors`) |
 | Журнал событий посещений (визиты, клики, источники, utm-метки, страницы) | `core/analytics.py` (`record`, `read_all`, `ua_kind`, `summary`) |
-| Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview`, `expiring`, `abandoned`, `feed`) |
+| Тревоги и первый экран консоли | `core/alerts.py` (`alerts`, `overview` — один ответ на весь обзор: тревоги, посещаемость за период, аудитория, снимки кабинетов Beget и ЮKassa без сети через `_external`, число копий, `expiring`, `abandoned`, `feed`; отдельные `/api/admin/alerts` и `/api/admin/audience` убраны) |
 | Взрослые и дети: регистрации и оплаты по возрастам | `core/audience.py` (`summary`, `LOW_CONVERSION`) |
 | Тарифы, заказы, ЮKassa, комиссия | `core/billing.py` (`fee_rate`, `fee_of`, `net_of`, `set_fee_rate`), `core/payments.py` — `list_payments`, `snapshot` |
 | Знаки доверия на `/prices` и во вкладке «Тарифы» приложения | `web/prices.html` (`.trustRow`, `.trustCheck`), `web/index.html` (вкладка «Тарифы»), стили — `web/style.css` |
@@ -156,7 +163,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | `core/visitors.py` | `build` (сводная таблица посетителей: аккаунты + гости, клики, оплаты, тип человек/бот/ИИ), `KIND_LABELS` |
 | `core/analytics.py` | `record` (событие visit/tab/test/click/buy_click/pay/signup/export с ip, ua, uid, utm, ref), `read_all` (все события), `ua_kind` (бот/ИИ/человек), `summary` (с `campaigns`) |
 | `core/audience.py` | `summary` (взрослые и дети раздельно, регистрации по дням, взрослые без оплаты), `LOW_CONVERSION` (порог тревоги) |
-| `core/alerts.py` | `expiring`, `abandoned`, `alerts` (включая тревогу «взрослые приходят, но не платят»), `feed`, `overview` (деньги с комиссией, `audience`) |
+| `core/alerts.py` | `expiring`, `abandoned`, `alerts` (включая тревогу «взрослые приходят, но не платят»), `feed`, `overview` (деньги с комиссией, `audience`, посещаемость за период, снимки кабинетов без сети через `_external`, число копий, цена тарифа) |
 | `core/mailer.py` | `send_reset`, `send_email_code`, `send_child_code`, `send_parent_code`, `send_welcome`, `send_renewal`, `send_plan_upgraded`, `send_family_invite`, `send_family_unlink`; `_sign` (подпись «Карьерная лаборатория · сайт» в конце каждого письма) |
 | `core/cache.py` | `Cache` (LRU с замком), `PORTRAIT`, `TYPOLOGY`, `CACHE_VERSION` — ключ расчёта включает отметку изменения анкеты (сейчас 8: портрет стал отдавать обе стороны сравнения «без тестов / с тестами») |
 | `core/exporter.py` | `to_docx` (Word: логотип в шапке, разделы из `portrait.build`, приложение с цифрами, колонтитул), `to_xlsx` (Excel: листы профиля и советы); `_logo_bytes` / `_png_size` (логотип и его размеры без Pillow), `_drawing` (`wp:inline` с размерами в EMU), `_zip_add` (фиксированная дата записи — тот же профиль даёт тот же файл); проверка — `tools/check_export.py` |
@@ -199,14 +206,15 @@ run.bat                  # то же через pythonw (без окна кон�
 
 | Область | Функции |
 |---|---|
-| Загрузка и вход | `trySession`, `load`, `render`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`; снимает ранний стиль из `admin_early.js`) |
-| Обзор (первый экран) | `loadOverview`, `renderOverview`, `worstLevel`, `setDot`, `ovRow` |
-| Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft` |
-| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors`, `rowVisitor`, `rowVisitorDetail`, `visitorKey`, `visitorMatches`, `visitorSrc` (источник перехода — самая частая метка из `u.sources`), `sortVisitors`, `visSortValue`, `visTh`, `kindPill`, `rows`, `cards`, `barRows`, `chart` |
-| Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
-| Кабинет Beget | `loadBeget`, `renderBeget` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку) |
-| Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit` |
-| Почты подтверждений (вкладка «Люди», второй блок) | `loadEmails`, `renderEmails`, `purposeLabel` (своя почта / согласие родителя); данные — `/api/admin/emails` |
+| Загрузка и вход | `trySession`, `loadStats`, `loadOrders`, `loadBackups`, `loadAudit`, `showTab` (вкладки: `ADMIN_TABS`, сохранение в `careerlab.adminTab`; снимает ранний стиль из `admin_early.js`; каждая вкладка грузит только своё — при входе 1–3 запроса), `notify`, `askModal` (свой тост и диалог вместо нативных alert/confirm/prompt: `#toast`, `#modal`) |
+| Обзор (первый экран) | `loadOverview`, `renderOverview` (тревоги плашкой `#ovAttention` через `renderAttention`; точки статуса из `alerts` через `alertLevel`; истекающие тарифы, брошенные заказы с кнопкой «перепроверить» → `/api/admin/order_check`; обзор обновляется сам раз в минуту), `renderAttention`, `alertLevel`, `worstLevel`, `setDot`, `ovRow` |
+| Рисунок по вкладкам | `renderStats`, `renderMoney`, `renderBackups` (вместо общего render), `chart`, `cards`, `rows`, `barRows` |
+| Показания сервера | `refreshLoad`, `renderLoad`, `loadBar`, `loadBarLeft`; тариф сервера — `loadHosting`, `renderHosting` (`GET/POST /api/admin/hosting`: тариф, цена, «Оплачен до», смена тарифа, отметка оплаты) |
+| Посетители и статистика (вкладка «Люди») | `loadVisitors`, `renderVisitors` (страница строк `VIS_PAGE` + кнопка «показать ещё»; поиск с задержкой 180 мс), `rowVisitor` (User-Agent в подсказке строки), `rowVisitorDetail`, `toggleVisitorRow` (точечная вставка/удаление строки подробностей без перерисовки таблицы), `visCsv` (экспорт видимых строк в CSV), `visitorKey`, `visitorMatches`, `visitorSrc` (источник перехода — самая частая метка из `u.sources`), `sortVisitors`, `visSortValue`, `visTh`, `kindPill` |
+| Платежи из кабинета ЮKassa | `loadPayments`, `renderPayments`, `payMethod`, `payPill` (снимок из кэша внешних источников; кнопка «Обновить» ставит флаг потоку и ждёт смены отметки времени снимка) |
+| Кабинет Beget | `loadBeget`, `renderBeget`, `pollFresh` (опрос GET раз в секунду до 15 с до смены отметки времени снимка — вместо таймера) |
+| Журнал действий (вкладка «Действия») | `renderAudit`, `refreshAudit`, `fillAuditFilter` (фильтр по типу действия — `#auditFilter`) |
+| Почты подтверждений (вкладка «Люди», второй блок) | `loadEmails`, `renderEmails`, `purposeLabel` (своя почта / согласие родителя); данные — `/api/admin/emails`; поле поиска `#mailSearch` статичное в `admin.html` — перерисовывается только `#mailTable` |
 
 `web/cosmos.js` (~3340 строк, всё внутри IIFE; наружу — `window.Cosmos = {open, close, onProfile, state: S, debug}`). Состояние — объект `S` (строки ~46–80):
 

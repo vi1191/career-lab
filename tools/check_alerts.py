@@ -59,6 +59,27 @@ def add_order(srv: "_harness.Server", age_hours: int, order_id: str) -> None:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def add_no_ua_visits(srv: "_harness.Server") -> str:
+    """Гость без User-Agent, два захода без кликов.
+
+    Мониторинг и часть сканеров не представляются вовсе. Раньше такой
+    гость с 2+ заходами проваливался мимо правила «без клика и один
+    заход — сканер» и становился «человеком» в таблице посетителей.
+    """
+    cid = "fffffffffffffff1"
+    now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    month = datetime.now().strftime("%Y-%m")
+    d = os.path.join(srv.dir, "analytics")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"events-{month}.jsonl"), "a",
+              encoding="utf-8") as f:
+        for _ in range(2):
+            f.write(json.dumps({"t": now, "cid": cid, "ev": "visit",
+                                "src": "direct", "dev": "desktop",
+                                "ip": "198.18.0.5", "ua": ""}) + "\n")
+    return cid
+
+
 def main() -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -75,8 +96,8 @@ def main() -> int:
         # ------------------------------------------------------- доступ
         code, _b, _ = call("/api/admin/overview")
         check(code == 403, "без входа обзор закрыт", f"код {code}")
-        code, _b, _ = call("/api/admin/alerts")
-        check(code == 403, "без входа список тревог закрыт")
+        code, _b, _ = call("/api/admin/hosting")
+        check(code == 403, "без входа тариф сервера закрыт")
 
         code, _b, raw = call("/api/admin/login", {"password": PASSWORD})
         cookie = raw.split(";")[0] if raw else ""
@@ -85,12 +106,29 @@ def main() -> int:
         # ------------------------------------------------------ обзор
         code, ov, _ = call("/api/admin/overview", cookie=cookie)
         check(code == 200, "обзор отдаётся", f"код {code}")
-        for key in ("alerts", "feed", "expiring", "abandoned", "money",
-                    "people", "hosting", "backup", "load"):
+        # Обзор — один ответ на весь первый экран: раньше консоль добирала
+        # посещаемость, кабинеты и аудиторию отдельными запросами, а
+        # /api/admin/alerts и /api/admin/audience дублировали его поля —
+        # теперь они живут только здесь.
+        for key in ("alerts", "feed", "expiring", "abandoned", "traffic",
+                    "audience", "money", "people", "hosting", "backup",
+                    "load", "beget", "payments"):
             check(key in ov, f"в обзоре есть блок {key}")
         check(isinstance(ov.get("alerts"), list), "тревоги — список")
+        check(isinstance(ov.get("traffic"), dict)
+              and "visits_today" in ov["traffic"],
+              "посещаемость приходит в обзоре", str(ov.get("traffic")))
         check(ov["hosting"]["days_left"] > 0,
               "свежая установка: сервер оплачен", str(ov["hosting"]))
+        check(ov["beget"].get("configured") is False
+              and ov["payments"].get("configured") is False,
+              "снимки кабинетов в обзоре честно говорят «не настроен»")
+        code, _old, _ = call("/api/admin/alerts", cookie=cookie)
+        check(code == 404, "удалённый дубль /api/admin/alerts отвечает 404",
+              f"код {code}")
+        code, _old, _ = call("/api/admin/audience", cookie=cookie)
+        check(code == 404, "удалённый дубль /api/admin/audience отвечает 404",
+              f"код {code}")
 
         # Почта и касса в проверках не настроены: это и есть тревога,
         # и молчать о ней нельзя.
@@ -151,6 +189,8 @@ def main() -> int:
         code, ov, _ = call("/api/admin/overview", cookie=cookie)
         check("backup" not in {a["key"] for a in ov["alerts"]},
               "свежая копия не тревожит", str([a["key"] for a in ov["alerts"]]))
+        check((ov.get("backup") or {}).get("count", 0) >= 1,
+              "обзор отдаёт число копий", str(ov.get("backup")))
 
         # Скачивание копии: имя сверяется со списком, а не берётся как путь.
         code, _b, _jar, hdrs = call(f"/api/admin/backup_download?file={name}",
@@ -175,8 +215,10 @@ def main() -> int:
         call("/api/auth/register", {
             "email": "bezoplaty@test.ru", "password": PASSWORD, "name": "Без оплаты",
             "birth_date": _harness.born_aged(35), "consent_data": 1})
-        code, aud, _ = call("/api/admin/audience", cookie=cookie)
-        check(code == 200, "разбивка взрослых и детей отдаётся", f"код {code}")
+        code, ov, _ = call("/api/admin/overview", cookie=cookie)
+        aud = ov.get("audience") or {}
+        check(code == 200 and aud, "разбивка взрослых и детей отдаётся",
+              f"код {code}")
         check(aud["adults"]["total"] >= 1 and aud["kids"]["total"] >= 1,
               "взрослые и дети посчитаны раздельно",
               f"взрослых {aud['adults']['total']}, детей {aud['kids']['total']}")
@@ -199,6 +241,17 @@ def main() -> int:
         code, vis, _ = call("/api/admin/visitors?who=adult", cookie=cookie)
         check(all(not u.get("child") for u in vis["items"]),
               "фильтр who=adult отдаёт только взрослых")
+
+        # Гость без User-Agent с двумя заходами — не человек.
+        cid = add_no_ua_visits(srv)
+        code, vis, _ = call("/api/admin/visitors?who=other", cookie=cookie)
+        other = next((u for u in vis["items"] if u.get("cid") == cid), {})
+        check(other.get("kind") == "other",
+              "гость без User-Agent — «прочий», а не человек",
+              str(other.get("kind")))
+        code, vis, _ = call("/api/admin/visitors", cookie=cookie)
+        check(not any(u.get("cid") == cid for u in vis["items"]),
+              "гость без User-Agent не попадает в список людей")
 
         # ------------------------------------------------------ комиссия
         code, fee, _ = call("/api/admin/fee", cookie=cookie)

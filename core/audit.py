@@ -110,15 +110,44 @@ def log(action: str, who: str = "", ip: str = "", **details) -> bool:
     return True
 
 
-def recent(limit: int = 200) -> list[dict]:
-    """Последние записи, свежие сверху. Читает текущий и прошлый месяц."""
-    if limit <= 0:
-        return []
-    now = datetime.now()
+# Кэш прочитанного журнала: recent() зовётся и из overview (тревога о
+# неудачных входах), и из журнала действий, и после каждого действия.
+# Перечитывать два месячных файла на каждый вызов незачем — ключ кэша
+# это отпечатки файлов (путь, mtime, размер), поэтому новая запись
+# сбрасывает кэш сама, без явного invalidate.
+_CACHE: dict = {"key": None, "rows": [], "at": 0.0}
+_CACHE_TTL = 5.0
+
+
+def _month_paths(now: datetime) -> list[str]:
     paths = [_month_path(now)]
     prev_year, prev_month = (now.year, now.month - 1) if now.month > 1 \
         else (now.year - 1, 12)
     paths.append(os.path.join(AUDIT, f"audit-{prev_year:04d}-{prev_month:02d}.jsonl"))
+    return paths
+
+
+def _cache_key(paths: list[str]) -> tuple:
+    parts = []
+    for path in paths:
+        try:
+            st = os.stat(path)
+            parts.append((path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            parts.append((path, 0, 0))
+    return tuple(parts)
+
+
+def recent(limit: int = 200) -> list[dict]:
+    """Последние записи, свежие сверху. Читает текущий и прошлый месяц."""
+    if limit <= 0:
+        return []
+    paths = _month_paths(datetime.now())
+    key = _cache_key(paths)
+    with _LOCK:
+        c = _CACHE
+        if c["key"] == key and time.time() - c["at"] < _CACHE_TTL:
+            return c["rows"][:limit]
 
     rows: list[dict] = []
     for path in paths:
@@ -137,4 +166,6 @@ def recent(limit: int = 200) -> list[dict]:
         except OSError:
             continue
     rows.sort(key=lambda r: r.get("t", ""), reverse=True)
+    with _LOCK:
+        _CACHE.update(key=key, rows=rows, at=time.time())
     return rows[:limit]

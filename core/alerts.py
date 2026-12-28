@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from core import accounts, audit, backup, billing, hosting, load, mailer, payments
+from core import (accounts, analytics, audit, backup, beget, billing, ext,
+                  hosting, load, mailer, payments)
 from core import audience
 
 # Пороги. Вынесены сюда, чтобы их было видно рядом с правилом, а не искать
@@ -242,6 +243,29 @@ def feed(limit: int = 40) -> list[dict]:
 
 # -------------------------------------------------------------- сводка
 
+def _external(name: str, configured: bool, fields=None) -> dict:
+    """Снимок внешнего кабинета для обзора: как /api/admin/<имя>, но без
+    списка платежей — на первом экране нужна сводка, а не таблица.
+
+    Обзор собирает экран одним ответом, и раньше консоль дёргала
+    /api/admin/beget и /api/admin/payments отдельно: два лишних запроса
+    на каждый заход. Здесь — те же файлы кэша фонового потока, без сети.
+    """
+    doc = ext.read(name)
+    data = doc.get("data") if configured else None
+    out = {
+        "configured": configured,
+        "ok": doc.get("ok") is not False,
+        "fetched_at": doc.get("fetched_at") or "",
+        "stale": bool(doc.get("stale")),
+        "error": doc.get("error") or "",
+        "summary": (data or {}).get("summary") or {},
+    }
+    if fields is not None:
+        out["data"] = {k: (data or {}).get(k) for k in fields}
+    return out
+
+
 def overview(days: int = 30) -> dict:
     """Всё для первого экрана одним ответом."""
     today = date.today().isoformat()
@@ -264,6 +288,10 @@ def overview(days: int = 30) -> dict:
         "feed": feed(40),
         "expiring": expiring(EXPIRING_DAYS, people),
         "abandoned": abandoned()[:30],
+        # Посещаемость за период: на первом экране строки «заходов сегодня»
+        # и «вернулись». Раньше их рисовали из отдельного /api/admin/stats —
+        # второй проход по журналу на каждый заход в консоль.
+        "traffic": analytics.summary(days).get("totals") or {},
         "money": {
             "today": int(day.get("sum") or 0),
             "today_count": int(day.get("paid_count") or 0),
@@ -282,11 +310,17 @@ def overview(days: int = 30) -> dict:
         "audience": audience.summary(days, people),
         "hosting": {
             "plan": (h.get("plan") or {}).get("title") or "",
+            "price_rub": int(h.get("price_rub") or 0),
             "days_left": int(h.get("days_left") or 0),
             "next_due_human": h.get("next_due_human") or "",
             "level": h.get("level") or "ok",
         },
+        "beget": _external("beget", beget.configured(),
+                           fields=("plan_name", "balance", "days_to_block",
+                                   "disk_percent", "load", "server")),
+        "payments": _external("yookassa", payments.configured()),
         "backup": ({"when": last.get("when"), "size_human": last.get("size_human"),
-                    "file": last.get("file")} if last else None),
+                    "file": last.get("file"),
+                    "count": len(backup.list_backups())} if last else None),
         "load": {"level": v.get("level") or "ok", "title": v.get("title") or ""},
     }
