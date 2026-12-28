@@ -794,6 +794,9 @@ table.sens td:first-child { color: inherit; width: auto; }
   letter-spacing: .06em; color: var(--muted); font-weight: 600;
   padding: 0 8px 6px 0; border-bottom: 1px solid var(--line);
 }
+/* Числовые колонки подписаны так же, как выровнены: число справа под своим
+   заголовком, иначе глаз ведёт подпись к соседней колонке. */
+.ptCompareTable th:nth-child(2), .ptCompareTable th:nth-child(3) { text-align: right; }
 .ptCompareTable td {
   padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line);
   vertical-align: top; line-height: 1.45;
@@ -801,13 +804,15 @@ table.sens td:first-child { color: inherit; width: auto; }
 .ptCompareTable tr:last-child td { border-bottom: none; }
 /* Класс свой, не `.num`: тот — плитка с числом в профиле, со своим
    фоном и рамкой, и в таблице он выглядел бы как плашки. */
-.ptCompareTable .ptCmpNum { text-align: right; width: 84px; color: var(--muted); }
+/* 150 px — чтобы «82 · источники близки» не переносилось на две строки. */
+.ptCompareTable .ptCmpNum { text-align: right; width: 150px; color: var(--muted); }
 .ptCompareTable td:first-child { color: var(--text); }
 
-/* Три состояния правой колонки: «нет теста» не должно выглядеть как
-   «тест есть, но ноль сдвига». */
+/* Правая колонка — словами, без чисел сдвига: «+12» человек читает как
+   «характер изменился на 12», а это разница двух оценок. Классы состояний
+   остались (moved / strong / added / none) — по ним колонка красится. */
 .ptCmpNone { color: var(--muted); opacity: .65; }
-.ptCmpShift { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.ptCmpShift { font-size: 12.5px; color: var(--muted); }
 .ptCmpShift b { font-weight: 700; }
 .ptCmpShift.same { color: var(--muted); }
 .ptCmpShift.moved { color: #38bdf8; }
@@ -845,7 +850,7 @@ table.sens td:first-child { color: inherit; width: auto; }
   .ptCompareTable tr:last-child { border-bottom: none; }
   .ptCompareTable td { border-bottom: none; padding: 0; font-size: 12.5px; }
   .ptCompareTable td:first-child { grid-column: 1 / -1; font-weight: 600; }
-  .ptCompareTable td:nth-child(2)::before { content: "без тестов: "; color: var(--muted); }
+  .ptCompareTable td:nth-child(2)::before { content: "по дате: "; color: var(--muted); }
   .ptCompareTable td:nth-child(3)::before { content: "с тестами: "; color: var(--muted); }
   .ptCompareTable .ptCmpNum { width: auto; text-align: left; }
   .ptCmpShift { grid-column: 1 / -1; }
@@ -1003,6 +1008,21 @@ table.sens td:first-child { color: inherit; width: auto; }
 /* Конец портрета: «Откуда это» под стрелкой и дисклеймер под ней.
    Отделён от последнего блока, чтобы читался как сноска, а не как раздел. */
 .ptMethod { margin-top: 18px; }
+
+/* Пункты внутри «Откуда это»: заголовок как у разделов портрета, но без
+   карточки — блок спрятан под стрелку и должен читаться одним списком. */
+.ptDetail { margin-top: 15px; }
+.ptDetailTitle {
+  margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--text);
+  display: flex; align-items: center; gap: 9px;
+}
+.ptDetailTitle::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); flex: none;
+}
+.portraitDetails .psec { margin-top: 0; }
+.portraitDetails .psec p,
+.portraitDetails .psec li { font-size: 13.5px; line-height: 1.65; }
 
 /* Мобильные: одна строка с горизонтальной прокруткой — две строки липкой
    навигации на телефоне съедают треть экрана. */

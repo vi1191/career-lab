@@ -259,7 +259,9 @@ def _apply_gender(portrait: dict, gender: str) -> dict:
 
     portrait["headline"] = _to_female(portrait["headline"])
     portrait["summary"] = [_to_female(x) for x in portrait["summary"]]
-    portrait["details"] = [_to_female(x) for x in portrait.get("details") or []]
+    portrait["details"] = [{"title": _to_female(x.get("title") or ""),
+                            "text": _to_female(x.get("text") or "")}
+                           for x in portrait.get("details") or []]
     portrait["actions"] = [_to_female(x) for x in portrait.get("actions") or []]
     for s in portrait["sections"]:
         s["title"] = _to_female(s["title"])
@@ -1157,22 +1159,24 @@ def _compare_rows(base_traits: dict, tests_traits: dict | None,
 
     # --- строки смысла
     base_conf = base_traits.get("confidence") or 0
+    # «Согласованность источников» — слово из методички. В таблице его
+    # читает человек, а не методист, поэтому подпись — вопросом.
     if tests and tests_traits:
         t_conf = tests_traits.get("confidence") or 0
         delta = t_conf - base_conf
         rows.append({"key": "confidence", "kind": "meaning",
-                     "label": "Согласованность источников",
+                     "label": "Насколько источники совпали",
                      "base": base_conf, "tests": t_conf, "delta": delta,
                      "state": _state_of(delta),
                      "source_tests": [k for k in COMPARE_TESTS
                                       if _test_has(tests, k)],
-                     "note": "насколько источники совпали, из 100"})
+                     "note": "чем выше, тем больше источники согласны"})
     else:
         rows.append({"key": "confidence", "kind": "meaning",
-                     "label": "Согласованность источников",
+                     "label": "Насколько источники совпали",
                      "base": base_conf, "tests": None, "delta": None,
                      "state": "no_test", "source_tests": [],
-                     "note": "насколько источники совпали, из 100"})
+                     "note": "чем выше, тем больше источники согласны"})
 
     rows.append(_meaning_row("tests_section", "Что показали тесты", tests,
                              ["bigfive", "riasec"],
@@ -1282,60 +1286,81 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     summary = []
 
     # ---- details: «почему так считает приложение» (под стрелкой)
+    # Пункт — пара «заголовок + текст». Раньше заголовок был первым
+    # <b> внутри строки: клиент не мог отделить его от текста, и блок
+    # читался то стеной абзацев, то карточками — два стиля в одном месте.
+    # Теперь заголовок отдельный полем, и все пункты рисуются одинаково.
     details = []
 
-    details.append(
-        f"<b>Откуда числа.</b> Ты родился {birth['date']} в {time_html} "
-        f"в городе {place_html}. По системе «матрица судьбы» (метод, где "
-        f"числа считаются по дате рождения) твоё центральное число — "
-        f"<b>{mat.get('center', '—')}</b>, "
-        f"«{labels.get('center', {}).get('name', '')}». Оно описывает главный "
-        f"способ действовать: {labels.get('center', {}).get('meaning', '')}. "
-        f"Второе ключевое число — карма, <b>{mat.get('karma', '—')}</b> "
-        f"«{labels.get('karma', {}).get('name', '')}». В этой системе карма "
-        f"не про наказание: это задача, которую человек решает по жизни. "
-        f"У тебя она звучит так: {labels.get('karma', {}).get('meaning', '')}. "
-        f"Общая согласованность всех слоёв — <b>{conf}</b> из 100."
-    )
+    details.append({
+        "title": "Откуда числа",
+        "text": (
+            f"Ты родился {birth['date']} в {time_html} "
+            f"в городе {place_html}. По системе «матрица судьбы» (метод, где "
+            f"числа считаются по дате рождения) твоё центральное число — "
+            f"<b>{mat.get('center', '—')}</b>, "
+            f"«{labels.get('center', {}).get('name', '')}». Оно описывает "
+            f"главный способ действовать: "
+            f"{labels.get('center', {}).get('meaning', '')}. "
+            f"Второе ключевое число — карма, <b>{mat.get('karma', '—')}</b> "
+            f"«{labels.get('karma', {}).get('name', '')}». В этой системе "
+            f"карма не про наказание: это задача, которую человек решает "
+            f"по жизни. У тебя она звучит так: "
+            f"{labels.get('karma', {}).get('meaning', '')}. "
+            f"Общая согласованность всех слоёв — <b>{conf}</b> из 100."
+        ),
+    })
 
-    details.append(
-        f"<b>Солнце в знаке {sun_sign}.</b> Солнце в астрологии отвечает "
-        f"за основное «я» — характер и то, к чему тебя тянет. "
-        f"{ZODIAC_LEAD.get(sun_sign, '')} "
-        f"<b>Луна в знаке {moon_sign}</b> — это внутренняя жизнь, "
-        f"то, что происходит, когда никто не смотрит. "
-        f"{ZODIAC_LEAD.get(moon_sign, '')}"
-    )
+    details.append({
+        "title": f"Солнце и Луна",
+        "text": (
+            f"Солнце в астрологии отвечает за основное «я» — характер и "
+            f"то, к чему тебя тянет. <b>Солнце — в знаке {sun_sign}.</b> "
+            f"{ZODIAC_LEAD.get(sun_sign, '')} "
+            f"<b>Луна — в знаке {moon_sign}</b> — это внутренняя жизнь, "
+            f"то, что происходит, когда никто не смотрит. "
+            f"{ZODIAC_LEAD.get(moon_sign, '')}"
+        ),
+    })
 
-    details.append(
-        f"<b>Асцендент — {asc.get('degree', '')}° {asc.get('sign', '—')}.</b> "
-        f"Асцендент — знак, который восходил на горизонте в момент рождения. "
-        f"Он отвечает за первое впечатление: что о тебе думают, "
-        f"пока не узнали ближе. "
-        f"{ZODIAC_LEAD.get(asc.get('sign', ''), '')}"
-    )
+    details.append({
+        "title": "Асцендент",
+        "text": (
+            f"Асцендент — знак, который восходил на горизонте в момент "
+            f"рождения. <b>{asc.get('degree', '')}° "
+            f"{asc.get('sign', '—')}</b>. Он отвечает за первое впечатление: "
+            f"что о тебе думают, пока не узнали ближе. "
+            f"{ZODIAC_LEAD.get(asc.get('sign', ''), '')}"
+        ),
+    })
 
     if ch:
-        details.append(
-            f"<b>По китайскому календарю</b> ты родился в год "
-            f"{ch.get('animal', '—')}, стихия {ch.get('element', '—')}, "
-            f"{ch.get('yin_yang', '')}-полярность. Это дополнительный "
-            f"слой: он не противоречит остальным, а добавляет оттенок. "
-            f"{ANIMAL_LEAD.get(ch.get('animal', ''), '')}"
-        )
+        details.append({
+            "title": "Китайский календарь",
+            "text": (
+                f"Это дополнительный слой: он не противоречит остальным, "
+                f"а добавляет оттенок. <b>Год {ch.get('animal', '—')}, "
+                f"стихия {ch.get('element', '—')}, "
+                f"{ch.get('yin_yang', '')}-полярность.</b> "
+                f"{ANIMAL_LEAD.get(ch.get('animal', ''), '')}"
+            ),
+        })
 
     nm = name.get("stats", {})
     if nm:
-        details.append(
-            f"<b>Имя «{html.escape(str(name.get('name', '')))}»</b> означает "
-            f"«{name.get('etymology', {}).get('meaning', '')}» "
-            f"({name.get('etymology', {}).get('origin', '')}). "
-            f"В нумерологии имени считают три числа: общее "
-            f"(<b>{nm.get('total_r')}</b>), по гласным — «душа» "
-            f"(<b>{nm.get('soul_r')}</b>) и по согласным — «личность» "
-            f"(<b>{nm.get('personality_r')}</b>). Душа — это что ты "
-            f"чувствуешь про себя, личность — как тебя видят другие."
-        )
+        details.append({
+            "title": "Имя",
+            "text": (
+                f"<b>{html.escape(str(name.get('name', '')))}</b> означает "
+                f"«{name.get('etymology', {}).get('meaning', '')}» "
+                f"({name.get('etymology', {}).get('origin', '')}). "
+                f"В нумерологии имени считают три числа: общее "
+                f"(<b>{nm.get('total_r')}</b>), по гласным — «душа» "
+                f"(<b>{nm.get('soul_r')}</b>) и по согласным — «личность» "
+                f"(<b>{nm.get('personality_r')}</b>). Душа — это что ты "
+                f"чувствуешь про себя, личность — как тебя видят другие."
+            ),
+        })
 
     # ---- sections
     # Каждому разделу задаётся служебный ключ group: фронтенд группирует
@@ -1498,7 +1523,8 @@ def build(prof: dict, with_tests: bool = False) -> dict:
     # 11b. первый шаг: возраст — горизонт, а не фильтр (П7)
     step = steps.build(prof)
     if step:
-        paras = [step["lead"]]
+        # Подводка у взрослого пустая: раздел и так начинается со списка.
+        paras = [step["lead"]] if step.get("lead") else []
         if step.get("note"):
             paras.append(step["note"])
         sections.append({

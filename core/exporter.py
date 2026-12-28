@@ -587,9 +587,14 @@ def to_docx(prof: dict) -> bytes:
             for p in s.get("paragraphs") or []:
                 body.append(_body(_doc_text(p, b.get("date"))))
         if pt.get("details"):
-            body.append(_h3("Откуда это: астрология, знак, календарь, имя"))
+            # Пункт — пара «заголовок + текст»: заголовок отдельным
+            # подзаголовком, иначе на бумаге он сливается с абзацем.
             for d in pt["details"]:
-                body.append(_p(_runs(_doc_text(d, b.get("date"))), after=90))
+                if not isinstance(d, dict):
+                    continue
+                body.append(_h3(str(d.get("title") or "")))
+                body.append(_p(_runs(_doc_text(d.get("text") or "",
+                                              b.get("date"))), after=90))
         if pt.get("disclaimer"):
             body.append(_p(_run(pt["disclaimer"], "m", 18),
                            shade=_C_CALL, after=140))
@@ -900,18 +905,18 @@ def to_brief(prof: dict) -> bytes:
             " · ".join(f"{n} ({s})" for n, s, _d in top) + ".", "", 19),
             after=40, line=250))
 
-    # --- первый шаг: одно действие. Три — это уже не «первый».
+    # --- с чего начать: одно действие. Три — это уже не «первый».
     step = steps_mod.build(prof)
     actions = (step or {}).get("steps") or []
     if actions:
         first = _first_letter_up(str(actions[0])).rstrip()
-        body.append(_brief_block("Первый шаг", _C_BRAND))
+        body.append(_brief_block("С чего начать", _C_BRAND))
         body.append(_p(_run(first if first.endswith(".") else first + ".",
                             "", 19), after=30, line=250))
     else:
         acts = pt.get("actions") or []
         if acts:
-            body.append(_brief_block("Первый шаг", _C_BRAND))
+            body.append(_brief_block("С чего начать", _C_BRAND))
             body.append(_p(_runs(str(acts[0])), after=30, line=250))
 
     # --- дисклеймер одной строкой: он короткий по замыслу

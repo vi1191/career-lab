@@ -1319,28 +1319,27 @@ function renderPortraitCompare(cmp) {
   const lead = document.createElement("p");
   lead.className = "muted ptCompareLead";
   lead.textContent = used.length
-    ? "Одни и те же 12 качеств, измеренные дважды. Слева — по дате рождения " +
-      "и имени, справа — то же самое плюс твои ответы в тестах. " +
-      "В «Сдвиге» видно, насколько сильно тесты изменили оценку: если " +
-      "написано «совпало», тесты подтвердили дату; если «+12 заметно» — " +
-      "тесты говорят о тебе больше, чем дата."
+    ? "Одни и те же 12 качеств измерены дважды: слева — по дате рождения и " +
+      "имени, справа — то же плюс твои ответы в тестах. Числа по шкале " +
+      "0–100: чем выше, тем ярче качество. В последней колонке — словами, " +
+      "что тесты с этим сделали."
     : "Здесь сравниваются два чтения одного профиля: по дате рождения и " +
       "с твоими ответами в тестах. Пройди тест — и в правой колонке " +
-      "появится, насколько сильно он сдвинул каждую оценку.";
+      "появится, что он изменил в каждой оценке.";
   el.appendChild(lead);
 
   const usedLine = document.createElement("div");
   usedLine.className = "ptCompareUsed";
   usedLine.innerHTML = used.length
-    ? `Учтены: <b>${used.map((u) => esc(u.title)).join(", ")}</b>`
-    : "Тестов пока нет";
+    ? `Из твоих тестов учтены: <b>${used.map((u) => esc(u.title)).join(", ")}</b>`
+    : "Тестов пока нет — сравнивать нечего";
   el.appendChild(usedLine);
 
   const table = document.createElement("table");
   table.className = "ptCompareTable";
   table.innerHTML =
-    "<thead><tr><th>Качество</th><th>По дате</th><th>С тестами</th>" +
-    "<th>Что изменилось</th></tr></thead>";
+    "<thead><tr><th>Качество</th><th>По дате рождения</th>" +
+    "<th>С ответами в тестах</th><th>Что сделали тесты</th></tr></thead>";
   const tb = document.createElement("tbody");
 
   // Сначала то, что тесты сдвинули сильнее всего: таблица отвечает на
@@ -1348,18 +1347,18 @@ function renderPortraitCompare(cmp) {
   const shiftOf = (r) => (r.state === "no_test" ? -1 : Math.abs(r.delta));
   axes.sort((a, b) => shiftOf(b) - shiftOf(a));
 
-  // Слово вместо голого числа: «совпало» / «заметно» / «сильно» — порог
-  // тот же, что на сервере (COMPARE_MOVED = 4, COMPARE_STRONG = 10).
-  const deltaTxt = (r) => (r.delta > 0 ? "+" + r.delta : String(r.delta));
-  const stateWord = (r) => r.state === "strong" ? "сильно"
-    : r.state === "moved" ? "заметно" : "совпало";
+  // Только слова: число сдвига человек читает как «на столько изменился
+  // характер», а это разница двух оценок по относительной шкале. Порог тот
+  // же, что на сервере (COMPARE_MOVED = 4, COMPARE_STRONG = 10).
+  const stateWord = (r) => {
+    if (r.state === "strong") return "тесты видят это сильнее";
+    if (r.state === "moved") return r.delta > 0
+      ? "тесты оценили чуть выше" : "тесты оценили чуть ниже";
+    return "тесты подтвердили";
+  };
   const shiftCell = (r) => {
-    if (r.state === "no_test") return '<td class="ptCmpShift none">нет теста</td>';
-    if (r.state === "same") {
-      const d = r.delta ? " " + deltaTxt(r) : "";
-      return `<td class="ptCmpShift same">совпало${d}</td>`;
-    }
-    return `<td class="ptCmpShift ${r.state}"><b>${deltaTxt(r)}</b> ${stateWord(r)}</td>`;
+    if (r.state === "no_test") return '<td class="ptCmpShift none">—</td>';
+    return `<td class="ptCmpShift ${r.state}">${stateWord(r)}</td>`;
   };
 
   // Свёртка: на первом экране — половина качеств, остальные по кнопке.
@@ -1373,14 +1372,16 @@ function renderPortraitCompare(cmp) {
       tr.className = "ptCmpFold";
       hiddenRows.push(tr);
     }
+    // «/ 100» стоит у обеих чисел: колонки узкие, и подписи «по дате
+    // рождения» / «с ответами в тестах» уже говорят, что это оценка.
     const tests = r.state === "no_test"
       ? '<td class="ptCmpNum ptCmpNone">—</td>'
-      : `<td class="ptCmpNum">${r.tests}</td>`;
+      : `<td class="ptCmpNum">${r.tests} / 100</td>`;
     const tip = r.source_tests && r.source_tests.length
       ? ` title="Из тестов: ${esc(r.source_tests.join(", "))}"` : "";
     tr.innerHTML =
       `<td${tip}>${esc(r.label)}</td>` +
-      `<td class="ptCmpNum">${r.base == null ? "—" : r.base}</td>` +
+      `<td class="ptCmpNum">${r.base == null ? "—" : r.base} / 100</td>` +
       tests + shiftCell(r);
     tb.appendChild(tr);
   });
@@ -1389,19 +1390,31 @@ function renderPortraitCompare(cmp) {
     const tr = document.createElement("tr");
     tr.className = "ptCmpMeaning";
     if (r.key === "confidence") {
+      // Согласованность — это про источники, а не про характер человека:
+      // «тесты подтвердили» здесь читалось бы как оценка самого человека.
+      // Число и слова — в одной ячейке, поэтому «/ 100» повторяется только
+      // в числах осей; здесь достаточно «источники близки».
+      const confWord = (v) => (v == null ? "—"
+        : v >= 70 ? `${v} · источники близки`
+        : v >= 50 ? `${v} · есть расхождения`
+        : `${v} · источники спорят`);
       tr.innerHTML =
         `<td>${esc(r.label)}</td>` +
-        `<td class="ptCmpNum">${r.base == null ? "—" : r.base}</td>` +
+        `<td class="ptCmpNum">${confWord(r.base)}</td>` +
         (r.tests == null ? '<td class="ptCmpNum ptCmpNone">—</td>'
-                         : `<td class="ptCmpNum">${r.tests}</td>`) +
-        shiftCell(r);
+                         : `<td class="ptCmpNum">${confWord(r.tests)}</td>`) +
+        `<td class="ptCmpShift ${r.state}">${
+          r.state === "no_test" ? "—" : "тесты добавили ещё один источник"
+        }</td>`;
     } else {
       const got = r.state === "added";
       tr.innerHTML =
         `<td>${esc(r.label)}</td>` +
-        '<td class="ptCmpNone">нет</td>' +
+        '<td class="ptCmpNone">—</td>' +
         `<td class="ptCmpNone">${got ? "есть" : "—"}</td>` +
-        `<td class="ptCmpShift ${got ? "added" : "none"}">${esc(r.note || "")}</td>`;
+        `<td class="ptCmpShift ${got ? "added" : "none"}">${
+          got ? esc(r.note || "") : "пройдёшь тест — появится"
+        }</td>`;
     }
     tb.appendChild(tr);
   });
@@ -1491,6 +1504,23 @@ function renderPortraitSection(s) {
 // раздел: это про метод, а не про человека, и нужно он не всем. Раньше это
 // была отдельная группа «Откуда данные» — её убрали, содержимое перенесено
 // сюда, в самый конец портрета.
+// Один пункт «откуда это»: заголовок с кружком — тот же, что у разделов
+// портрета, — и тело. Карточки здесь нет: блок и так спрятан под стрелку,
+// а семь карточек подряд превращают его в ленту, и глаз за них не цепляется.
+function ptDetailBlock(title, innerHtml) {
+  const el = document.createElement("div");
+  el.className = "ptDetail";
+  const h = document.createElement("h5");
+  h.className = "ptDetailTitle";
+  h.textContent = title;
+  el.appendChild(h);
+  const b = document.createElement("div");
+  b.className = "psec";
+  b.innerHTML = innerHtml;
+  el.appendChild(b);
+  return el;
+}
+
 function renderPortraitDetails(details, sections) {
   if (!(details || []).length && !(sections || []).length) return null;
   const det = document.createElement("details");
@@ -1498,13 +1528,19 @@ function renderPortraitDetails(details, sections) {
   const sum = document.createElement("summary");
   sum.textContent = "Откуда это: дата рождения, знак, календарь и имя";
   det.appendChild(sum);
-  const body = document.createElement("div");
-  body.className = "psec";
-  body.innerHTML = (details || []).map((x) => `<p>${x}</p>`).join("");
-  det.appendChild(body);
+  // Пункты приходят парой «заголовок + текст» (core/portrait.py): заголовок
+  // больше не спрятан первым <b> внутри строки.
+  (details || []).forEach((d) => {
+    det.appendChild(ptDetailBlock(d.title || "", d.text || ""));
+  });
   // Разбор расхождений и способ счёта — те же разделы, что раньше были
   // группой «Откуда данные»: текст серверный, здесь его не пересказываем.
-  (sections || []).forEach((s) => det.appendChild(renderPortraitSection(s)));
+  (sections || []).forEach((s) => {
+    const inner = (s.paragraphs || []).map((x) => `<p>${x}</p>`).join("") +
+      ((s.bullets || []).length
+        ? `<ul>${s.bullets.map((x) => `<li>${x}</li>`).join("")}</ul>` : "");
+    det.appendChild(ptDetailBlock(s.title || "", inner));
+  });
   return det;
 }
 

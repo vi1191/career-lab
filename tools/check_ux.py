@@ -156,8 +156,9 @@ def main() -> int:
                   "переключателя режима портрета нет")
             check(page.locator("#ptCompare .ptCompareTable").count() == 1,
                   "таблица сравнения на месте")
-            check(page.locator("#ptCompare .ptCompareUsed").inner_text().strip()
-                  == "Тестов пока нет", "без тестов список «учтены» пуст")
+            check("Тестов пока нет" in
+                  page.locator("#ptCompare .ptCompareUsed").inner_text(),
+                  "без тестов список «учтены» пуст")
             check(page.locator("#ptCompare .ptCmpShift.none").count()
                   >= 12, "у осей без теста состояние «нет теста», а не пусто")
             # На телефоне таблица не должна растягивать страницу вбок.
