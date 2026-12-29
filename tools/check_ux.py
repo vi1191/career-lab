@@ -159,7 +159,9 @@ def main() -> int:
             check("Тестов пока нет" in
                   page.locator("#ptCompare .ptCompareUsed").inner_text(),
                   "без тестов список «учтены» пуст")
-            check(page.locator("#ptCompare .ptCmpShift.none").count()
+            # Класс состояния теперь на пилюле внутри ячейки: статус
+            # «теста нет» — это «—» в бейдже, а не пустая ячейка.
+            check(page.locator("#ptCompare .ptCmpShift .ptPill.none").count()
                   >= 12, "у осей без теста состояние «нет теста», а не пусто")
             # На телефоне таблица не должна растягивать страницу вбок.
             wide = page.evaluate(

@@ -1337,9 +1337,11 @@ function renderPortraitCompare(cmp) {
 
   const table = document.createElement("table");
   table.className = "ptCompareTable";
+  // Подписи колонок — вопросом, а не термином: «по дате» / «с тестами»
+  // человек читает быстрее, чем «по дате рождения» / «с ответами…».
   table.innerHTML =
-    "<thead><tr><th>Качество</th><th>По дате рождения</th>" +
-    "<th>С ответами в тестах</th><th>Что сделали тесты</th></tr></thead>";
+    "<thead><tr><th>Качество</th><th>По дате</th>" +
+    "<th>С тестами</th><th>Что сделали тесты</th></tr></thead>";
   const tb = document.createElement("tbody");
 
   // Сначала то, что тесты сдвинули сильнее всего: таблица отвечает на
@@ -1356,9 +1358,34 @@ function renderPortraitCompare(cmp) {
       ? "тесты оценили чуть выше" : "тесты оценили чуть ниже";
     return "тесты подтвердили";
   };
+  // Статус — пилюля, а не серый текст: цвет тот же, что был у текста, но
+  // форма бейджа цепляет глаз за состояние среди чисел. Класс состояния
+  // остаётся на <td> — по нему колонка красится и его ищут проверки.
   const shiftCell = (r) => {
-    if (r.state === "no_test") return '<td class="ptCmpShift none">—</td>';
-    return `<td class="ptCmpShift ${r.state}">${stateWord(r)}</td>`;
+    if (r.state === "no_test")
+      return '<td class="ptCmpShift"><span class="ptPill none">—</span></td>';
+    return `<td class="ptCmpShift ${r.state}">` +
+      `<span class="ptPill ${r.state}">${stateWord(r)}</span></td>`;
+  };
+
+  // Число со шкалой 0–100 под ним: «60» само по себе ничего не говорит,
+  // полоса показывает, где оценка на шкале. Стороны различимы цветом:
+  // «по дате» — приглушённая, «с тестами» — акцентная.
+  //
+  // Полоса — не от 0, а от 40 до 80 (реальный коридор оценок): при 0–100
+  // все 12 строк выглядели одинаково (полоса на 55–65 %) и ничего не
+  // сообщала. Значения вне коридора всё равно показываются честно —
+  // полоса упирается в край.
+  const SCALE_LO = 40;
+  const SCALE_HI = 80;
+  const numCell = (v, cls) => {
+    if (v == null) return '<td class="ptCmpNum ptCmpNone">—</td>';
+    const n = Number(v) || 0;
+    const w = Math.max(0, Math.min(100,
+      ((n - SCALE_LO) / (SCALE_HI - SCALE_LO)) * 100));
+    return `<td class="ptCmpNum"><span class="ptCmpVal">${v}` +
+      `<span class="ptCmpOf">/100</span></span>` +
+      `<span class="ptCmpScale ${cls}"><i style="width:${w.toFixed(1)}%"></i></span></td>`;
   };
 
   // Свёртка: на первом экране — половина качеств, остальные по кнопке.
@@ -1372,17 +1399,11 @@ function renderPortraitCompare(cmp) {
       tr.className = "ptCmpFold";
       hiddenRows.push(tr);
     }
-    // «/ 100» стоит у обеих чисел: колонки узкие, и подписи «по дате
-    // рождения» / «с ответами в тестах» уже говорят, что это оценка.
-    const tests = r.state === "no_test"
-      ? '<td class="ptCmpNum ptCmpNone">—</td>'
-      : `<td class="ptCmpNum">${r.tests} / 100</td>`;
     const tip = r.source_tests && r.source_tests.length
       ? ` title="Из тестов: ${esc(r.source_tests.join(", "))}"` : "";
     tr.innerHTML =
       `<td${tip}>${esc(r.label)}</td>` +
-      `<td class="ptCmpNum">${r.base == null ? "—" : r.base} / 100</td>` +
-      tests + shiftCell(r);
+      numCell(r.base, "base") + numCell(r.tests, "tests") + shiftCell(r);
     tb.appendChild(tr);
   });
 
@@ -1403,18 +1424,18 @@ function renderPortraitCompare(cmp) {
         `<td class="ptCmpNum">${confWord(r.base)}</td>` +
         (r.tests == null ? '<td class="ptCmpNum ptCmpNone">—</td>'
                          : `<td class="ptCmpNum">${confWord(r.tests)}</td>`) +
-        `<td class="ptCmpShift ${r.state}">${
+        `<td class="ptCmpShift ${r.state}"><span class="ptPill ${r.state}">${
           r.state === "no_test" ? "—" : "тесты добавили ещё один источник"
-        }</td>`;
+        }</span></td>`;
     } else {
       const got = r.state === "added";
       tr.innerHTML =
         `<td>${esc(r.label)}</td>` +
         '<td class="ptCmpNone">—</td>' +
         `<td class="ptCmpNone">${got ? "есть" : "—"}</td>` +
-        `<td class="ptCmpShift ${got ? "added" : "none"}">${
+        `<td class="ptCmpShift ${got ? "added" : "none"}"><span class="ptPill ${got ? "added" : "none"}">${
           got ? esc(r.note || "") : "пройдёшь тест — появится"
-        }</td>`;
+        }</span></td>`;
     }
     tb.appendChild(tr);
   });

@@ -804,21 +804,42 @@ table.sens td:first-child { color: inherit; width: auto; }
 .ptCompareTable tr:last-child td { border-bottom: none; }
 /* Класс свой, не `.num`: тот — плитка с числом в профиле, со своим
    фоном и рамкой, и в таблице он выглядел бы как плашки. */
-/* 150 px — чтобы «82 · источники близки» не переносилось на две строки. */
-.ptCompareTable .ptCmpNum { text-align: right; width: 150px; color: var(--muted); }
+/* Число со шкалой 0–100 под ним: «60» само по себе ничего не говорит,
+   полоса показывает, где оценка на шкале. Стороны различимы цветом:
+   «по дате» — приглушённая, «с тестами» — акцентная. */
+.ptCompareTable .ptCmpNum { text-align: right; width: 132px; color: var(--muted); }
 .ptCompareTable td:first-child { color: var(--text); }
+.ptCmpVal {
+  font-size: 14px; font-weight: 600; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ptCmpOf { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 1px; }
+.ptCmpScale {
+  display: block; height: 4px; margin-top: 5px; border-radius: 99px;
+  background: rgba(35, 50, 78, .9); overflow: hidden;
+}
+.ptCmpScale i { display: block; height: 100%; border-radius: 99px; }
+.ptCmpScale.base i { background: rgba(139, 160, 192, .5); }
+.ptCmpScale.tests i { background: var(--accent); }
 
-/* Правая колонка — словами, без чисел сдвига: «+12» человек читает как
-   «характер изменился на 12», а это разница двух оценок. Классы состояний
-   остались (moved / strong / added / none) — по ним колонка красится. */
+/* Правая колонка — слова состояний в виде пилюль: цвет тот же, что был у
+   текста, но форма бейджа цепляет глаз за статус среди чисел. Классы
+   состояний (moved / strong / added / none) остались и на <td>, и на
+   пилюле — по ним колонка красится и их ищут проверки. */
 .ptCmpNone { color: var(--muted); opacity: .65; }
-.ptCmpShift { font-size: 12.5px; color: var(--muted); }
-.ptCmpShift b { font-weight: 700; }
-.ptCmpShift.same { color: var(--muted); }
-.ptCmpShift.moved { color: #38bdf8; }
-.ptCmpShift.strong { color: #f97316; }
-.ptCmpShift.added { color: #84cc16; }
-.ptCmpShift.none { color: var(--muted); opacity: .65; }
+.ptCmpShift { font-size: 12.5px; }
+.ptPill {
+  display: inline-block; padding: 3px 10px; border-radius: 99px;
+  font-size: 11.5px; font-weight: 600; line-height: 1.4; white-space: nowrap;
+}
+.ptPill.same { color: var(--muted); background: rgba(139, 160, 192, .12); }
+.ptPill.moved { color: #38bdf8; background: rgba(56, 189, 248, .13); }
+.ptPill.strong { color: #f97316; background: rgba(249, 115, 22, .13); }
+.ptPill.added { color: #84cc16; background: rgba(132, 204, 22, .13); }
+.ptPill.none { color: var(--muted); background: rgba(139, 160, 192, .07); }
+
+/* Строка подсвечивается при наведении — таблицей стало легче пользоваться. */
+.ptCompareTable tbody tr:hover td { background: rgba(56, 189, 248, .05); }
 
 /* Свёрнутые оси: показываем половину, остальные — по кнопке. */
 .ptCmpFold { display: none; }
@@ -844,7 +865,7 @@ table.sens td:first-child { color: inherit; width: auto; }
 @media (max-width: 620px) {
   .ptCompareTable thead { display: none; }
   .ptCompareTable tr {
-    display: grid; grid-template-columns: 1fr auto;
+    display: grid; grid-template-columns: 1fr 1fr;
     gap: 3px 10px; padding: 9px 0; border-bottom: 1px solid var(--line);
   }
   .ptCompareTable tr:last-child { border-bottom: none; }
