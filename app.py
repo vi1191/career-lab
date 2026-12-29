@@ -493,6 +493,8 @@ PAGES = {
     "/kuda-11-klass": "/kuda-11-klass.html",
     "/professii-dlya-introvertov": "/professii-dlya-introvertov.html",
     "/smena-professii": "/smena-professii.html",
+    # Прототип страницы регистрации (для просмотра владельцем).
+    "/register-prototype": "/register-prototype.html",
 }
 
 # Публичные HTML-страницы, на которых считается визит: главная и всё из PAGES.
