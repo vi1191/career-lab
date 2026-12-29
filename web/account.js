@@ -339,22 +339,16 @@ async function startUpgrade() {
 
 // ------------------------------------------------------------ гость
 
-// Что видит человек, который ещё не зарегистрирован. Он уже может заполнить
-// форму и получить расчёт: регистрация нужна, чтобы сохранить анкету, пройти
-// тесты и открыть платные разделы.
-// Гость видит, что получит после регистрации: вместо пустого экрана —
-// пример портрета и подбора профессий. Иначе вкладки выглядят сломанными,
-// и человек уходит, так и не поняв, за что платит.
-//
-// Скрываются только после успешной регистрации: у зарегистрированного
-// человека свои данные, и пример ему не нужен. До регистрации пример нужен
-// даже после «Показать результат» — человек ещё смотрит, стоит ли
-// регистрироваться, и сравнение своего расчёта с примером ему на пользу.
-function paintTeasers() {
+// Гость видит только «Профиль» и «Космос»: результат расчёта по дате
+// рождения. Остальные вкладки (Портрет, Профессии, Матрица, Тесты) скрыты —
+// они открываются после регистрации (школьникам бесплатно) или оплаты
+// (взрослым). Так гость не видит пустых экранов и не путается, а регистрация
+// остаётся единственным способом открыть всё остальное.
+function paintGuestTabs() {
   const guest = !!auth.guest;
-  for (const id of ["#portraitTeaser", "#profTeaser"]) {
-    const el = $(id);
-    if (el) el.hidden = !guest;
+  for (const name of ["portrait", "professions", "matrix", "tests"]) {
+    const tab = $(`.tab[data-view="${name}"]`);
+    if (tab) tab.hidden = guest;
   }
 }
 
@@ -827,6 +821,17 @@ function renderAccount() {
       badge.textContent = "";
     }
   }
+
+  // Вкладки открываются после регистрации (школьникам бесплатно) или оплаты
+  // (взрослым). Гость видит только «Профиль» и «Космос» — остальные скрыты
+  // paintGuestTabs. Здесь снимаем скрытие, если доступ открыт.
+  if (show && auth.access && auth.access.ok) {
+    for (const name of ["portrait", "professions", "matrix", "tests"]) {
+      const tab = $(`.tab[data-view="${name}"]`);
+      if (tab) tab.hidden = false;
+    }
+  }
+
   if (!show) return;
   const planName = (auth.limits && auth.limits.name) || auth.user.plan || "";
   $("#accountEmail").textContent = auth.user.email;
@@ -1207,7 +1212,7 @@ if ($("#authForm")) {
         const submitBtn = $("#profileSubmit");
         if (submitBtn) submitBtn.hidden = true;
         renderAccount();
-        paintTeasers();
+        paintGuestTabs();
         $("#saved").textContent = "данные сохранятся после ввода кодов";
         return;
       }
@@ -1546,7 +1551,7 @@ async function payPlansView() {
 // блокировки.
 window.Account = {
   renderAccount, renderBlocked, renderGuest, renderGuestResult,
-  paintTeasers, paintParentBlock, paintPlansPick, paintPlansPay,
+  paintGuestTabs, paintParentBlock, paintPlansPick, paintPlansPay,
   paintPlanBanner, paintPlansView, payPlansView,
   openPlans, closePlans, showAuth, hideAuth, setAuthMode,
   startCheckout, startUpgrade, checkPaidOrder, startLive, refreshLive,

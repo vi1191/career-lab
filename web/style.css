@@ -2864,39 +2864,6 @@ label.check input[type="checkbox"] {
 .consent input { margin-top: 2px; }
 .consent a { color: var(--accent); }
 
-/* ---------------------------------------------------------------- примеры
-   Гость видит, что получит после регистрации. Раньше вкладки «Портрет» и
-   «Профессии» у него были пустыми, и он уходил, не поняв, за что платит.
-   Картинка — снимок настоящего экрана, а не рисунок: обещать одно, а
-   показывать другое нельзя. */
-.teaser {
-  margin-top: 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--panel);
-}
-.teaser[hidden] { display: none; }
-.teaserHead { padding: 16px 18px 12px; }
-.teaserHead h3 { margin: 0 0 6px; font-size: 16px; }
-.teaserHead .note { margin: 0; }
-.teaserShot {
-  display: block; width: 100%; height: auto;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  background: #070b14;
-}
-.teaserFoot {
-  display: flex; justify-content: flex-end;
-  padding: 12px 18px;
-}
-
-@media (max-width: 720px) {
-  .teaserShot { border-radius: 0; }
-  .teaserFoot { justify-content: stretch; }
-  .teaserFoot .primary { width: 100%; }
-}
-
 
 
 

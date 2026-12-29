@@ -202,7 +202,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Вход и регистрация | `showAuth`, `hideAuth`, `setAuthMode`, `ageFromDate`, `yearsWord`, `birthError`, `birthValue`, `paintParentBlock`, `refreshAuth` |
 | Клетки кода (4 цифры) | `bindCodeBoxes`, `codeValue`, `clearCode` |
 | Аккаунт и блокировка | `renderAccount`, `renderBlocked`, `paintPlanBanner`, `startLive`, `refreshLive`, `paintFormPane` (анкета свёрнута в полоску у зарегистрированного), `paintFormToggle` (кнопка «Скрыть» только у раскрытой) |
-| Гость | `renderGuest` (первый экран: логотип, честное объяснение, кнопка к форме), `renderGuestResult`, `showGuestRegisterButton`, `paintTeasers` |
+| Гость | `renderGuest` (первый экран: логотип, честное объяснение, кнопка к форме), `renderGuestResult`, `showGuestRegisterButton`, `paintGuestTabs` (скрывает вкладки Портрет/Профессии/Матрица/Тесты у гостя) |
 | Тарифы и оплата | `loadPlans`, `openPlans`, `closePlans`, `paintPlansPick`, `paintPlansPay`, `paintPlansView`, `payPlansView`, `payChosenPlan`, `startCheckout`, `checkPaidOrder`, `startUpgrade` |
 
 `web/admin.js` — консоль владельца (данные с `/api/admin/*`):

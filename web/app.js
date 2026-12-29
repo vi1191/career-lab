@@ -2357,9 +2357,9 @@ function switchView(name, opts) {
   // Каждая вкладка начинается с самого начала: страница не должна оставаться
   // прокрученной там, где человек остановился на предыдущей.
   window.scrollTo(0, 0);
-  if (name === "portrait") { loadPortrait(); paintTeasers(); }
+  if (name === "portrait") { loadPortrait(); }
   if (name === "tests" && window.Tests) window.Tests.render();
-  if (name === "professions") { initProfessions(); paintTeasers(); }
+  if (name === "professions") { initProfessions(); }
   if (name === "people") loadPeople();
   if (name === "plans" && window.Account) window.Account.paintPlansView();
   if (window.Matrix) {
@@ -2455,8 +2455,8 @@ async function selectProfile(id) {
   profFam = "";
   const shown = $$(".view").find((v) => !v.classList.contains("hidden"));
   const view = shown ? shown.id.replace(/^view-/, "") : "";
-  if (view === "professions") { initProfessions(); paintTeasers(); }
-  if (view === "portrait") { loadPortrait(); paintTeasers(); }
+  if (view === "professions") { initProfessions(); }
+  if (view === "portrait") { loadPortrait(); }
   if (view === "tests" && window.Tests) window.Tests.render();
   if (view === "people") loadPeople();
   updateProfileSubmit();
@@ -2623,7 +2623,7 @@ async function boot() {
     if (planParam) localStorage.setItem("careerlab.pendingPlan", planParam);
     renderAccount();
     renderGuest();
-    paintTeasers();
+    paintGuestTabs();
     restoreView();
     if (!state.glossary) {
       try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }

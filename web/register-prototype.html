@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прототип v3: один поток — данные → профиль → регистрация</title>
+<!-- Прототип v3 для просмотра, в приложение не входит.
+     Один поток, как в реальном приложении:
+     1) сверху форма данных рождения (имя, дата, время, город);
+     2) после «Показать профиль» появляется профиль и ТОЛЬКО тогда форма
+        регистрации — две формы на экране одновременно больше нет;
+     3) справа в герое — анимированный логотип (солнечная система). -->
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #111a2c;
+    --panel-2: #16223a;
+    --line: #23324e;
+    --text: #e7eefb;
+    --muted: #8ba0c0;
+    --accent: #38bdf8;
+    --ok: #34d399;
+    --violet: #a78bfa;
+    --gold: #ffd479;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 "Inter", "Segoe UI", system-ui, sans-serif;
+  }
+
+  /* ---------- фон-звёзды ---------- */
+  .sky {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(1px 1px at 12% 22%, rgba(255,255,255,.9), transparent 55%),
+      radial-gradient(1.5px 1.5px at 28% 64%, rgba(255,255,255,.7), transparent 55%),
+      radial-gradient(1px 1px at 41% 15%, rgba(255,255,255,.8), transparent 55%),
+      radial-gradient(2px 2px at 55% 48%, rgba(255,212,121,.8), transparent 55%),
+      radial-gradient(1px 1px at 63% 27%, rgba(255,255,255,.7), transparent 55%),
+      radial-gradient(1.5px 1.5px at 74% 71%, rgba(255,255,255,.6), transparent 55%),
+      radial-gradient(1px 1px at 82% 18%, rgba(167,139,250,.8), transparent 55%),
+      radial-gradient(1px 1px at 90% 55%, rgba(255,255,255,.7), transparent 55%),
+      radial-gradient(1.5px 1.5px at 8% 78%, rgba(56,189,248,.7), transparent 55%),
+      radial-gradient(1px 1px at 35% 88%, rgba(255,255,255,.6), transparent 55%),
+      radial-gradient(1px 1px at 48% 35%, rgba(255,255,255,.5), transparent 55%),
+      radial-gradient(1px 1px at 95% 82%, rgba(255,255,255,.6), transparent 55%);
+  }
+  .sky::after {
+    content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(56,189,248,.12), transparent 60%),
+      radial-gradient(700px 400px at 95% 0%, rgba(167,139,250,.10), transparent 60%);
+  }
+  .twinkle {
+    position: fixed; z-index: 0; pointer-events: none;
+    width: 3px; height: 3px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 8px 2px rgba(255,255,255,.5);
+    animation: tw 3.2s ease-in-out infinite;
+  }
+  .twinkle.t2 { animation-delay: 1.1s; }
+  .twinkle.t3 { animation-delay: 2.2s; }
+  @keyframes tw { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+
+  .wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800;
+           letter-spacing: .14em; font-size: 12.5px; }
+  .brand .dot { width: 9px; height: 9px; border-radius: 50%;
+                background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+
+  /* ---------- герой ---------- */
+  .hero {
+    display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px;
+    align-items: center; padding: 30px 0 50px;
+  }
+  .hero h1 { margin: 0 0 14px; font-size: 38px; line-height: 1.16; font-weight: 800; }
+  .hero h1 .grad {
+    background: linear-gradient(92deg, var(--accent), var(--violet));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .lead { margin: 0 0 10px; font-size: 16.5px; line-height: 1.55; }
+  .sub  { margin: 0 0 20px; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+
+  .freePill {
+    display: inline-block; margin: 0 0 16px; padding: 8px 16px;
+    font-size: 14px; font-weight: 800; color: var(--ok);
+    background: rgba(52,211,153,.12); border: 1.5px solid rgba(52,211,153,.45);
+    border-radius: 999px; box-shadow: 0 4px 16px rgba(52,211,153,.2);
+  }
+  .microNote { font-size: 12.5px; color: var(--muted); margin: 14px 0 0; }
+  .microNote b { color: var(--text); }
+
+  /* ---------- форма данных рождения (единственная форма в начале) ---------- */
+  .birthForm { margin: 0; }
+  .formRow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .birthForm label, .regForm label {
+    display: flex; flex-direction: column; gap: 5px;
+    font-size: 12px; color: var(--muted);
+  }
+  .birthForm input, .regForm input {
+    font: inherit; font-size: 14px; color: var(--text);
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; outline: none; width: 100%;
+  }
+  .birthForm input:focus, .regForm input:focus { border-color: var(--accent); }
+  input[type="date"], input[type="time"] { color-scheme: dark; }
+
+  button.primary {
+    font: inherit; font-weight: 700; border-radius: 12px; cursor: pointer;
+    border: 1px solid transparent; background: var(--accent); color: #04121f;
+    padding: 13px 22px; font-size: 15px;
+    box-shadow: 0 6px 24px rgba(56,189,248,.35); transition: .15s;
+  }
+  button.primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+  /* ---------- правая колонка: солнечная система ---------- */
+  .logoStage {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    min-height: 420px;
+  }
+  /* Солнце в центре: золотой круг с пульсирующим свечением */
+  .sun {
+    position: relative; width: 70px; height: 70px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff8dc, #ffd479 45%, #ff9d3d 75%, #e07b1f);
+    box-shadow: 0 0 40px 12px rgba(255,212,121,.6),
+                0 0 70px 25px rgba(255,157,61,.3);
+    animation: sunPulse 4s ease-in-out infinite;
+  }
+  @keyframes sunPulse {
+    0%,100% { box-shadow: 0 0 40px 12px rgba(255,212,121,.6),
+                          0 0 70px 25px rgba(255,157,61,.3); }
+    50%     { box-shadow: 0 0 55px 18px rgba(255,212,121,.8),
+                          0 0 90px 35px rgba(255,157,61,.4); }
+  }
+
+  /* ---------- орбитальные планеты: вращаются вокруг солнца ---------- */
+  .orbit {
+    position: absolute; top: 50%; left: 50%;
+    border-radius: 50%;
+    animation: orbitSpin linear infinite;
+    pointer-events: none;
+  }
+  .orbit .planet {
+    position: absolute;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 12px 3px rgba(255,212,121,.55);
+  }
+  /* 8 планет: разные размеры, цвета, скорости.
+     Стартовый угол задаётся через animation-delay (отрицательный),
+     чтобы анимация начиналась сразу с нужной позиции без рывка.
+     Расположение: 2 сверху (o1, o3), 2 снизу (o5, o7), остальные по бокам. */
+  .orbit.o1 { width: 110px; height: 110px; margin: -55px 0 0 -55px;
+              animation-duration: 8s; animation-delay: -2s; }  /* сверху */
+  .orbit.o1 .planet { width: 6px; height: 6px; background: #94a3b8;
+                      box-shadow: 0 0 8px 2px rgba(148,163,184,.7);
+                      top: -3px; left: 50%; transform: translateX(-50%); }
+  .orbit.o2 { width: 150px; height: 150px; margin: -75px 0 0 -75px;
+              animation-duration: 12s; animation-delay: -9s; }  /* справа */
+  .orbit.o2 .planet { width: 9px; height: 9px; background: #fbbf24;
+                      box-shadow: 0 0 10px 3px rgba(251,191,36,.7);
+                      top: -4.5px; left: 50%; transform: translateX(-50%); }
+  .orbit.o3 { width: 190px; height: 190px; margin: -95px 0 0 -95px;
+              animation-duration: 16s; animation-delay: -4s; }  /* сверху */
+  .orbit.o3 .planet { width: 10px; height: 10px; background: #60a5fa;
+                      box-shadow: 0 0 12px 3px rgba(96,165,250,.7);
+                      top: -5px; left: 50%; transform: translateX(-50%); }
+  /* Луна вокруг Земли: вращается вокруг планеты */
+  .orbit.o3 .planet::after {
+    content: ""; position: absolute;
+    width: 4px; height: 4px; border-radius: 50%;
+    background: #e2e8f0;
+    box-shadow: 0 0 6px 1px rgba(226,232,240,.6);
+    top: -8px; left: 50%; transform: translateX(-50%);
+    animation: moonOrbit 3s linear infinite;
+  }
+  @keyframes moonOrbit { to { transform: translateX(-50%) rotate(360deg); } }
+  .orbit.o4 { width: 230px; height: 230px; margin: -115px 0 0 -115px;
+              animation-duration: 20s; animation-delay: -16s; }  /* слева */
+  .orbit.o4 .planet { width: 8px; height: 8px; background: #f87171;
+                      box-shadow: 0 0 10px 3px rgba(248,113,113,.7);
+                      top: -4px; left: 50%; transform: translateX(-50%); }
+  .orbit.o5 { width: 290px; height: 290px; margin: -145px 0 0 -145px;
+              animation-duration: 28s; animation-delay: -7s; }   /* снизу */
+  .orbit.o5 .planet { width: 16px; height: 16px; background: #fb923c;
+                      box-shadow: 0 0 14px 4px rgba(251,146,60,.7);
+                      top: -8px; left: 50%; transform: translateX(-50%); }
+  /* Сатурн: кольцо вокруг планеты */
+  .orbit.o6 { width: 350px; height: 350px; margin: -175px 0 0 -175px;
+              animation-duration: 36s; animation-delay: -30s; }  /* справа */
+  .orbit.o6 .planet { width: 14px; height: 14px; background: #fde047;
+                      box-shadow: 0 0 12px 4px rgba(253,224,71,.7);
+                      top: -7px; left: 50%; transform: translateX(-50%); }
+  .orbit.o6 .planet::before {
+    content: ""; position: absolute;
+    width: 24px; height: 8px; border-radius: 50%;
+    border: 2px solid rgba(253,224,71,.5);
+    top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-20deg);
+  }
+  /* Уран: кольцо вокруг планеты (горизонтальное) */
+  .orbit.o7 { width: 410px; height: 410px; margin: -205px 0 0 -205px;
+              animation-duration: 45s; animation-delay: -12s; }  /* снизу */
+  .orbit.o7 .planet { width: 11px; height: 11px; background: #a78bfa;
+                      box-shadow: 0 0 10px 3px rgba(167,139,250,.7);
+                      top: -5.5px; left: 50%; transform: translateX(-50%); }
+  .orbit.o7 .planet::before {
+    content: ""; position: absolute;
+    width: 20px; height: 6px; border-radius: 50%;
+    border: 1.5px solid rgba(167,139,250,.5);
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+  }
+  .orbit.o8 { width: 470px; height: 470px; margin: -235px 0 0 -235px;
+              animation-duration: 55s; animation-delay: -42s; }  /* слева */
+  .orbit.o8 .planet { width: 10px; height: 10px; background: #818cf8;
+                      box-shadow: 0 0 10px 3px rgba(129,140,248,.7);
+                      top: -5px; left: 50%; transform: translateX(-50%); }
+  @keyframes orbitSpin { to { transform: rotate(360deg); } }
+
+  .logoCaption {
+    position: absolute; bottom: 6px; left: 0; right: 0; text-align: center;
+    font-size: 11.5px; color: var(--muted); letter-spacing: .06em;
+  }
+
+  /* ---------- карточки результата и регистрации (появляются после профиля) ---------- */
+  .panelCard {
+    background: rgba(17,26,44,.86); border: 1px solid var(--line);
+    border-radius: 18px; padding: 18px; backdrop-filter: blur(6px);
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .panelCard .cap {
+    font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 12px;
+  }
+  #resultBlock { margin-top: 4px; }
+  #resultBlock .panelCard + .panelCard { margin-top: 14px; }
+
+  .axisRow { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px;
+             align-items: center; margin-bottom: 9px; font-size: 12.5px; }
+  .axisRow .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 4px;
+         background: rgba(148,163,184,.15); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px;
+           background: linear-gradient(90deg, var(--accent), var(--violet));
+           width: 0; transition: width 1s cubic-bezier(.2,.7,.2,1); }
+  .demoFoot { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+              font-size: 11.5px; color: var(--muted); }
+  .demoFoot b { color: var(--accent); }
+
+  /* строка-подтверждение: данные, которые уже введены */
+  .ctxLine {
+    display: inline-flex; gap: 8px; align-items: center;
+    margin: 0 0 12px; padding: 7px 12px;
+    background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.30);
+    border-radius: 10px; font-size: 12.5px;
+  }
+  .ctxLine .dot { width: 8px; height: 8px; border-radius: 50%;
+                  background: var(--ok); flex: 0 0 auto; }
+
+  .regForm h2 { margin: 0 0 6px; font-size: 20px; }
+  .regForm .why { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.55; }
+  .regForm .why b { color: var(--text); }
+  .check { display: flex; flex-direction: row; gap: 9px; align-items: flex-start;
+           font-size: 12px; color: var(--muted); margin: 4px 0 12px; }
+  .check input { width: auto; margin-top: 2px; }
+  .check a { color: var(--accent); }
+
+  .codeWarn {
+    margin-top: 12px; padding: 10px 13px; font-size: 12px; line-height: 1.5;
+    color: var(--muted); background: rgba(56,189,248,.07);
+    border: 1px solid rgba(56,189,248,.28); border-radius: 12px;
+  }
+  .codeWarn b { color: var(--text); }
+
+  .trust { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  .trust span {
+    padding: 5px 12px; font-size: 11.5px; font-weight: 700;
+    color: var(--accent); background: rgba(56,189,248,.10);
+    border: 1px solid rgba(56,189,248,.30); border-radius: 999px;
+  }
+
+  /* ---------- снимки экранов: «вау»-оформление, лёгкий наклон ---------- */
+  .showcase { padding: 10px 0 50px; }
+  .showcase h2, .locked h2 { margin: 0 0 6px; font-size: 25px; font-weight: 800; }
+  .showcase .intro, .locked .intro {
+    margin: 0 0 26px; font-size: 13.5px; color: var(--muted); max-width: 640px;
+  }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+  .shot {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; overflow: hidden;
+    transform: rotate(-1.1deg);
+    transition: transform .3s, box-shadow .3s;
+    box-shadow: 0 14px 40px rgba(0,0,0,.4);
+  }
+  .shot:last-child { transform: rotate(1.1deg); }
+  .shot:hover { transform: rotate(0) translateY(-4px); box-shadow: 0 22px 60px rgba(56,189,248,.15); }
+  .shot img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+  .shot .cap { padding: 14px 16px; }
+  .shot .cap h3 { margin: 0 0 4px; font-size: 15px; }
+  .shot .cap p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+  /* ---------- заблокированные вкладки ---------- */
+  .locked { padding: 0 0 56px; }
+  .lockedGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .lockCard {
+    position: relative; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 18px; overflow: hidden;
+  }
+  .lockCard .icon {
+    width: 42px; height: 42px; border-radius: 12px; display: flex;
+    align-items: center; justify-content: center; font-size: 19px;
+    background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.3);
+    margin-bottom: 12px;
+  }
+  .lockCard h3 { margin: 0 0 6px; font-size: 15px; }
+  .lockCard p { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .lockCard .lockBadge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; font-size: 11.5px; font-weight: 700;
+    color: var(--gold); background: rgba(255,212,121,.10);
+    border: 1px solid rgba(255,212,121,.3); border-radius: 999px;
+  }
+  .lockCard .preview {
+    position: absolute; inset: 0; background: rgba(7,11,20,.88);
+    backdrop-filter: blur(3px); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px;
+    opacity: 0; transition: .25s; pointer-events: none;
+  }
+  .lockCard:hover .preview { opacity: 1; }
+  .lockCard .preview .lockIcon { font-size: 26px; }
+  .lockCard .preview .lockText { font-size: 12px; color: var(--muted);
+                                 text-align: center; padding: 0 12px; }
+
+  footer { padding: 26px 0 40px; text-align: center; font-size: 12px; color: var(--muted); }
+  footer a { color: var(--accent); text-decoration: none; }
+
+  /* ---------- мобильная ---------- */
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; gap: 20px; padding: 16px 0 34px; }
+    .hero h1 { font-size: 29px; }
+    .logoStage { min-height: 260px; order: -1; }
+    .sun { width: 40px; height: 40px; }
+    .orbit.o1 { width: 70px; height: 70px; margin: -35px 0 0 -35px; }
+    .orbit.o2 { width: 95px; height: 95px; margin: -47.5px 0 0 -47.5px; }
+    .orbit.o3 { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+    .orbit.o4 { width: 145px; height: 145px; margin: -72.5px 0 0 -72.5px; }
+    .orbit.o5 { width: 180px; height: 180px; margin: -90px 0 0 -90px; }
+    .orbit.o6 { width: 220px; height: 220px; margin: -110px 0 0 -110px; }
+    .orbit.o7 { width: 260px; height: 260px; margin: -130px 0 0 -130px; }
+    .orbit.o8 { width: 300px; height: 300px; margin: -150px 0 0 -150px; }
+    .shots { grid-template-columns: 1fr; gap: 18px; }
+    .shot, .shot:last-child { transform: none; }
+    .lockedGrid { grid-template-columns: 1fr 1fr; }
+    .formRow { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .lockedGrid { grid-template-columns: 1fr; }
+    .hero h1 { font-size: 26px; }
+    .freePill { font-size: 13px; padding: 7px 14px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="sky"></div>
+<span class="twinkle" style="top:18%; left:22%"></span>
+<span class="twinkle t2" style="top:55%; left:78%"></span>
+<span class="twinkle t3" style="top:72%; left:35%"></span>
+
+<div class="wrap">
+
+  <header>
+    <div class="brand"><span class="dot"></span>CAREER LAB</div>
+  </header>
+
+  <!-- ================= ГЕРОЙ: данные рождения + логотип ================= -->
+  <section class="hero">
+    <div>
+      <span class="freePill">Школьникам до 18 лет — всё бесплатно</span>
+      <h1>Профессия, которая <span class="grad">совпадает с вами</span> — а не с рынком труда</h1>
+      <p class="lead">
+        Матрица судьбы, карта неба и тесты складываются в ваш профиль —
+        12 осей, которые описывают, как вы думаете, решаете и учитесь.
+      </p>
+      <p class="sub">
+        Из 1134 профессий подбираем те, чья форма профиля похожа на вашу.
+        Профиль и матрица видны сразу — бесплатно, без регистрации.
+        Остальное откроется после регистрации.
+      </p>
+
+      <!-- ШАГ 1: данные рождения. Единственная форма до просмотра профиля. -->
+      <form class="birthForm" id="birthForm" onsubmit="return false">
+        <div class="formRow">
+          <label>Имя
+            <input id="fName" type="text" placeholder="Как вас зовут" maxlength="60">
+          </label>
+          <label>Дата рождения
+            <input id="fDate" type="date">
+          </label>
+        </div>
+        <div class="formRow">
+          <label>Время рождения
+            <input id="fTime" type="time">
+          </label>
+          <label>Город рождения
+            <input id="fCity" type="text" placeholder="Например, Москва" list="cities">
+          </label>
+        </div>
+        <datalist id="cities">
+          <option value="Москва"><option value="Санкт-Петербург">
+          <option value="Новосибирск"><option value="Екатеринбург">
+          <option value="Казань"><option value="Нижний Новгород">
+          <option value="Челябинск"><option value="Самара">
+          <option value="Омск"><option value="Ростов-на-Дону">
+        </datalist>
+        <button class="primary" id="showProfileBtn" style="width:100%">
+          Показать профиль бесплатно
+        </button>
+      </form>
+      <p class="microNote" id="birthNote">
+        <b>Регистрация не нужна</b> для первого расчёта. Время рождения
+        уточняет карту неба — чем точнее, тем интереснее результат.
+      </p>
+
+      <!-- ШАГ 2: профиль + регистрация. Появляются только после «Показать профиль». -->
+      <div id="resultBlock" hidden>
+        <div class="panelCard">
+          <div class="cap">Профиль готов · фрагмент из 12 осей</div>
+          <div class="axisRow"><span>Анализ и глубина</span><span class="val">86</span><span class="bar"><i data-w="86%"></i></span></div>
+          <div class="axisRow"><span>Самостоятельность</span><span class="val">79</span><span class="bar"><i data-w="79%"></i></span></div>
+          <div class="axisRow"><span>Творчество и образы</span><span class="val">74</span><span class="bar"><i data-w="74%"></i></span></div>
+          <div class="axisRow"><span>Эмпатия и чувство</span><span class="val">71</span><span class="bar"><i data-w="71%"></i></span></div>
+          <div class="axisRow"><span>Обучаемость</span><span class="val">81</span><span class="bar"><i data-w="81%"></i></span></div>
+          <div class="demoFoot">
+            Матрица, небо и имя посчитаны. Тесты уточнят формат и темп.
+            <b>Полный портрет и подбор — после регистрации.</b>
+          </div>
+        </div>
+
+        <div class="panelCard regForm">
+          <h2>Сохраните профиль</h2>
+          <span class="ctxLine"><span class="dot"></span><span id="ctxText">Данные рождения сохранены</span></span>
+          <p class="why">
+            Осталось почта и пароль — <b>код из письма придёт сразу</b>,
+            ввод занимает 10 секунд. Имя и дата рождения уже подставлены.
+          </p>
+          <label>Почта
+            <input id="rEmail" type="email" placeholder="you@example.com">
+          </label>
+          <label style="margin-top:12px">Пароль
+            <input id="rPass" type="password" placeholder="Не короче 8 символов">
+          </label>
+          <label class="check">
+            <input type="checkbox">
+            <span>Согласен(на) с <a href="#">политикой конфиденциальности</a>
+              и обработкой персональных данных</span>
+          </label>
+          <button class="primary" id="regBtn" style="width:100%">Создать аккаунт и открыть всё</button>
+          <div class="codeWarn">
+            Младше 14 лет? Понадобится почта родителя — код согласия придёт ему.
+            Школьный тариф бесплатный.
+          </div>
+          <div class="trust">
+            <span>Школьникам до 18 — бесплатно</span>
+            <span>Без автопродления</span>
+            <span>Чек на почту</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Правая колонка: солнечная система — солнце в центре, 8 планет,
+         у Сатурна и Урана кольца, у Земли Луна -->
+    <div class="logoStage">
+      <div class="sun"></div>
+      <div class="orbit o1"><span class="planet"></span></div>
+      <div class="orbit o2"><span class="planet"></span></div>
+      <div class="orbit o3"><span class="planet"></span></div>
+      <div class="orbit o4"><span class="planet"></span></div>
+      <div class="orbit o5"><span class="planet"></span></div>
+      <div class="orbit o6"><span class="planet"></span></div>
+      <div class="orbit o7"><span class="planet"></span></div>
+      <div class="orbit o8"><span class="planet"></span></div>
+      <div class="logoCaption">ВАША КАРТА НЕБА · ВАША МАТРИЦА · ВАШ ПУТЬ</div>
+    </div>
+  </section>
+
+  <!-- ================= СНИМКИ ЭКРАНОВ ================= -->
+  <section class="showcase">
+    <h2>Так это выглядит в приложении</h2>
+    <p class="intro">
+      Не обещания, а снимки настоящих экранов. Пример показан на демо-профиле.
+    </p>
+    <div class="shots">
+      <div class="shot">
+        <img src="img/demo-portrait.jpg" alt="Пример портрета: сильные стороны, темп и сила">
+        <div class="cap">
+          <h3>Портрет личности</h3>
+          <p>Сильные стороны, как вы решаете задачи и учитесь, темп и сила —
+             в наглядных карточках. Открывается после регистрации.</p>
+        </div>
+      </div>
+      <div class="shot">
+        <img src="img/demo-professions.jpg" alt="Пример подбора профессий из 1134">
+        <div class="cap">
+          <h3>Подбор из 1134 профессий</h3>
+          <p>Профессии с процентом похожести на ваш профиль — из классификаторов
+             ОКЗ / ISCO-08 и O*NET 29.1. У каждой — из чего сложился процент.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ЧТО ОТКРОЕТСЯ ================= -->
+  <section class="locked">
+    <h2>Что откроется после регистрации</h2>
+    <p class="intro">
+      Для школьников до 18 лет — бесплатно. Для взрослых — после выбора тарифа.
+      Наведите на карточку, чтобы увидеть её заблокированной.
+    </p>
+    <div class="lockedGrid">
+      <div class="lockCard">
+        <div class="icon">👤</div>
+        <h3>Портрет</h3>
+        <p>Сильные стороны, темп и сила, как вы учитесь и решаете.</p>
+        <span class="lockBadge">🔒 После регистрации</span>
+        <div class="preview"><span class="lockIcon">🔒</span>
+          <span class="lockText">Войдите или зарегистрируйтесь, чтобы открыть</span></div>
+      </div>
+      <div class="lockCard">
+        <div class="icon">🎯</div>
+        <h3>Профессии</h3>
+        <p>1134 профессии с процентом похожести на ваш профиль.</p>
+        <span class="lockBadge">🔒 После регистрации</span>
+        <div class="preview"><span class="lockIcon">🔒</span>
+          <span class="lockText">Войдите или зарегистрируйтесь, чтобы открыть</span></div>
+      </div>
+      <div class="lockCard">
+        <div class="icon">🔮</div>
+        <h3>Матрица</h3>
+        <p>Матрица судьбы по дате рождения: арканы, линии, совместимость.</p>
+        <span class="lockBadge">🔒 После регистрации</span>
+        <div class="preview"><span class="lockIcon">🔒</span>
+          <span class="lockText">Войдите или зарегистрируйтесь, чтобы открыть</span></div>
+      </div>
+      <div class="lockCard">
+        <div class="icon">📝</div>
+        <h3>Тесты</h3>
+        <p>Big Five, RIASEC, обучаемость. Набор подбирается по возрасту.</p>
+        <span class="lockBadge">🔒 После регистрации</span>
+        <div class="preview"><span class="lockIcon">🔒</span>
+          <span class="lockText">Войдите или зарегистрируйтесь, чтобы открыть</span></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Career Lab · <a href="/kuda">Как выбрать профессию</a> ·
+    <a href="/prices">Тарифы</a> · <a href="/about">О проекте</a>
+  </footer>
+
+</div>
+
+<script>
+  // Один поток: данные рождения → профиль → регистрация.
+  // До нажатия «Показать профиль» формы регистрации на странице нет вовсе.
+  const $ = (s) => document.querySelector(s);
+
+  function animateBars(root) {
+    // «Счёт» профиля: полосы сначала прыгают на случайные значения (как
+    // будто профиль считается), затем оседают на финальные. 1.5 секунды.
+    const bars = Array.from(root.querySelectorAll(".bar i"));
+    bars.forEach((el) => { el.style.transition = "none"; });
+    // Фаза 1: случайные значения, 3 скачка по 250 мс.
+    let tick = 0;
+    const jump = setInterval(() => {
+      bars.forEach((el) => {
+        el.style.width = (35 + Math.random() * 60).toFixed(0) + "%";
+      });
+      tick += 1;
+      if (tick >= 3) {
+        clearInterval(jump);
+        // Фаза 2: плавное оседание на финальные значения.
+        bars.forEach((el, i) => {
+          el.style.transition = "width .8s cubic-bezier(.2,.7,.2,1)";
+          setTimeout(() => { el.style.width = el.dataset.w; }, 100 + i * 90);
+        });
+      }
+    }, 250);
+  }
+
+  $("#showProfileBtn").onclick = () => {
+    // Собираем строку-подтверждение из введённых данных: человек видит,
+    // что регистрация привязана к его анкете, а не к пустой форме.
+    const name = $("#fName").value.trim();
+    const date = $("#fDate").value;
+    const time = $("#fTime").value;
+    const city = $("#fCity").value.trim();
+    const parts = [name, date, time, city].filter(Boolean);
+    $("#ctxText").textContent = parts.length
+      ? parts.join(" · ")
+      : "Данные рождения сохранены";
+
+    // Меняем состояние: форма данных уходит, профиль и регистрация приходят.
+    $("#birthForm").hidden = true;
+    $("#birthNote").hidden = true;
+    const block = $("#resultBlock");
+    block.hidden = false;
+    animateBars(block);
+    block.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  $("#regBtn").onclick = () => {
+    // В прототипе регистрация ничего не отправляет — только подтверждает.
+    const btn = $("#regBtn");
+    btn.textContent = "Аккаунт создан — это прототип";
+    btn.disabled = true;
+  };
+</script>
+</body>
+</html>
