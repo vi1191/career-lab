@@ -178,9 +178,14 @@ def main() -> int:
             shown = page.locator(
                 "#ptCompare .ptCompareTable tbody tr:not(.ptCmpFold)").count()
             total = page.locator("#ptCompare .ptCompareTable tbody tr").count()
-            check(total == 16 and shown == 10,
-                  f"в таблице 12 осей + 4 строки смысла, видно 10 строк"
+            # Строки смысла вынесены из таблицы в блок «помимо оценок»:
+            # в таблице остались только 12 качеств, видно половину.
+            check(total == 12 and shown == 6,
+                  f"в таблице 12 качеств, видно 6 (остальные по кнопке)"
                   f" (получено {shown} из {total})")
+            # Строки смысла теперь живут отдельным блоком под таблицей.
+            check(page.locator("#ptCompare .ptCompareExtra .ptExtraRow").count()
+                  == 4, "под таблицей 4 строки смысла (согласованность + 3 раздела)")
             page.locator("#ptCompare .ptCompareMore").click()
             page.wait_for_timeout(200)
             check(page.locator(

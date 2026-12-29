@@ -277,11 +277,74 @@ def check_brief(p: dict) -> None:
     check(made and made[1] == "docx", "выжимка отдаётся как docx (fmt=brief)")
 
 
+def check_tests(p: dict) -> None:
+    """Отдельный файл «Результаты тестов»: только цифры, пакет цел.
+
+    Смысл файла — отдать специалисту сами оценки (12 осей, шкалы, матрица),
+    не заставляя его выдёргивать их из портрета. Поэтому здесь проверяется
+    ровно обратное выжимке: цифры есть, разбора нет.
+
+    Проверяются два случая: анкета без тестов (шкал нет — файл честно
+    говорит об этом) и анкета с пройденными тестами (шкалы в файле есть).
+    """
+    # --- анкета без тестов
+    blob = exporter.to_tests(p)
+    check(len(blob) > 6000, f"файл результатов тестов собирается ({len(blob)} байт)")
+    _package("tests", blob, DOCX_PARTS)
+
+    axes_rows, arc_rows, test_rows = exporter._numbers_rows(p)
+    check(bool(axes_rows), "в файле результатов есть 12 осей профиля")
+    check(not test_rows, "без тестов шкал нет — файл не выдумывает числа")
+
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        doc = z.read("word/document.xml").decode("utf-8")
+        plain = re.sub(r"<[^>]+>", "", doc)
+        # Цифры действительно в документе, а не только в расчёте.
+        for label, value in (axes_rows or [])[:2]:
+            check(label in plain and value in plain,
+                  f"в файле результатов есть ось «{label}»")
+        # Разбора здесь нет: он остаётся в портрете и выжимке.
+        for banned in ("СИЛЬНЫЕ СТОРОНЫ", "ЧТО ЗАБИРАЕТ СИЛЫ", "ТЕМП И СИЛА"):
+            check(banned not in plain,
+                  f"в файле результатов нет блока «{banned}»: он остаётся в портрете")
+        check("Тесты ещё не пройдены" in plain,
+              "без тестов файл честно пишет, что шкал пока нет")
+
+    # Тот же профиль — тот же файл (подписи со временем нет).
+    check(exporter.to_tests(p) == blob, "тот же профиль — тот же файл результатов")
+    made = exporter.build(p, "tests")
+    check(made and made[1] == "docx", "результаты тестов отдаются как docx (fmt=tests)")
+
+    # --- анкета с тестами: шкалы должны появиться
+    from core import tests as testbank
+    p2 = dict(p)
+    stored = {}
+    for key, payload in (("bigfive", [3] * 50), ("riasec", [4] * 60),
+                         ("anchors", [3] * 24),
+                         ("learning", {"answers": [1, 0, 2, 1, 0, 2, 1, 0,
+                                                   0, 1, 2, 0],
+                                       "seconds": 120})):
+        scores = testbank.score_bank(key, payload)
+        scores["decode"] = testbank.decode(key, scores)
+        stored[key] = scores
+    p2["tests"] = stored
+    _, _, test_rows2 = exporter._numbers_rows(p2)
+    check(len(test_rows2) >= 10,
+          f"с тестами шкал много ({len(test_rows2)} строк)")
+    blob2 = exporter.to_tests(p2)
+    with zipfile.ZipFile(io.BytesIO(blob2)) as z:
+        plain2 = re.sub(r"<[^>]+>", "",
+                        z.read("word/document.xml").decode("utf-8"))
+    check("ШКАЛЫ ТЕСТОВ" in plain2, "с тестами в файле есть блок шкал")
+    check(test_rows2[0][0] in plain2, "первая шкала из расчёта в документе")
+
+
 def check_button() -> None:
     """Кнопка «Скачать Word» внизу портрета: человек дочитал и забирает
     разбор с собой, а не ищет выгрузку в блоке «Данные и удаление».
 
-    Кнопок две: выжимка (её берут чаще) и полный портрет.
+    Кнопок три: выжимка (её берут чаще), полный портрет и отдельный файл
+    с цифрами — результаты тестов.
     """
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     check("id = \"ptExpDocx\"" in js or 'id = "ptExpDocx"' in js
@@ -289,6 +352,8 @@ def check_button() -> None:
     check("ptExport" in js, "блок кнопки вынесен в отдельную карточку")
     check("fmt=brief" in js, "кнопка выжимки просит fmt=brief")
     check("ptExpBrief" in js, "у кнопки выжимки есть свой id")
+    check("fmt=tests" in js, "кнопка результатов тестов просит fmt=tests")
+    check("ptExpTests" in js, "у кнопки результатов тестов есть свой id")
     css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
     check(".ptExport" in css, "у блока кнопки есть стили")
 
@@ -297,6 +362,7 @@ def main() -> int:
     p = build(ADULT)
     check_docx(p)
     check_brief(p)
+    check_tests(p)
     check_xlsx(p)
     check_button()
     return summary("выгрузка в Word и Excel")

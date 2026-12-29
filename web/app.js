@@ -1261,7 +1261,8 @@ function renderPortrait(pt) {
     note.className = "muted";
     note.textContent = "Выжимка — одна страница: качества, темп и первый "
       + "шаг, её удобно распечатать. Полный портрет — тот же текст, что "
-      + "выше, с разбором каждого раздела.";
+      + "выше, с разбором каждого раздела. Результаты тестов — отдельный "
+      + "файл с цифрами (оси, шкалы, матрица), если они нужны специалисту.";
     exp.appendChild(note);
     // Выжимка идёт первой: её берут чаще, и она короче. Полный портрет —
     // рядом, но второй кнопкой, чтобы выбор был виден сразу.
@@ -1281,6 +1282,16 @@ function renderPortrait(pt) {
     btn.onclick = () => download(
       `/api/profiles/${state.profileId}/export?fmt=docx`);
     exp.appendChild(btn);
+    // Цифры — отдельным файлом: выжимка и портрет для чтения, а оси,
+    // шкалы и матрица нужны тому, кто показывает разбор специалисту.
+    const testsBtn = document.createElement("button");
+    testsBtn.type = "button";
+    testsBtn.className = "ghost";
+    testsBtn.id = "ptExpTests";
+    testsBtn.textContent = "Скачать результаты тестов";
+    testsBtn.onclick = () => download(
+      `/api/profiles/${state.profileId}/export?fmt=tests`);
+    exp.appendChild(testsBtn);
     c.appendChild(exp);
   }
 }
@@ -1407,38 +1418,10 @@ function renderPortraitCompare(cmp) {
     tb.appendChild(tr);
   });
 
-  meaning.forEach((r) => {
-    const tr = document.createElement("tr");
-    tr.className = "ptCmpMeaning";
-    if (r.key === "confidence") {
-      // Согласованность — это про источники, а не про характер человека:
-      // «тесты подтвердили» здесь читалось бы как оценка самого человека.
-      // Число и слова — в одной ячейке, поэтому «/ 100» повторяется только
-      // в числах осей; здесь достаточно «источники близки».
-      const confWord = (v) => (v == null ? "—"
-        : v >= 70 ? `${v} · источники близки`
-        : v >= 50 ? `${v} · есть расхождения`
-        : `${v} · источники спорят`);
-      tr.innerHTML =
-        `<td>${esc(r.label)}</td>` +
-        `<td class="ptCmpNum">${confWord(r.base)}</td>` +
-        (r.tests == null ? '<td class="ptCmpNum ptCmpNone">—</td>'
-                         : `<td class="ptCmpNum">${confWord(r.tests)}</td>`) +
-        `<td class="ptCmpShift ${r.state}"><span class="ptPill ${r.state}">${
-          r.state === "no_test" ? "—" : "тесты добавили ещё один источник"
-        }</span></td>`;
-    } else {
-      const got = r.state === "added";
-      tr.innerHTML =
-        `<td>${esc(r.label)}</td>` +
-        '<td class="ptCmpNone">—</td>' +
-        `<td class="ptCmpNone">${got ? "есть" : "—"}</td>` +
-        `<td class="ptCmpShift ${got ? "added" : "none"}"><span class="ptPill ${got ? "added" : "none"}">${
-          got ? esc(r.note || "") : "пройдёшь тест — появится"
-        }</span></td>`;
-    }
-    tb.appendChild(tr);
-  });
+  // Строки смысла в таблицу не входят: сетка «качество / два числа /
+  // сдвиг» для них не подходит (у разделов нет двух чисел, а «есть» /
+  // «—» в колонках ничего не объясняют). Они живут отдельным списком под
+  // таблицей — каждая строка читается как фраза. См. блок ниже.
   table.appendChild(tb);
   el.appendChild(table);
 
@@ -1454,6 +1437,56 @@ function renderPortraitCompare(cmp) {
       more.textContent = open ? `Показать все ${axes.length} качеств` : "Свернуть";
     };
     el.appendChild(more);
+  }
+
+  // Что тесты добавляют сверх оценок качеств: согласованность источников
+  // и разделы, которые появляются только с тестами. Каждая строка — фраза,
+  // а не ячейка сетки: подписи те же, что в таблице, но читаются отдельно.
+  if (meaning.length) {
+    const extra = document.createElement("div");
+    extra.className = "ptCompareExtra";
+    const head = document.createElement("div");
+    head.className = "ptExtraHead";
+    head.textContent = "Помимо оценок качеств";
+    extra.appendChild(head);
+
+    meaning.forEach((r) => {
+      const row = document.createElement("div");
+      row.className = "ptExtraRow";
+      if (r.key === "confidence") {
+        // Единственная строка смысла с числом: она про источники данных,
+        // а не про характер. Показываем текущую оценку (с тестами, если
+        // они есть) одной строкой: число, полоса и слово вместо «источники
+        // близки» — так же, как числа качеств выше.
+        const val = r.tests != null ? r.tests : r.base;
+        const word = val == null ? ""
+          : val >= 70 ? "высокое" : val >= 50 ? "есть расхождения" : "низкое";
+        const w = val == null ? 0
+          : Math.max(0, Math.min(100, ((val - 40) / 40) * 100));
+        row.innerHTML =
+          `<span class="ptExtraLabel">${esc(r.label)}</span>` +
+          `<span class="ptExtraBody">` +
+          (val == null
+            ? '<span class="ptCmpNone">—</span>'
+            : `<span class="ptCmpVal">${val}<span class="ptCmpOf">/100</span></span>` +
+              `<span class="ptCmpScale tests"><i style="width:${w.toFixed(1)}%"></i></span>` +
+              `<span class="ptExtraWord">${word}</span>`) +
+          `<span class="ptPill ${r.state === "no_test" ? "none" : r.state}">${
+            r.state === "no_test" ? "тестов пока нет"
+              : "тесты добавили ещё один источник"}</span>` +
+          `</span>`;
+      } else {
+        const got = r.state === "added";
+        row.innerHTML =
+          `<span class="ptExtraLabel">${esc(r.label)}</span>` +
+          `<span class="ptExtraBody"><span class="ptPill ${
+            got ? "added" : "none"}">${
+            esc(r.note || (got ? "появились" : "появятся после теста"))
+          }</span></span>`;
+      }
+      extra.appendChild(row);
+    });
+    el.appendChild(extra);
   }
 
   if (missing.length) {

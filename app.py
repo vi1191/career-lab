@@ -1585,8 +1585,8 @@ class Handler(BaseHTTPRequestHandler):
                             exporter.content_disposition(name, "json"))])
             made = exporter.build(prof, fmt)
             if not made:
-                return self._error("формат выгрузки бывает docx, brief, xlsx "
-                                   "или json", 400)
+                return self._error("формат выгрузки бывает docx, brief, "
+                                   "tests, xlsx или json", 400)
             blob, ext, mime = made
             return self._send(
                 200, blob, mime, cache="no-store",

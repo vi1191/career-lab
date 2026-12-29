@@ -115,6 +115,38 @@ def _top_professions(prof: dict, limit: int = 15) -> list[tuple[str, str, str]]:
              str(m.get("direction_name") or "")) for m in matches]
 
 
+def _numbers_rows(prof: dict) -> tuple[list, list, list]:
+    """Цифры профиля: 12 осей, матрица судьбы, шкалы тестов.
+
+    Один источник для приложения полного портрета и для отдельного файла
+    «Результаты тестов»: цифры не должны расходиться между файлами.
+    """
+    axes_rows = [(str(a.get("label") or a.get("axis") or ""),
+                  f"{_num(a.get('mean'))} / 100")
+                 for a in (prof.get("traits") or prof.get("traits_base")
+                           or {}).get("axes", [])]
+    mat = prof.get("matrix") or {}
+    labels = mat.get("labels") or {}
+    raw = mat.get("raw") or {}
+    arc_rows = []
+    for key, ru in (("center", "Центр"), ("comfort", "Комфорт"),
+                    ("career", "Занятость"), ("money", "Деньги"),
+                    ("karma", "Карма")):
+        if key not in raw:
+            continue
+        lab = labels.get(key) or {}
+        arc = lab.get("name") if isinstance(lab, dict) else str(lab)
+        arc_rows.append((ru, f"{raw[key]} — {arc}" if arc else str(raw[key])))
+    test_rows = []
+    for key, res in (prof.get("tests") or {}).items():
+        dec = (res or {}).get("decode") or {}
+        title = str(dec.get("title") or key)
+        for row in dec.get("rows") or []:
+            test_rows.append((f"{title}: {row.get('name') or ''}",
+                              _num(row.get("score")) + " %"))
+    return axes_rows, arc_rows, test_rows
+
+
 # ------------------------------------------------------------------ Word
 
 # `wp`, `a`, `pic` нужны только для картинки в шапке: в них описаны
@@ -549,6 +581,15 @@ def to_docx(prof: dict) -> bytes:
                 _runs(_cap(r.get("why") or ""))
                 + _run("  ·  " + " · ".join((r.get("roles") or [])[:2]), "m", 18),
                 after=90, indent=240))
+        # Пять признаков, из которых собран тип: темп, сила, способность,
+        # логика, давление. На сайте это полоски под карточками типов, на
+        # бумаге — таблица: слово вместо числа читается быстрее.
+        sig_rows = [(s.get("label") or "",
+                     f"{s.get('word') or ''} · {_num(s.get('value'))}/100")
+                    for s in (ty.get("signals") or [])]
+        if sig_rows:
+            body.append(_h3("Из чего это: пять признаков"))
+            body.append(_table(sig_rows, header=("Признак", "Значение")))
         if ty.get("kid_notes"):
             n = ty["kid_notes"]
             body.append(_h3("Что делать прямо сейчас"))
@@ -601,29 +642,9 @@ def to_docx(prof: dict) -> bytes:
 
     # --- приложение: сами числа. Текст читает человек, а цифры нужны
     # специалисту, которому документ показывают: психологу, методисту.
-    axes_rows = [(str(a.get("label") or a.get("axis") or ""),
-                  f"{_num(a.get('mean'))} / 100")
-                 for a in (prof.get("traits") or prof.get("traits_base")
-                           or {}).get("axes", [])]
-    mat = prof.get("matrix") or {}
-    labels = mat.get("labels") or {}
-    raw = mat.get("raw") or {}
-    arc_rows = []
-    for key, ru in (("center", "Центр"), ("comfort", "Комфорт"),
-                    ("career", "Занятость"), ("money", "Деньги"),
-                    ("karma", "Карма")):
-        if key not in raw:
-            continue
-        lab = labels.get(key) or {}
-        arc = lab.get("name") if isinstance(lab, dict) else str(lab)
-        arc_rows.append((ru, f"{raw[key]} — {arc}" if arc else str(raw[key])))
-    test_rows = []
-    for key, res in (prof.get("tests") or {}).items():
-        dec = (res or {}).get("decode") or {}
-        title = str(dec.get("title") or key)
-        for row in dec.get("rows") or []:
-            test_rows.append((f"{title}: {row.get('name') or ''}",
-                              _num(row.get("score")) + " %"))
+    # Те же цифры уходят и в отдельный файл «Результаты тестов» — строит
+    # их `_numbers_rows`, чтобы два файла не разошлись.
+    axes_rows, arc_rows, test_rows = _numbers_rows(prof)
     if axes_rows or arc_rows or test_rows:
         body.append(_h2("Приложение: цифры профиля"))
         body.append(_p(_run(f"Согласованность слоёв — {_num(pt.get('confidence'))} из 100"
@@ -883,18 +904,28 @@ def to_brief(prof: dict) -> bytes:
                     + _run(_cap(help_text) + ".", "g", 18),
                     after=40, line=240, indent=200))
 
-    # --- темп: одна строка вердикта и самый близкий тип
+    # --- темп и сила: вердикт, три ближайших типа и пять признаков. Это
+    # тот блок, который человек хочет видеть в выжимке: он отвечает на
+    # «какой у тебя темп, что тебе подходит, из чего ты сделан».
     if ty.get("rows"):
         body.append(_brief_block("Темп и сила", _C_BRAND))
         verdict = (ty.get("verdict") or {}).get("text") or ""
         if verdict:
             body.append(_p(_runs(_doc_text(verdict, b.get("date"))),
-                           after=30, line=240))
-        r0 = ty["rows"][0]
-        body.append(_p(
-            _run(f"Быстрее всего растёт: «{r0.get('name')}»", "m", 18)
-            + _run(f" · {r0.get('score')}%", "m", 17),
-            after=40, line=240))
+                           after=40, line=240))
+        # Три типа одной строкой: вердикт уже назвал два из них, здесь —
+        # полный список с процентами.
+        types_line = " · ".join(f"«{r.get('name')}» {r.get('score')}%"
+                                for r in ty["rows"][:3])
+        body.append(_p(_run(types_line + ".", "m", 17),
+                       after=30, line=240, indent=120))
+        # Пять признаков одной строкой: короткое слово вместо числа.
+        sig_words = [f"{s.get('label')} — {s.get('word')}"
+                     for s in (ty.get("signals") or [])]
+        if sig_words:
+            body.append(_p(_run("Пять признаков: ", "m", 16)
+                           + _run(", ".join(sig_words) + ".", "", 16),
+                           after=40, line=240, indent=120))
 
     # --- направления: пять профессий вместо сорока. Список нужен как
     # точка старта, а не как каталог: каталог живёт на сайте.
@@ -1048,6 +1079,64 @@ def to_xlsx(prof: dict) -> bytes:
     return buf.getvalue()
 
 
+# --------------------------------------------------- Word: результаты тестов
+
+def to_tests(prof: dict) -> bytes:
+    """Отдельный файл: сами цифры профиля — 12 осей, матрица, шкалы тестов.
+
+    Выжимка (`to_brief`) и полный портрет (`to_docx`) — про человека:
+    качества, темп, первый шаг. Числа нужны специалисту (психологу,
+    методисту), которому документ показывают, и в выжимку их несут.
+    Этот файл — только цифры, без разбора: всё, что печаталось в
+    приложении полного портрета под «Приложение: цифры профиля», но
+    отдельным файлом, чтобы выжимка осталась одной страницей.
+
+    Цифры строит `_numbers_rows` — тот же код, что и у приложения полного
+    портрета, поэтому два файла не разойдутся.
+    """
+    b = prof.get("birth") or {}
+    name = b.get("name") or "Анкета"
+    axes_rows, arc_rows, test_rows = _numbers_rows(prof)
+    has_tests = bool(prof.get("tests"))
+
+    body: list[str] = []
+    logo = _logo_bytes()
+
+    if logo:
+        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=40))
+    body.append(_p(_run("CAREER LAB · РЕЗУЛЬТАТЫ ТЕСТОВ", "m", 17), after=60))
+    body.append(_p(_run(name, "b", 40), after=40, line=260))
+    sub = " · ".join(x for x in (
+        _ru_date(b.get("date")), b.get("place") or "",
+        "с тестами" if has_tests else "без тестов") if x)
+    body.append(_p(_run(sub, "m", 18), after=60, rule=_C_LINE))
+    body.append(_p(_run(
+        "Только цифры, без разбора: их показывают специалисту, которому "
+        "нужны сами оценки. Разбор — в портрете.", "m", 17), after=140))
+
+    if axes_rows:
+        body.append(_h2("12 осей профиля"))
+        body.append(_table(axes_rows, header=("Ось", "Значение")))
+    if arc_rows:
+        body.append(_h2("Матрица судьбы"))
+        body.append(_table(arc_rows, header=("Точка", "Число — аркан")))
+    if test_rows:
+        body.append(_h2("Шкалы тестов"))
+        body.append(_table(test_rows, header=("Тест и шкала", "Результат")))
+    else:
+        body.append(_p(_run("Тесты ещё не пройдены — шкал нет. Пройди тесты, "
+                            "и файл дополнится.", "m", 18), after=120))
+    if not (axes_rows or arc_rows or test_rows):
+        body.append(_p(_run("Данных для цифр пока нет: заполни анкету и "
+                            "пройди тесты.", "m", 19), after=120))
+
+    # Подписи со временем здесь нет (в отличие от полного портрета): файл
+    # остаётся детерминированным — тот же профиль, тот же документ.
+    return _pack(body, _footer_xml(name, page=True), logo,
+                 margins='w:top="850" w:right="850" w:bottom="850" '
+                         'w:left="850" ')
+
+
 # ---------------------------------------------------------------- dispatch
 
 def build(prof: dict, fmt: str) -> tuple[bytes, str, str] | None:
@@ -1061,6 +1150,12 @@ def build(prof: dict, fmt: str) -> tuple[bytes, str, str] | None:
             "wordprocessingml.document")
     if fmt in ("docx", "word", "doc"):
         return to_docx(prof), "docx", (
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document")
+    if fmt in ("tests", "tests.docx"):
+        # Отдельный файл с цифрами: 12 осей, матрица, шкалы тестов.
+        # Выжимка и полный портрет — про человека, этот — про числа.
+        return to_tests(prof), "docx", (
             "application/vnd.openxmlformats-officedocument."
             "wordprocessingml.document")
     if fmt in ("xlsx", "excel", "xls"):
