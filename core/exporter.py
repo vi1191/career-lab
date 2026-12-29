@@ -182,7 +182,7 @@ _C_LINE = "CBD5E1"
 _C_SHADE = "EFF6FF"
 _C_CALL = "F0F9FF"
 
-# Краткая выжимка: фиолетовый — фирменный цвет приложения (тема на сайте
+# Короткий портрет: фиолетовый — фирменный цвет приложения (тема на сайте
 # тёмная, здесь тот же акцент на белом). Плюс и минус различаются цветом:
 # зелёный — сильные стороны, оранжевый — то, что забирает силы.
 _C_BRAND = "6D5BD0"
@@ -256,8 +256,8 @@ def _drawing(data: bytes, doc_pr: int = 1, height_emu: int = 0) -> str:
     w_px, h_px = _png_size(data)
     if not (w_px and h_px):
         return ""
-    # В выжимке знак меньше: она держится на тексте, а шапка не должна
-    # съедать строку, которая нужна качеству.
+    # В портрете на одной странице знак меньше: он держится на тексте,
+    # а шапка не должна съедать строку, которая нужна качеству.
     cy = height_emu or _LOGO_H_EMU
     cx = round(cy * w_px / h_px)
     return (
@@ -530,6 +530,82 @@ def _table_bars(rows: list[tuple[str, str, str, bool]],
     return "".join(out)
 
 
+# ------------------------------------------- компактная печать на одну A4
+#
+# Прототип, согласованный владельцем: портрет и результаты тестов — каждый
+# на одной странице A4, в две колонки. Колонки в Word надёжнее всего делать
+# таблицей: `<w:cols>` переносит весь текст подряд и перемешал бы разделы,
+# а таблица держит левую и правую половину раздельно. Полосы — те же █,
+# что и в `_table_bars`: один блок = 5 баллов.
+
+def _num_of(value) -> str:
+    """Первое число из значения: «66 / 100» -> «66», «80 %» -> «80»."""
+    m = re.search(r"\d+", str(value or ""))
+    return m.group() if m else ""
+
+
+def _h2c(text: str) -> str:
+    """Заголовок раздела компактного документа: акцентный, с линией, но без
+    больших отступов полного портрета — иначе на страницу не влезает."""
+    return _p(_run(text.upper(), "a", 19), before=120, after=40,
+              rule=_C_LINE, keep=True)
+
+
+def _scale_line(label: str, value) -> str:
+    """Строка шкалы: название, число и полоса (█). Компактная — для двух
+    колонок и для списка из десятка строк на листе."""
+    num = _num_of(value)
+    return _p(_run(f"{label}  ", "", 16)
+              + _run(f"{num}  ", "m", 15)
+              + _run(_bar_of(value), "a", 15),
+              after=6, line=210)
+
+
+def _scale_head(text: str) -> str:
+    """Заголовок группы шкал (название теста): маленький, фирменный цвет."""
+    return _p(_run(str(text).upper(), "v", 15), before=70, after=15,
+              line=200, keep=True)
+
+
+def _cols2(left: str, right: str, left_w: int = 4550,
+           right_w: int = 4950) -> str:
+    """Двухколоночная таблица без рамок: левая и правая половина листа."""
+    no_borders = "".join(
+        f'<w:{s} w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        for s in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    return (
+        '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'
+        f'<w:tblBorders>{no_borders}</w:tblBorders>'
+        '<w:tblCellMar><w:top w:w="0" w:type="dxa"/>'
+        '<w:bottom w:w="0" w:type="dxa"/>'
+        '<w:left w:w="0" w:type="dxa"/><w:right w:w="150" w:type="dxa"/>'
+        '</w:tblCellMar></w:tblPr>'
+        f'<w:tblGrid><w:gridCol w:w="{left_w}"/>'
+        f'<w:gridCol w:w="{right_w}"/></w:tblGrid>'
+        '<w:tr><w:tc>'
+        f'<w:tcPr><w:tcW w:w="{left_w}" w:type="dxa"/></w:tcPr>{left}'
+        '</w:tc><w:tc>'
+        f'<w:tcPr><w:tcW w:w="{right_w}" w:type="dxa"/></w:tcPr>{right}'
+        '</w:tc></w:tr></w:tbl>')
+
+
+def _split_two(groups: list) -> tuple[str, str]:
+    """Разложить блоки (заголовок + строки) по двум колонкам, выравнивая
+    их по числу строк: левая и правая половина должны быть примерно равны,
+    иначе на листе остаётся пустой столбцовой хвост."""
+    left: list[str] = []
+    right: list[str] = []
+    ls = rs = 0
+    for block, weight in groups:
+        if ls <= rs:
+            left.append(block)
+            ls += weight
+        else:
+            right.append(block)
+            rs += weight
+    return "".join(left), "".join(right)
+
+
 # Группы портрета в порядке чтения: сначала человек, потом практика,
 # и только в конце — метод. Так же расставлены вкладки на сайте.
 _DOC_GROUPS = (
@@ -727,7 +803,7 @@ def to_docx(prof: dict) -> bytes:
 
 def _footer_xml(name: str, page: bool = True) -> str:
     """Колонтитул. В полном документе номер страницы нужен (документ длинный),
-    в выжимке он не нужен: одна страница, и «страница 1 из 1» только шумит."""
+    в портрете на одной странице он не нужен: одна страница, и «страница 1 из 1» только шумит."""
     num = ('<w:fldSimple w:instr=" PAGE "><w:r><w:rPr>'
            '<w:sz w:val="15"/><w:color w:val="' + _C_MUTED + '"/></w:rPr>'
            '<w:t>1</w:t></w:r></w:fldSimple>' if page else "")
@@ -744,8 +820,8 @@ def _footer_xml(name: str, page: bool = True) -> str:
 def _pack(body: list, footer: str, logo: bytes, margins: str) -> bytes:
     """Собрать .docx из готовых абзацев, колонтитула и логотипа.
 
-    Обвязка OOXML одинакова для полного портрета и для краткой выжимки,
-    поэтому живёт здесь: разойтись версий пакета друг с другом нельзя.
+    Обвязка OOXML одинакова для полного портрета и для портрета на одной
+    странице, поэтому живёт здесь: разойтись версий пакета друг с другом нельзя.
     """
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -811,33 +887,13 @@ def _pack(body: list, footer: str, logo: bytes, margins: str) -> bytes:
     return buf.getvalue()
 
 
-# ------------------------------------------------------- Word: выжимка
+# --------------------------------------------- Word: портрет на одной странице
 
-_LOGO_H_EMU_BRIEF = 288000    # знак в выжимке: 0.8 см вместо 1.4
-
-# Сколько строк каждого блока попадает на страницу. Полный портрет может
-# быть длинным, выжимка — нет: как только блок перестаёт влезать, страница
-# перестаёт быть одной, и документ теряет смысл.
-_BRIEF_STRENGTHS = 4
-_BRIEF_RISKS = 3
-_BRIEF_PROF = 5
-_BRIEF_ACTIONS = 3
-
-
-def _brief_headline(text: str, name: str) -> str:
-    """Заголовок портрета без имени: в выжимке имя уже стоит в шапке.
-
-    `portrait.build` печатает «Валерий: главное в профиле — …». Дублировать
-    имя через строку после шапки нельзя — это повтор, а не акцент.
-    """
-    t = str(text or "").strip()
-    if name and t.startswith(name + ":"):
-        t = t[len(name) + 1:].lstrip()
-    return _first_letter_up(t)
+_LOGO_H_EMU_BRIEF = 288000    # знак в портрете на одной странице: 0.8 см
 
 
 def _run_c(text: str, color: str, size: int = 19, bold: bool = False) -> str:
-    """Run с явным цветом: в выжимке цвет несёт роль блока, а не только вид."""
+    """Run с явным цветом: в портрете цвет несёт роль блока, а не только вид."""
     props = (f'<w:color w:val="{color}"/>'
              f'<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>')
     if bold:
@@ -847,7 +903,7 @@ def _run_c(text: str, color: str, size: int = 19, bold: bool = False) -> str:
 
 
 def _brief_block(title: str, color: str) -> str:
-    """Заголовок блока выжимки: цветная полоса слева и текст тем же цветом.
+    """Заголовок блока портрета: цветная полоса слева и текст тем же цветом.
 
     Цвет несёт смысл: фиолетовый — нейтральные блоки, зелёный — сильные
     стороны, оранжевый — то, что забирает силы. На сайте те же роли играют
@@ -884,13 +940,13 @@ def _brief_line(label: str, value, text: str) -> str:
 
 
 def to_brief(prof: dict) -> bytes:
-    """Краткая выжимка: человек и его качества на одной странице.
+    """Портрет на одной странице: человек и его цифры.
 
-    Полный портрет (`to_docx`) — для того, кто читает подробно. Здесь другое
-    назначение: одну страницу, которую можно распечатать и держать перед
-    собой. Поэтому внутри только качества (плюс и минус), темп, пять
-    направлений и один шаг; метод, разбор расхождений и приложение с числами
-    остались в полном документе.
+    Утверждённый владельцем макет: одна страница A4, две колонки. Слева —
+    текстовые разделы (сильные стороны, как принимаешь решения, как учишься,
+    что забирает силы и с кем легче работать), справа — шкалы тестов, темп
+    и 12 осей профиля. Это «короткий портрет»: полный (`to_docx`) остаётся
+    подробным, с разбором каждого раздела и приложением с числами.
 
     Данные — те же расчёты, что и на вкладке «Портрет»: свой набор фраз
     здесь держать нельзя, иначе выгрузка разойдётся с сайтом. Белый фон —
@@ -898,7 +954,6 @@ def to_brief(prof: dict) -> bytes:
     порядок блоков, а не тёмную тему.
     """
     from core import portrait as portrait_mod
-    from core import steps as steps_mod
     from core import typology as typology_mod
 
     b = prof.get("birth") or {}
@@ -907,112 +962,106 @@ def to_brief(prof: dict) -> bytes:
     pt = portrait_mod.build(prof, with_tests=has_tests)
     ty = typology_mod.build(prof)
 
-    conf = pt.get("confidence") or 0
-    conf_word = ("разные источники о тебе почти не спорят" if conf >= 70
-                 else "в источниках есть расхождения" if conf >= 50
-                 else "источники о тебе говорят по-разному")
-
     body: list[str] = []
     logo = _logo_bytes()
 
-    # --- шапка: знак, название, человек
+    # --- шапка: знак, название, человек. Даты здесь нет (решение владельца):
+    # человек и дата уже известны, а строка съедает место, нужное качеству.
     if logo:
-        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=40))
-    body.append(_p(_run("CAREER LAB · КРАТКАЯ ВЫПИСКА", "v", 17), after=60))
-    body.append(_p(_run(name, "b", 40), after=40, line=260))
-    sub = " · ".join(x for x in (
-        _ru_date(b.get("date")),
-        b.get("place") or "",
-        "с тестами" if has_tests else "без тестов") if x)
-    body.append(_p(_run(sub, "m", 18), after=60, rule=_C_LINE))
+        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=30))
+    body.append(_p(_run("CAREER LAB · ПОРТРЕТ", "v", 17), after=30))
+    body.append(_p(_run(name, "b", 34), after=50, line=240, rule=_C_LINE))
 
-    # --- главное: один абзац, который отвечает на «и что это значит».
-    # Согласованность в headline уже сказана («Разные источники о тебе
-    # почти не спорят»), поэтому отдельной строкой её не повторяем —
-    # только если в headline её нет.
-    headline = _brief_headline(pt.get("headline") or "", name)
-    body.append(_p(_runs(headline), after=30, line=250))
-    if "источник" not in headline.lower():
-        body.append(_p(_run(_first_letter_up(conf_word) + ".", "m", 18),
-                       after=60))
+    # --- левая колонка: текстовые разделы о человеке
+    left: list[str] = []
 
-    # --- сильные стороны: что работает
-    strengths = (pt.get("strengths") or [])[:_BRIEF_STRENGTHS]
+    # Сильные стороны: топ-2 с полным текстом — это якорь документа.
+    strengths = (pt.get("strengths") or [])[:2]
     if strengths:
-        body.append(_brief_block("Сильные стороны", _C_GREEN))
+        left.append(_brief_block("Сильные стороны", _C_GREEN))
         for s in strengths:
-            body.append(_brief_line(s.get("label") or "", s.get("value"),
+            left.append(_brief_line(s.get("label") or "", s.get("value"),
                                     s.get("text") or ""))
 
-    # --- что забирает силы: минус и сразу опора. Минус без опоры
-    # демотивирует, поэтому «что помогает» печатается под каждым пунктом.
-    risks = (pt.get("risks") or [])[:_BRIEF_RISKS]
+    # Как человек принимает решения и учится: по одному абзацу на раздел,
+    # иначе текст не умещается на страницу вместе со шкалами.
+    for title in ("Как ты принимаешь решения", "Как ты учишься"):
+        sec = next((s for s in pt.get("sections") or []
+                    if s.get("title") == title), None)
+        if sec and sec.get("paragraphs"):
+            left.append(_h2c(title))
+            left.append(_p(_runs(_doc_text(sec["paragraphs"][0],
+                                           b.get("date"))),
+                           after=40, line=230))
+
+    # Что забирает силы: минус и сразу опора. Минус без опоры демотивирует,
+    # поэтому «что помогает» печатается под каждым пунктом.
+    risks = (pt.get("risks") or [])[:2]
     if risks:
-        body.append(_brief_block("Что забирает силы", _C_WARM))
+        left.append(_brief_block("Что забирает силы", _C_WARM))
         for r in risks:
-            body.append(_brief_line(r.get("label") or "", r.get("value"),
+            left.append(_brief_line(r.get("label") or "", r.get("value"),
                                     r.get("text") or ""))
             help_text = portrait_mod.REST_TEXT.get(r.get("axis") or "", "")
             if help_text:
-                body.append(_p(
-                    _run("Что помогает: ", "g", 18)
-                    + _run(_cap(help_text) + ".", "g", 18),
-                    after=40, line=240, indent=200))
+                left.append(_p(
+                    _run("Что помогает: ", "g", 16)
+                    + _run(_cap(help_text) + ".", "g", 16),
+                    after=30, line=220, indent=180))
 
-    # --- темп и сила: вердикт, три ближайших типа и пять признаков. Это
-    # тот блок, который человек хочет видеть в выжимке: он отвечает на
-    # «какой у тебя темп, что тебе подходит, из чего ты сделан».
+    ww = next((s for s in pt.get("sections") or []
+               if s.get("title") == "С кем тебе легче работать"), None)
+    if ww and ww.get("paragraphs"):
+        left.append(_h2c("С кем легче работать"))
+        left.append(_p(_runs(_doc_text(ww["paragraphs"][0], b.get("date"))),
+                       after=40, line=230))
+
+    # --- правая колонка: шкалы тестов, темп и оси профиля
+    right: list[str] = []
+    tests = prof.get("tests") or {}
+    bf = (tests.get("bigfive") or {}).get("decode") or {}
+    rs: dict = {}
+    for key in ("riasec", "riasec_k1", "riasec_k2", "riasec_k0"):
+        if (tests.get(key) or {}).get("decode"):
+            rs = tests[key]["decode"]
+            break
+    if bf.get("rows"):
+        right.append(_h2c("Что показали тесты · Big Five"))
+        for r in bf["rows"]:
+            right.append(_scale_line(r.get("name") or "",
+                                     f"{_num(r.get('score'))} %"))
+    if rs.get("rows"):
+        right.append(_h2c("Профессиональные интересы · RIASEC"))
+        for r in rs["rows"]:
+            right.append(_scale_line(r.get("name") or "",
+                                     f"{_num(r.get('score'))} %"))
     if ty.get("rows"):
-        body.append(_brief_block("Темп и сила", _C_BRAND))
-        verdict = (ty.get("verdict") or {}).get("text") or ""
-        if verdict:
-            body.append(_p(_runs(_doc_text(verdict, b.get("date"))),
-                           after=40, line=240))
-        # Три типа одной строкой: вердикт уже назвал два из них, здесь —
-        # полный список с процентами.
-        types_line = " · ".join(f"«{r.get('name')}» {r.get('score')}%"
-                                for r in ty["rows"][:3])
-        body.append(_p(_run(types_line + ".", "m", 17),
-                       after=30, line=240, indent=120))
-        # Пять признаков одной строкой: короткое слово вместо числа.
-        sig_words = [f"{s.get('label')} — {s.get('word')}"
-                     for s in (ty.get("signals") or [])]
-        if sig_words:
-            body.append(_p(_run("Пять признаков: ", "m", 16)
-                           + _run(", ".join(sig_words) + ".", "", 16),
-                           after=40, line=240, indent=120))
+        right.append(_h2c("Темп и сила"))
+        # Три типа одной строкой: имя и процент. Пояснение к каждому типу
+        # здесь опущено — на одной странице вместе со шкалами оно не
+        # умещается, а сам процент уже говорит о силе типа.
+        for r in ty["rows"][:3]:
+            right.append(_p(
+                _run(f"«{r.get('name')}» ", "b", 16)
+                + _run(f"{r.get('score')}%", "m", 15),
+                after=20, line=210))
+    axes = ((prof.get("traits") or prof.get("traits_base") or {})
+            .get("axes") or [])
+    if axes:
+        right.append(_h2c("12 осей профиля"))
+        for a in axes:
+            right.append(_scale_line(a.get("label") or "", a.get("mean")))
 
-    # --- направления: пять профессий вместо сорока. Список нужен как
-    # точка старта, а не как каталог: каталог живёт на сайте.
-    top = _top_professions(prof, _BRIEF_PROF)
-    if top:
-        body.append(_brief_block("Куда смотреть", _C_BRAND))
-        body.append(_p(_run(
-            " · ".join(f"{n} ({s})" for n, s, _d in top) + ".", "", 19),
-            after=40, line=250))
-
-    # --- с чего начать: одно действие. Три — это уже не «первый».
-    step = steps_mod.build(prof)
-    actions = (step or {}).get("steps") or []
-    if actions:
-        first = _first_letter_up(str(actions[0])).rstrip()
-        body.append(_brief_block("С чего начать", _C_BRAND))
-        body.append(_p(_run(first if first.endswith(".") else first + ".",
-                            "", 19), after=30, line=250))
-    else:
-        acts = pt.get("actions") or []
-        if acts:
-            body.append(_brief_block("С чего начать", _C_BRAND))
-            body.append(_p(_runs(str(acts[0])), after=30, line=250))
+    body.append(_cols2("".join(left), "".join(right)))
 
     # --- дисклеймер одной строкой: он короткий по замыслу
     if pt.get("disclaimer"):
-        body.append(_p(_run(pt["disclaimer"], "m", 16), before=140, after=0,
-                       line=240))
+        body.append(_p(_run(pt["disclaimer"], "m", 14), before=100, after=0,
+                       line=220))
 
     return _pack(body, _footer_xml(name, page=False), logo,
-                 margins='w:top="680" w:right="850" w:bottom="560" '
-                         'w:left="850" ')
+                 margins='w:top="640" w:right="760" w:bottom="520" '
+                         'w:left="760" ')
 
 
 # ----------------------------------------------------------------- Excel
@@ -1137,75 +1186,70 @@ def to_xlsx(prof: dict) -> bytes:
 # --------------------------------------------------- Word: результаты тестов
 
 def to_tests(prof: dict) -> bytes:
-    """Отдельный файл: сами цифры профиля — 12 осей, матрица, шкалы тестов.
+    """Отдельный файл: сами цифры профиля — 12 осей и шкалы тестов.
 
-    Выжимка (`to_brief`) и полный портрет (`to_docx`) — про человека:
-    качества, темп, первый шаг. Числа нужны специалисту (психологу,
-    методисту), которому документ показывают, и в выжимку их несут.
-    Этот файл — только цифры, без разбора: всё, что печаталось в
-    приложении полного портрета под «Приложение: цифры профиля», но
-    отдельным файлом, чтобы выжимка осталась одной страницей.
+    Утверждённый владельцем макет: одна страница A4, две колонки. 12 осей
+    разложены пополам (шесть строк в каждой колонке), ниже — шкалы всех
+    тестов, сгруппированные по тестам и тоже разложенные по двум колонкам.
+    У значений полосы (█): один блок = 5 баллов, строки сравниваются с
+    одного взгляда. Разбора здесь нет — он остаётся в портрете; матрицу
+    судьбы тоже нет: это не тест, а данные даты рождения.
 
     Цифры строит `_numbers_rows` — тот же код, что и у приложения полного
-    портрета, поэтому два файла не разойдутся. У значений — полосы (█):
-    один блок = 5 баллов, так строки сравниваются с одного взгляда.
-    Шкалы сгруппированы по тестам: название теста — отдельная строка.
+    портрета, поэтому два файла не разойдутся.
     """
     b = prof.get("birth") or {}
     name = b.get("name") or "Анкета"
-    axes_rows, arc_rows, test_rows = _numbers_rows(prof)
-    has_tests = bool(prof.get("tests"))
+    axes_rows, _arc_rows, test_rows = _numbers_rows(prof)
 
     body: list[str] = []
     logo = _logo_bytes()
 
+    # Шапка: знак, название, имя. Даты и пояснений здесь нет (решение
+    # владельца): файл — чистые цифры, человек и дата уже известны.
     if logo:
-        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=40))
-    body.append(_p(_run("CAREER LAB · РЕЗУЛЬТАТЫ ТЕСТОВ", "m", 17), after=60))
-    body.append(_p(_run(name, "b", 40), after=40, line=260))
-    sub = " · ".join(x for x in (
-        _ru_date(b.get("date")), b.get("place") or "",
-        "с тестами" if has_tests else "без тестов") if x)
-    body.append(_p(_run(sub, "m", 18), after=60, rule=_C_LINE))
-    body.append(_p(_run(
-        "Только цифры, без разбора: их показывают специалисту, которому "
-        "нужны сами оценки. Разбор — в портрете.", "m", 17), after=140))
+        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=30))
+    body.append(_p(_run("CAREER LAB · РЕЗУЛЬТАТЫ ТЕСТОВ", "v", 17), after=30))
+    body.append(_p(_run(name, "b", 34), after=50, line=240, rule=_C_LINE))
 
+    # 12 осей: по шесть строк в каждой из двух колонок.
     if axes_rows:
-        body.append(_h2("12 осей профиля"))
-        body.append(_table_bars(
-            [(label, value, _bar_of(value), False)
-             for label, value in axes_rows],
-            header=("Ось", "Значение", "Шкала")))
-    if arc_rows:
-        body.append(_h2("Матрица судьбы"))
-        body.append(_table(arc_rows, header=("Точка", "Число — аркан")))
+        body.append(_h2c("12 осей профиля"))
+        half = (len(axes_rows) + 1) // 2
+        left = "".join(_scale_line(l, v) for l, v in axes_rows[:half])
+        right = "".join(_scale_line(l, v) for l, v in axes_rows[half:])
+        body.append(_cols2(left, right))
+
+    # Шкалы: группы по тестам, разложенные по двум колонкам с выравниванием
+    # по числу строк, чтобы колонки были примерно одной высоты.
     if test_rows:
-        body.append(_h2("Шкалы тестов"))
-        # Строки `_numbers_rows` — «Название теста: шкала»; название
-        # теста становится строкой-группой, шкала уходит под него.
-        scale_rows: list[tuple[str, str, str, bool]] = []
+        body.append(_h2c("шкалы тестов"))
+        groups: list[tuple[str, list[tuple[str, str]]]] = []
         current = None
         for label, value in test_rows:
             title, _, scale = label.partition(": ")
             if title != current:
                 current = title
-                scale_rows.append((title, "", "", True))
-            scale_rows.append((scale or title, value, _bar_of(value), False))
-        body.append(_table_bars(scale_rows,
-                                header=("Тест и шкала", "Результат", "Шкала")))
+                groups.append((title, []))
+            groups[-1][1].append((scale or title, value))
+        blocks = [(_scale_head(title)
+                   + "".join(_scale_line(s, v) for s, v in scales),
+                   len(scales))
+                  for title, scales in groups]
+        left, right = _split_two(blocks)
+        body.append(_cols2(left, right))
     else:
         body.append(_p(_run("Тесты ещё не пройдены — шкал нет. Пройди тесты, "
                             "и файл дополнится.", "m", 18), after=120))
-    if not (axes_rows or arc_rows or test_rows):
+    if not (axes_rows or test_rows):
         body.append(_p(_run("Данных для цифр пока нет: заполни анкету и "
                             "пройди тесты.", "m", 19), after=120))
 
     # Подписи со временем здесь нет (в отличие от полного портрета): файл
     # остаётся детерминированным — тот же профиль, тот же документ.
     return _pack(body, _footer_xml(name, page=True), logo,
-                 margins='w:top="850" w:right="850" w:bottom="850" '
-                         'w:left="850" ')
+                 margins='w:top="700" w:right="800" w:bottom="600" '
+                         'w:left="800" ')
 
 
 # ---------------------------------------------------------------- dispatch
@@ -1214,8 +1258,8 @@ def build(prof: dict, fmt: str) -> tuple[bytes, str, str] | None:
     """Собрать файл: (тело, расширение, mime). None — неизвестный формат."""
     fmt = (fmt or "").lower()
     if fmt in ("brief", "brief.docx"):
-        # Выжимка на одну страницу: тот же Word, но только качества,
-        # темп, направления и один шаг.
+        # Портрет на одной странице: тот же Word, но короткая версия —
+        # сильные стороны, разделы о человеке, шкалы, темп и 12 осей.
         return to_brief(prof), "docx", (
             "application/vnd.openxmlformats-officedocument."
             "wordprocessingml.document")
@@ -1224,8 +1268,8 @@ def build(prof: dict, fmt: str) -> tuple[bytes, str, str] | None:
             "application/vnd.openxmlformats-officedocument."
             "wordprocessingml.document")
     if fmt in ("tests", "tests.docx"):
-        # Отдельный файл с цифрами: 12 осей, матрица, шкалы тестов.
-        # Выжимка и полный портрет — про человека, этот — про числа.
+        # Отдельный файл с цифрами: 12 осей и шкалы тестов.
+        # Портрет и полный портрет — про человека, этот — про числа.
         return to_tests(prof), "docx", (
             "application/vnd.openxmlformats-officedocument."
             "wordprocessingml.document")

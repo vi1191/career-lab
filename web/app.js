@@ -1259,18 +1259,19 @@ function renderPortrait(pt) {
     exp.className = "card ptExport";
     const note = document.createElement("p");
     note.className = "muted";
-    note.textContent = "Выжимка — одна страница: качества, темп и первый "
-      + "шаг, её удобно распечатать. Полный портрет — тот же текст, что "
-      + "выше, с разбором каждого раздела. Результаты тестов — отдельный "
-      + "файл с цифрами (оси, шкалы, матрица), если они нужны специалисту.";
+    note.textContent = "Портрет на одной странице — короткая версия: "
+      + "сильные стороны, шкалы тестов и оси, её удобно распечатать. "
+      + "Полный портрет — тот же текст, что выше, с разбором каждого "
+      + "раздела. Результаты тестов — отдельный файл с цифрами (оси и "
+      + "шкалы), если они нужны специалисту.";
     exp.appendChild(note);
-    // Выжимка идёт первой: её берут чаще, и она короче. Полный портрет —
-    // рядом, но второй кнопкой, чтобы выбор был виден сразу.
+    // Короткий портрет идёт первым: его берут чаще, и он короче. Полный
+    // портрет — рядом, но второй кнопкой, чтобы выбор был виден сразу.
     const brief = document.createElement("button");
     brief.type = "button";
     brief.className = "ghost";
     brief.id = "ptExpBrief";
-    brief.textContent = "Скачать выжимку (1 страница)";
+    brief.textContent = "Скачать портрет (1 страница)";
     brief.onclick = () => download(
       `/api/profiles/${state.profileId}/export?fmt=brief`);
     exp.appendChild(brief);
@@ -1282,8 +1283,9 @@ function renderPortrait(pt) {
     btn.onclick = () => download(
       `/api/profiles/${state.profileId}/export?fmt=docx`);
     exp.appendChild(btn);
-    // Цифры — отдельным файлом: выжимка и портрет для чтения, а оси,
-    // шкалы и матрица нужны тому, кто показывает разбор специалисту.
+    // Цифры — отдельным файлом: портрет на одной странице и полный
+    // портрет — для чтения, а оси и шкалы нужны тому, кто показывает
+    // разбор специалисту.
     const testsBtn = document.createElement("button");
     testsBtn.type = "button";
     testsBtn.className = "ghost";
