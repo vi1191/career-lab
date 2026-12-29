@@ -365,6 +365,9 @@ def _match_who(kind: str, registered: bool, who: str) -> bool:
         return kind == "scanner"
     if who == "other":
         return kind == "other"
+    if who == "all":
+        # «Все» — абсолютно все посещения: люди, боты, ИИ, сканеры, прочие.
+        return True
     if who == "guest":
         return not registered and kind in HUMAN_KINDS
     if who == "human":

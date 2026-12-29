@@ -496,7 +496,7 @@ def _run(srv: "_harness.Server") -> int:
               "причина типа видна в таблице (приписка под плашкой)")
         # Поиск находит и по причине типа: «GPTBot» сужает таблицу до
         # ИИ-краулера. Поиск клиентский, поэтому проверяем внутри фильтра
-        # «ИИ» — при «все» bots и ИИ в список не входят.
+        # «ИИ» — при «Люди» боты и ИИ в список не входят.
         page.fill('#visSearch', "GPTBot")
         page.wait_for_timeout(400)
         check(page.locator('#visTable tr.visRow').count() == 1,
@@ -516,6 +516,22 @@ def _run(srv: "_harness.Server") -> int:
         check(scanned == 8, f"сканеры видны по своему фильтру ({scanned})")
         check("сканер" in page.inner_text("#visTable"),
               "тип «сканер» подписан в колонке «Тип»")
+        # Кнопка «Все» показывает абсолютно все посещения: и людей, и ботов,
+        # и ИИ, и сканеров — то, что по умолчанию скрыто. Фильтра «Гости»
+        # больше нет: люди и так видны в списке по умолчанию. (Плашка
+        # сканера носит класс «bot» — см. kindPill, поэтому проверяем
+        # текстом.)
+        page.click('#visWho .chip[data-who="all"]')
+        page.wait_for_timeout(900)
+        # Все строки сразу: на первой странице их может не быть.
+        page.evaluate("state.visitors.limit = 500; renderVisitors();")
+        page.wait_for_timeout(300)
+        check(page.locator('#visTable .pill.bot').count() >= 1
+              and page.locator('#visTable .pill.ai').count() == 1
+              and "сканер" in page.inner_text("#visTable"),
+              "кнопка «Все» показывает ботов, ИИ и сканеров")
+        check(page.locator('#visWho .chip[data-who="guest"]').count() == 0,
+              "кнопки «Гости» в фильтре нет")
         # Один IP под двумя браузерами — одна строка, а не две: сканер
         # не хранит cookie, и каждый заход — новый cid с тем же адресом.
         page.click('#visWho .chip[data-who=""]')
@@ -647,6 +663,14 @@ def _run(srv: "_harness.Server") -> int:
         check(tab_guest.get("kind") == "human"
               and tab_guest.get("clicks") == 0,
               f"гость с открытой вкладкой — человек ({tab_guest.get('kind')})")
+        # «Все» — абсолютно все посещения: в списке не только люди, но и
+        # боты, ИИ и сканеры (по умолчанию они скрыты).
+        code, j_all, _ = _harness.call("/api/admin/visitors?who=all",
+                                       cookie=admin_cookie(page))
+        all_kinds = {x.get("kind") for x in j_all.get("items", [])}
+        check(len(j_all.get("items", [])) > len(items)
+              and {"bot", "ai", "scanner"} <= all_kinds,
+              f"фильтр «Все» отдаёт всех ({sorted(all_kinds)})")
         # Визит считается не только на главной: заход на /kuda с рекламной
         # меткой пишется в журнал с путём, utm и ref.
         code, _, kuda_cookie, _ = _harness.call(
