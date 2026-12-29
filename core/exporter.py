@@ -436,31 +436,37 @@ def _bullet(html_text: str) -> str:
               indent=360, hanging=240, after=70)
 
 
+def _tcell(text: str, width: int, bold: bool = False,
+           shade: str = "", span: int = 0) -> str:
+    """Ячейка таблицы. `span` — объединение ячеек (gridSpan): в схемах
+    OOXML он идёт после tcW и до shd, поэтому порядок фиксирован."""
+    shd = (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>'
+           if shade else "")
+    grid = f'<w:gridSpan w:val="{span}"/>' if span > 1 else ""
+    return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{grid}{shd}</w:tcPr>'
+            + _p(_run(str(text), "b" if bold else "", 19), after=20)
+            + "</w:tc>")
+
+
+def _table_sides() -> str:
+    return "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" '
+                   f'w:color="{_C_LINE}"/>'
+                   for s in ("top", "left", "bottom", "right",
+                             "insideH", "insideV"))
+
+
 def _table(rows: list[tuple[str, str]],
            header: tuple[str, str] | None = None) -> str:
     """Двухколоночная таблица с рамками и заголовком на светлом фоне."""
     if not rows and not header:
         return ""
-    sides = "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" '
-                    f'w:color="{_C_LINE}"/>'
-                    for s in ("top", "left", "bottom", "right",
-                              "insideH", "insideV"))
     out = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'
-           f"<w:tblBorders>{sides}</w:tblBorders>"
+           f"<w:tblBorders>{_table_sides()}</w:tblBorders>"
            '<w:tblCellMar><w:top w:w="70" w:type="dxa"/>'
            '<w:bottom w:w="70" w:type="dxa"/>'
            '<w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/>'
            "</w:tblCellMar></w:tblPr>"
-'<w:tblGrid><w:gridCol w:w="3300"/><w:gridCol w:w="5500"/></w:tblGrid>']
-
-    def _tcell(text: str, width: int, bold: bool = False,
-               shade: str = "") -> str:
-        shd = (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>'
-               if shade else "")
-        return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}</w:tcPr>'
-                + _p(_run(str(text), "b" if bold else "", 19), after=20)
-                + "</w:tc>")
-
+           '<w:tblGrid><w:gridCol w:w="3300"/><w:gridCol w:w="5500"/></w:tblGrid>']
     if header:
         out.append('<w:tr><w:trPr><w:tblHeader/></w:trPr>'
                    + _tcell(header[0], 3300, True, _C_SHADE)
@@ -470,6 +476,55 @@ def _table(rows: list[tuple[str, str]],
         # значения читается как ошибка вёрстки.
         out.append("<w:tr><w:trPr><w:cantSplit/></w:trPr>"
                    + _tcell(label, 3300) + _tcell(value, 5500) + "</w:tr>")
+    out.append("</w:tbl>")
+    out.append(_p("", after=60))
+    return "".join(out)
+
+
+def _bar_of(text: str, per: int = 5) -> str:
+    """Полоса (█) из значения: один блок = 5 баллов, максимум 20.
+
+    Цифры в файле читает специалист, а полоса даёт сравнить строки между
+    собой с одного взгляда — то же, что полосы делают на сайте. В строке
+    значение — первое число: «66 / 100» или «80 %».
+    """
+    m = re.search(r"\d+", str(text or ""))
+    if not m:
+        return ""
+    return "█" * max(0, min(20, round(int(m.group()) / per)))
+
+
+def _table_bars(rows: list[tuple[str, str, str, bool]],
+                header: tuple[str, str, str] | None = None) -> str:
+    """Трёхколоночная таблица: название, значение, полоса (█).
+
+    Строка-группа (последний элемент True) — название теста: жирная и на
+    светлом фоне, на всю ширину. Файл перечисляет шкалы всех тестов, и
+    без группировки «Добросовестность» и «Исследователь» стояли бы в
+    одном списке без объяснения, откуда каждая.
+    """
+    out = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'
+           f"<w:tblBorders>{_table_sides()}</w:tblBorders>"
+           '<w:tblCellMar><w:top w:w="70" w:type="dxa"/>'
+           '<w:bottom w:w="70" w:type="dxa"/>'
+           '<w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/>'
+           "</w:tblCellMar></w:tblPr>"
+           '<w:tblGrid><w:gridCol w:w="3300"/><w:gridCol w:w="1900"/>'
+           '<w:gridCol w:w="4300"/></w:tblGrid>']
+    if header:
+        out.append('<w:tr><w:trPr><w:tblHeader/></w:trPr>'
+                   + _tcell(header[0], 3300, True, _C_SHADE)
+                   + _tcell(header[1], 1900, True, _C_SHADE)
+                   + _tcell(header[2], 4300, True, _C_SHADE) + "</w:tr>")
+    for label, value, bar, grp in rows:
+        if grp:
+            out.append('<w:tr><w:trPr><w:cantSplit/></w:trPr>'
+                       + _tcell(label, 5200, True, _C_SHADE, span=2)
+                       + _tcell("", 4300, False, _C_SHADE) + "</w:tr>")
+        else:
+            out.append("<w:tr><w:trPr><w:cantSplit/></w:trPr>"
+                       + _tcell(label, 3300) + _tcell(value, 1900)
+                       + _tcell(bar, 4300) + "</w:tr>")
     out.append("</w:tbl>")
     out.append(_p("", after=60))
     return "".join(out)
@@ -1092,7 +1147,9 @@ def to_tests(prof: dict) -> bytes:
     отдельным файлом, чтобы выжимка осталась одной страницей.
 
     Цифры строит `_numbers_rows` — тот же код, что и у приложения полного
-    портрета, поэтому два файла не разойдутся.
+    портрета, поэтому два файла не разойдутся. У значений — полосы (█):
+    один блок = 5 баллов, так строки сравниваются с одного взгляда.
+    Шкалы сгруппированы по тестам: название теста — отдельная строка.
     """
     b = prof.get("birth") or {}
     name = b.get("name") or "Анкета"
@@ -1116,13 +1173,27 @@ def to_tests(prof: dict) -> bytes:
 
     if axes_rows:
         body.append(_h2("12 осей профиля"))
-        body.append(_table(axes_rows, header=("Ось", "Значение")))
+        body.append(_table_bars(
+            [(label, value, _bar_of(value), False)
+             for label, value in axes_rows],
+            header=("Ось", "Значение", "Шкала")))
     if arc_rows:
         body.append(_h2("Матрица судьбы"))
         body.append(_table(arc_rows, header=("Точка", "Число — аркан")))
     if test_rows:
         body.append(_h2("Шкалы тестов"))
-        body.append(_table(test_rows, header=("Тест и шкала", "Результат")))
+        # Строки `_numbers_rows` — «Название теста: шкала»; название
+        # теста становится строкой-группой, шкала уходит под него.
+        scale_rows: list[tuple[str, str, str, bool]] = []
+        current = None
+        for label, value in test_rows:
+            title, _, scale = label.partition(": ")
+            if title != current:
+                current = title
+                scale_rows.append((title, "", "", True))
+            scale_rows.append((scale or title, value, _bar_of(value), False))
+        body.append(_table_bars(scale_rows,
+                                header=("Тест и шкала", "Результат", "Шкала")))
     else:
         body.append(_p(_run("Тесты ещё не пройдены — шкал нет. Пройди тесты, "
                             "и файл дополнится.", "m", 18), after=120))

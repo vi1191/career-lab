@@ -149,50 +149,69 @@ def main() -> int:
                   "дисклеймер на месте")
 
             # --------------------------------------- сравнение «без тестов / с тестами»
-            # Переключатель режима снят: обе стороны в одном ответе, а
-            # таблица показывает их рядом. Без тестов правая колонка не
-            # пустая и не «ноль сдвига» — в ней честное «нет теста».
+            # Блок заменил таблицу «без тестов / с тестами»: заголовок —
+            # вывод («подтвердили» или «сдвинули N качеств»), карточки —
+            # что добавили тесты, список качеств свёрнут до топ-3. Без
+            # тестов блок честно говорит об этом и перечисляет, что
+            # добавят тесты.
             check(page.locator("#portraitToggle").count() == 0,
                   "переключателя режима портрета нет")
-            check(page.locator("#ptCompare .ptCompareTable").count() == 1,
-                  "таблица сравнения на месте")
-            check("Тестов пока нет" in
-                  page.locator("#ptCompare .ptCompareUsed").inner_text(),
-                  "без тестов список «учтены» пуст")
-            # Класс состояния теперь на пилюле внутри ячейки: статус
-            # «теста нет» — это «—» в бейдже, а не пустая ячейка.
-            check(page.locator("#ptCompare .ptCmpShift .ptPill.none").count()
-                  >= 12, "у осей без теста состояние «нет теста», а не пусто")
-            # На телефоне таблица не должна растягивать страницу вбок.
+            check(page.locator("#ptCompare .ptCmpTitle").count() == 1,
+                  "заголовок блока «что сказали тесты» на месте")
+            check(page.locator("#ptCompare .ptCmpTitle").inner_text().strip()
+                  == "Тесты ещё не пройдены",
+                  "без тестов заголовок честно говорит, что тестов нет")
+            check(page.locator("#ptCompare .ptCompareMissing li").count() == 5,
+                  "без тестов перечислено, что добавят тесты (5 тестов сравнения)")
+            check(page.locator("#ptCompare .ptCmpRow").count() == 0,
+                  "без тестов список качеств не рисуется: сравнивать нечего")
+            # На телефоне блок не должен растягивать страницу вбок.
             wide = page.evaluate(
                 "() => document.documentElement.scrollWidth"
                 " - document.documentElement.clientWidth")
             check(wide <= 1,
-                  f"на телефоне таблица сравнения не растягивает страницу ({wide} px)")
+                  f"на телефоне блок «что сказали тесты» не растягивает страницу ({wide} px)")
 
-            # Свёртка: на первом экране — половина осей, остальные по кнопке.
+            # С тестами: заголовок — вывод, карточки — что добавили тесты,
+            # список качеств свёрнут до топ-3. Сервер скорит сам: в POST у
+            #ходят сырые ответы, не оценки.
+            from core import tests as testbank
+            bank = testbank.bank()
+            stored = {
+                "bigfive": [3] * len(bank["bigfive"]["items"]),
+                "riasec": [4] * len(bank["riasec"]["items"]),
+                "learning": {"answers": [i % 4 for i in range(len(bank["learning"]["items"]))],
+                             "seconds": 120.0},
+            }
+            code, saved, _ = call(f"/api/profiles/{pid}/tests", stored)
+            check(code == 200, f"тесты сохранены (код {code})")
             page.set_viewport_size({"width": 1280, "height": 900})
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
             page.wait_for_selector("#ptCompare", timeout=20000)
             page.wait_for_timeout(300)
-            shown = page.locator(
-                "#ptCompare .ptCompareTable tbody tr:not(.ptCmpFold)").count()
-            total = page.locator("#ptCompare .ptCompareTable tbody tr").count()
-            # Строки смысла вынесены из таблицы в блок «помимо оценок»:
-            # в таблице остались только 12 качеств, видно половину.
-            check(total == 12 and shown == 6,
-                  f"в таблице 12 качеств, видно 6 (остальные по кнопке)"
-                  f" (получено {shown} из {total})")
-            # Строки смысла теперь живут отдельным блоком под таблицей.
-            check(page.locator("#ptCompare .ptCompareExtra .ptExtraRow").count()
-                  == 4, "под таблицей 4 строки смысла (согласованность + 3 раздела)")
+            title = page.locator("#ptCompare .ptCmpTitle").inner_text().strip()
+            check(title.startswith("Тесты подтвердили дату рождения")
+                  or title.startswith("Тесты сдвинули"),
+                  f"заголовок с тестами — вывод (получено «{title}»)")
+            check(page.locator("#ptCompare .ptCmpCard").count() == 3,
+                  "три карточки «что добавили тесты» (интересы, обучение, "
+                  "что показали тесты)")
+            rows_total = page.locator("#ptCompare .ptCmpRow").count()
+            rows_shown = page.locator("#ptCompare .ptCmpRow:not(.ptCmpFold)").count()
+            check(rows_total == 12 and rows_shown == 3,
+                  f"список показывает топ-3 из 12 качеств "
+                  f"(получено {rows_shown} из {rows_total})")
             page.locator("#ptCompare .ptCompareMore").click()
             page.wait_for_timeout(200)
-            check(page.locator(
-                "#ptCompare .ptCompareTable tbody tr:not(.ptCmpFold)").count()
-                == total, "кнопка «показать все 12 осей» раскрывает таблицу")
+            check(page.locator("#ptCompare .ptCmpRow:not(.ptCmpFold)").count()
+                  == rows_total,
+                  "кнопка «показать все 12 качеств» раскрывает список")
             check(page.locator("#ptCompare .ptCompareMore").inner_text().strip()
                   == "Свернуть", "после раскрытия кнопка подписана «Свернуть»")
+            foot = page.locator("#ptCompare .ptCmpFoot").inner_text()
+            check("Из твоих тестов учтены" in foot
+                  and "Согласованность источников" in foot,
+                  "подвал перечисляет учтённые тесты и согласованность источников")
 
             # --------------------------------------- страница «как выбрать профессию»
             # Отдельная страница, а не вкладка: человек приходит из поиска с

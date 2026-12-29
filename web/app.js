@@ -1132,8 +1132,8 @@ function renderPortrait(pt) {
   // Слово, а не число: правило проекта — сначала вывод словами, цифры по
   // запросу. Число согласованности осталось в «Как это посчитано».
   // Метки режима («без тестов / с тестами») здесь больше нет: текст
-  // портрета всегда по дате рождения, а обе стороны сравнения показывает
-  // таблица ниже.
+  // портрета всегда по дате рождения, а что добавили тесты — показывает
+  // блок «Что сказали тесты» ниже.
   const confWord = conf >= 70 ? "согласны"
     : conf >= 50 ? "есть расхождения" : "спорят";
   meta.innerHTML =
@@ -1296,20 +1296,29 @@ function renderPortrait(pt) {
   }
 }
 
-// Таблица «без тестов / с тестами» — то, что заменило переключатель
-// режима и блок «что изменили тесты». Владелец не понял её с первого раза,
-// поэтому она переписана как ответ на вопрос «что добавили тесты»:
-// заголовки колонок словами («Качество / По дате / С тестами / Что
-// изменилось»), пояснение объясняет, что колонки — одно и то же качество
-// в двух чтениях, и строки отсортированы по силе сдвига: сначала то, что
-// тесты изменили сильнее всего. Слово «ось» в подписях убрано — это
-// внутреннее имя, человек читает «качество».
+// «Что сказали тесты» — блок, заменивший таблицу «без тестов / с тестами».
+// Владелец не понял таблицу с первого раза: 12 строк × 4 колонки, и числа
+// приходилось сравнивать в голове. Новая раскладка (прототип согласован)
+// отвечает на вопрос одной строкой: тесты подтвердили дату рождения или
+// что-то сдвинули.
 //
-// Три состояния ячейки: «нет теста» (правая колонка пустая — тест ещё не
-// пройден), «совпало» (сдвиг меньше порога) и сдвиг с меткой «заметно» /
-// «сильно». Сверху — какие тесты учтены, ниже — чего не хватает; строки
-// смысла (согласованность, направления, обучаемость) идут в той же
-// таблице и не сортируются.
+// Структура:
+//   1. Заголовок — вывод: «Тесты подтвердили дату рождения» (все дельты
+//      меньше порога) или «Тесты сдвинули N качеств». Порог COMPARE_MOVED
+//      = 4 — тот же, что на сервере (core/portrait.py);
+//   2. Три карточки «что добавили тесты» — тексты из строк смысла
+//      compare.rows (directions, learning, tests_section); сервер не
+//      трогаем, клиент уже получает эти строки в JSON;
+//   3. Свёрнутый список качеств: топ-3 по силе, остальные по кнопке.
+//      Строка: название + полоса (шкала 40–80 — реальный коридор оценок)
+//      + слово («ярко» ≥ 65, «умеренно» 55–64, «слабо» < 55) + число.
+//      У строк со сдвигом ≥ 4 — зелёная/оранжевая подсветка и метка
+//      «54 → 63 · тесты подняли» вместо слова, плюс белая засечка на
+//      полосе (значение по дате);
+//   4. Подвал: какие тесты учтены + согласованность источников.
+//
+// Без тестов блок говорит об этом честно: заголовок «Тесты ещё не
+// пройдены», а вместо списка — что добавит каждый тест.
 function renderPortraitCompare(cmp) {
   const rows = (cmp && cmp.rows) || [];
   if (!rows.length) return null;
@@ -1317,178 +1326,182 @@ function renderPortraitCompare(cmp) {
   const missing = cmp.missing || [];
   const axes = rows.filter((r) => r.kind === "axis");
   const meaning = rows.filter((r) => r.kind !== "axis");
+  const hasTests = used.length > 0;
+
+  // Порог «тесты сдвинули»: тот же COMPARE_MOVED, что на сервере.
+  const MOVED_AT = 4;
+
+  // Полоса — не от 0, а от 40 до 80 (реальный коридор оценок): при 0–100
+  // все 12 строк выглядели бы одинаково и ничего не сообщали. Значения
+  // вне коридора показываются честно — полоса упирается в край.
+  const SCALE_LO = 40;
+  const SCALE_HI = 80;
+  const pct = (v) => Math.max(0, Math.min(100,
+    ((v - SCALE_LO) / (SCALE_HI - SCALE_LO)) * 100));
+
+  // Слово вместо числа: «66» само по себе ничего не говорит, а слово
+  // читается без шкалы. Пороги те же, что в согласованном прототипе.
+  const wordOf = (v) => {
+    if (v >= 65) return { w: "ярко", cls: "strong" };
+    if (v >= 55) return { w: "умеренно", cls: "mid" };
+    return { w: "слабо", cls: "low" };
+  };
+
+  // Множественное число «качество»: 1 качество, 2–4 качества, 5+ качеств.
+  const qualWord = (n) => {
+    const m10 = n % 10;
+    const m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return "качество";
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "качества";
+    return "качеств";
+  };
 
   const el = document.createElement("section");
   el.className = "card ptCompare";
   el.id = "ptCompare";
 
-  const t = document.createElement("h4");
-  t.className = "ptSectionTitle";
-  t.textContent = "Что добавили тесты";
-  el.appendChild(t);
+  const kicker = document.createElement("div");
+  kicker.className = "ptCmpKicker";
+  kicker.textContent = "Что сказали тесты";
+  el.appendChild(kicker);
 
-  const lead = document.createElement("p");
-  lead.className = "muted ptCompareLead";
-  lead.textContent = used.length
-    ? "Одни и те же 12 качеств измерены дважды: слева — по дате рождения и " +
-      "имени, справа — то же плюс твои ответы в тестах. Числа по шкале " +
-      "0–100: чем выше, тем ярче качество. В последней колонке — словами, " +
-      "что тесты с этим сделали."
-    : "Здесь сравниваются два чтения одного профиля: по дате рождения и " +
-      "с твоими ответами в тестах. Пройди тест — и в правой колонке " +
-      "появится, что он изменил в каждой оценке.";
-  el.appendChild(lead);
+  const movedAxes = axes.filter((r) =>
+    r.state !== "same" && r.state !== "no_test");
 
-  const usedLine = document.createElement("div");
-  usedLine.className = "ptCompareUsed";
-  usedLine.innerHTML = used.length
-    ? `Из твоих тестов учтены: <b>${used.map((u) => esc(u.title)).join(", ")}</b>`
-    : "Тестов пока нет — сравнивать нечего";
-  el.appendChild(usedLine);
+  const title = document.createElement("div");
+  title.className = "ptCmpTitle";
+  title.textContent = !hasTests
+    ? "Тесты ещё не пройдены"
+    : movedAxes.length
+      ? `Тесты сдвинули ${movedAxes.length} ${qualWord(movedAxes.length)}`
+      : "Тесты подтвердили дату рождения";
+  el.appendChild(title);
 
-  const table = document.createElement("table");
-  table.className = "ptCompareTable";
-  // Подписи колонок — вопросом, а не термином: «по дате» / «с тестами»
-  // человек читает быстрее, чем «по дате рождения» / «с ответами…».
-  table.innerHTML =
-    "<thead><tr><th>Качество</th><th>По дате</th>" +
-    "<th>С тестами</th><th>Что сделали тесты</th></tr></thead>";
-  const tb = document.createElement("tbody");
+  const sub = document.createElement("div");
+  sub.className = "ptCmpSub";
+  sub.textContent = !hasTests
+    ? "Пройди тесты — и здесь появится, что они изменили в оценках и что " +
+      "добавили сверх даты рождения."
+    : movedAxes.length
+      ? `Остальные ${axes.length - movedAxes.length} совпали с датой ` +
+        "рождения — им можно верить."
+      : "И добавили то, чего по дате не видно.";
+  el.appendChild(sub);
 
-  // Сначала то, что тесты сдвинули сильнее всего: таблица отвечает на
-  // вопрос «что тесты добавили», а не «вот 12 чисел рядом».
-  const shiftOf = (r) => (r.state === "no_test" ? -1 : Math.abs(r.delta));
-  axes.sort((a, b) => shiftOf(b) - shiftOf(a));
-
-  // Только слова: число сдвига человек читает как «на столько изменился
-  // характер», а это разница двух оценок по относительной шкале. Порог тот
-  // же, что на сервере (COMPARE_MOVED = 4, COMPARE_STRONG = 10).
-  const stateWord = (r) => {
-    if (r.state === "strong") return "тесты видят это сильнее";
-    if (r.state === "moved") return r.delta > 0
-      ? "тесты оценили чуть выше" : "тесты оценили чуть ниже";
-    return "тесты подтвердили";
+  // --- карточки «что добавили тесты»
+  // Тексты — из строк смысла compare.rows (сервер не трогаем):
+  // directions → профессиональные интересы, learning → как ты учишься,
+  // tests_section → что показали тесты. Строка согласованности ушла в
+  // подвал: она про источники данных, а не про качество характера.
+  const CARD_TITLES = {
+    directions: "Профессиональные интересы",
+    learning: "Как ты учишься",
+    tests_section: "Что показали тесты",
   };
-  // Статус — пилюля, а не серый текст: цвет тот же, что был у текста, но
-  // форма бейджа цепляет глаз за состояние среди чисел. Класс состояния
-  // остаётся на <td> — по нему колонка красится и его ищут проверки.
-  const shiftCell = (r) => {
-    if (r.state === "no_test")
-      return '<td class="ptCmpShift"><span class="ptPill none">—</span></td>';
-    return `<td class="ptCmpShift ${r.state}">` +
-      `<span class="ptPill ${r.state}">${stateWord(r)}</span></td>`;
+  const CARD_ICONS = {
+    directions: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+    learning: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
+    tests_section: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="3"/><line x1="12" y1="22" x2="12" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>',
   };
-
-  // Число со шкалой 0–100 под ним: «60» само по себе ничего не говорит,
-  // полоса показывает, где оценка на шкале. Стороны различимы цветом:
-  // «по дате» — приглушённая, «с тестами» — акцентная.
-  //
-  // Полоса — не от 0, а от 40 до 80 (реальный коридор оценок): при 0–100
-  // все 12 строк выглядели одинаково (полоса на 55–65 %) и ничего не
-  // сообщала. Значения вне коридора всё равно показываются честно —
-  // полоса упирается в край.
-  const SCALE_LO = 40;
-  const SCALE_HI = 80;
-  const numCell = (v, cls) => {
-    if (v == null) return '<td class="ptCmpNum ptCmpNone">—</td>';
-    const n = Number(v) || 0;
-    const w = Math.max(0, Math.min(100,
-      ((n - SCALE_LO) / (SCALE_HI - SCALE_LO)) * 100));
-    return `<td class="ptCmpNum"><span class="ptCmpVal">${v}` +
-      `<span class="ptCmpOf">/100</span></span>` +
-      `<span class="ptCmpScale ${cls}"><i style="width:${w.toFixed(1)}%"></i></span></td>`;
-  };
-
-  // Свёртка: на первом экране — половина качеств, остальные по кнопке.
-  // Строки смысла не сворачиваются: их всего четыре.
-  const hiddenFrom = 6;
-  const hiddenRows = [];
-  axes.forEach((r, i) => {
-    const tr = document.createElement("tr");
-    tr.dataset.axis = r.key;
-    if (i >= hiddenFrom) {
-      tr.className = "ptCmpFold";
-      hiddenRows.push(tr);
+  if (hasTests) {
+    const cards = document.createElement("div");
+    cards.className = "ptCmpCards";
+    for (const key of ["directions", "learning", "tests_section"]) {
+      const r = meaning.find((m) => m.key === key);
+      if (!r || r.state !== "added") continue;
+      const c = document.createElement("div");
+      c.className = "ptCmpCard";
+      c.innerHTML =
+        `<div class="ptCmpCardIcon">${CARD_ICONS[key]}</div>` +
+        `<div><div class="ptCmpCardTitle">${esc(CARD_TITLES[key])}</div>` +
+        `<div class="ptCmpCardText">${esc(r.note || "")}</div></div>`;
+      cards.appendChild(c);
     }
-    const tip = r.source_tests && r.source_tests.length
-      ? ` title="Из тестов: ${esc(r.source_tests.join(", "))}"` : "";
-    tr.innerHTML =
-      `<td${tip}>${esc(r.label)}</td>` +
-      numCell(r.base, "base") + numCell(r.tests, "tests") + shiftCell(r);
-    tb.appendChild(tr);
-  });
+    if (cards.childNodes.length) el.appendChild(cards);
+  } else if (missing.length) {
+    // Без тестов сравнивать нечего: вместо списка — что добавит каждый
+    // тест. Тот же список, что и ниже при частичных тестах.
+    const miss = document.createElement("div");
+    miss.className = "ptCompareMissing";
+    miss.innerHTML = "<b>Что добавят тесты:</b><ul>" +
+      missing.map((m) => `<li><b>${esc(m.title)}</b> — ${esc(m.gives)}</li>`).join("") +
+      "</ul>";
+    el.appendChild(miss);
+    return el;
+  }
 
-  // Строки смысла в таблицу не входят: сетка «качество / два числа /
-  // сдвиг» для них не подходит (у разделов нет двух чисел, а «есть» /
-  // «—» в колонках ничего не объясняют). Они живут отдельным списком под
-  // таблицей — каждая строка читается как фраза. См. блок ниже.
-  table.appendChild(tb);
-  el.appendChild(table);
+  // --- список качеств: топ-3 по силе, остальные по кнопке
+  // Список отвечает на вопрос «как ты выглядишь сейчас», поэтому сортировка
+  // по силе оценки, а не по сдвигу: сдвиг подсвечен в самих строках.
+  const sorted = axes.slice().sort((a, b) => (b.tests ?? 0) - (a.tests ?? 0));
+
+  const divider = document.createElement("div");
+  divider.className = "ptCmpDivider";
+  divider.innerHTML = `<span>Твои ${axes.length} качеств</span>`;
+  el.appendChild(divider);
+
+  const list = document.createElement("div");
+  list.className = "ptCmpList";
+  const hiddenRows = [];
+  sorted.forEach((r, i) => {
+    const moved = r.state !== "same" && r.state !== "no_test";
+    const up = (r.delta || 0) > 0;
+    const w = wordOf(r.tests);
+    // У сдвинутых строк слово заменяет метка сдвига: «54 → 63 · тесты
+    // подняли» говорит и откуда, и куда, и кто виноват.
+    const right = moved
+      ? `<span class="ptCmpDelta ${up ? "up" : "down"}">${r.base} → ${r.tests}` +
+        ` · тесты ${up ? "подняли" : "понизили"}</span>`
+      : `<span class="ptCmpWord ${w.cls}">${w.w}</span>`;
+    const row = document.createElement("div");
+    row.className = "ptCmpRow" +
+      (moved ? (up ? " up" : " down") : "") + (i >= 3 ? " ptCmpFold" : "");
+    row.dataset.axis = r.key;
+    row.innerHTML =
+      `<span class="ptCmpName">${esc(r.label)}</span>` +
+      `<span class="ptCmpBarWrap"><span class="ptCmpBar" ` +
+      `title="По дате ${r.base} · с тестами ${r.tests} из 100">` +
+      `<i class="ptCmpFill" style="width:${pct(r.tests).toFixed(1)}%"></i>` +
+      // Белая засечка — значение по дате: видно, откуда тесты сдвинули.
+      (moved ? `<i class="ptCmpTick" style="left:${pct(r.base).toFixed(1)}%"></i>` : "") +
+      `</span></span>` + right +
+      `<span class="ptCmpNum">${r.tests}</span>`;
+    list.appendChild(row);
+    if (i >= 3) hiddenRows.push(row);
+  });
+  el.appendChild(list);
 
   if (hiddenRows.length) {
     const more = document.createElement("button");
     more.type = "button";
     more.className = "ptCompareMore";
-    more.textContent = `Показать все ${axes.length} качеств`;
+    more.textContent = `Показать все ${sorted.length} качеств`;
     more.onclick = () => {
       const open = more.dataset.open === "1";
-      hiddenRows.forEach((tr) => tr.classList.toggle("ptCmpFold", open));
+      hiddenRows.forEach((row) => row.classList.toggle("ptCmpFold", open));
       more.dataset.open = open ? "" : "1";
-      more.textContent = open ? `Показать все ${axes.length} качеств` : "Свернуть";
+      more.textContent = open
+        ? `Показать все ${sorted.length} качеств` : "Свернуть";
     };
     el.appendChild(more);
   }
 
-  // Что тесты добавляют сверх оценок качеств: согласованность источников
-  // и разделы, которые появляются только с тестами. Каждая строка — фраза,
-  // а не ячейка сетки: подписи те же, что в таблице, но читаются отдельно.
-  if (meaning.length) {
-    const extra = document.createElement("div");
-    extra.className = "ptCompareExtra";
-    const head = document.createElement("div");
-    head.className = "ptExtraHead";
-    head.textContent = "Помимо оценок качеств";
-    extra.appendChild(head);
-
-    meaning.forEach((r) => {
-      const row = document.createElement("div");
-      row.className = "ptExtraRow";
-      if (r.key === "confidence") {
-        // Единственная строка смысла с числом: она про источники данных,
-        // а не про характер. Показываем текущую оценку (с тестами, если
-        // они есть) одной строкой: число, полоса и слово вместо «источники
-        // близки» — так же, как числа качеств выше.
-        const val = r.tests != null ? r.tests : r.base;
-        const word = val == null ? ""
-          : val >= 70 ? "высокое" : val >= 50 ? "есть расхождения" : "низкое";
-        const w = val == null ? 0
-          : Math.max(0, Math.min(100, ((val - 40) / 40) * 100));
-        row.innerHTML =
-          `<span class="ptExtraLabel">${esc(r.label)}</span>` +
-          `<span class="ptExtraBody">` +
-          (val == null
-            ? '<span class="ptCmpNone">—</span>'
-            : `<span class="ptCmpVal">${val}<span class="ptCmpOf">/100</span></span>` +
-              `<span class="ptCmpScale tests"><i style="width:${w.toFixed(1)}%"></i></span>` +
-              `<span class="ptExtraWord">${word}</span>`) +
-          `<span class="ptPill ${r.state === "no_test" ? "none" : r.state}">${
-            r.state === "no_test" ? "тестов пока нет"
-              : "тесты добавили ещё один источник"}</span>` +
-          `</span>`;
-      } else {
-        const got = r.state === "added";
-        row.innerHTML =
-          `<span class="ptExtraLabel">${esc(r.label)}</span>` +
-          `<span class="ptExtraBody"><span class="ptPill ${
-            got ? "added" : "none"}">${
-            esc(r.note || (got ? "появились" : "появятся после теста"))
-          }</span></span>`;
-      }
-      extra.appendChild(row);
-    });
-    el.appendChild(extra);
+  // --- подвал: какие тесты учтены + согласованность источников
+  const conf = meaning.find((m) => m.key === "confidence");
+  const confVal = conf ? (conf.tests != null ? conf.tests : conf.base) : null;
+  const foot = document.createElement("div");
+  foot.className = "ptCmpFoot";
+  let footText = `Из твоих тестов учтены: <b>${
+    used.map((u) => esc(u.title)).join(", ")}</b>.`;
+  if (confVal != null) {
+    const confWord = confVal >= 70 ? "высокое согласие"
+      : confVal >= 50 ? "в основном согласие" : "есть расхождения";
+    footText += ` Согласованность источников: ${confVal} из 100 — ${confWord}.`;
   }
+  foot.innerHTML = footText;
+  el.appendChild(foot);
 
+  // Часть тестов пройдена, часть нет — чего ещё не хватает.
   if (missing.length) {
     const miss = document.createElement("div");
     miss.className = "ptCompareMissing";

@@ -150,6 +150,17 @@ def check_with_tests() -> None:
     check(conf["delta"] == conf["tests"] - conf["base"],
           "согласованность: сдвиг — разность столбцов")
 
+    # Карточки блока «что сказали тесты» рисуются из текстов (note) строк
+    # смысла: directions, learning, tests_section. Сервер их уже отдаёт —
+    # если текст пропадёт, карточки станут пустыми.
+    added = [r for r in _rows(pt)
+             if r["kind"] == "meaning" and r["state"] == "added"]
+    check(bool(added) and all(r["note"] for r in added),
+          "у добавившихся строк смысла есть текст — клиент рисует их карточками")
+    for key in ("directions", "learning", "tests_section"):
+        check(_by_key(pt, key)["state"] == "added",
+              f"строка смысла «{key}» добавлена — под неё карточка в блоке")
+
 
 def check_meaning_rows() -> None:
     """4. Строки смысла: что появляется от каждого теста."""

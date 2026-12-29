@@ -775,82 +775,95 @@ table.sens td:first-child { color: inherit; width: auto; }
 .psec ul { margin: 0; padding-left: 20px; }
 .psec li { font-size: 13.5px; line-height: 1.6; margin-bottom: 5px; }
 
-/* ------------------------------------------------- портрет: сравнение
-   «без тестов / с тестами». Таблица, а не две полосы: человек видит обе
-   стороны сразу и читает сдвиг, а не сравнивает два числа в голове. */
+/* ------------------------------------------------- портрет: «что сказали тесты».
+   Блок заменил таблицу «без тестов / с тестами»: заголовок — вывод
+   («подтвердили» или «сдвинули N качеств»), карточки — что добавили
+   тесты, список качеств свёрнут до топ-3. Таблица требовала сравнивать
+   числа в голове; эта раскладка отвечает на вопрос одной строкой. */
 .ptCompare { border-color: rgba(56, 189, 248, .22); }
-.ptCompareLead { font-size: 13px; line-height: 1.6; margin: 0 0 10px; }
+.ptCmpKicker {
+  font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 10px;
+}
+.ptCmpTitle { font-size: 21px; font-weight: 700; line-height: 1.25; margin-bottom: 4px; }
+.ptCmpSub { font-size: 14px; color: var(--muted); margin-bottom: 16px; line-height: 1.5; }
 
-.ptCompareUsed {
-  font-size: 12px; color: var(--muted); margin-bottom: 10px;
+/* Карточки «что добавили тесты»: по одной на строку смысла. */
+.ptCmpCards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+.ptCmpCard {
+  display: flex; gap: 10px; align-items: flex-start;
+  background: rgba(56, 189, 248, .06); border: 1px solid rgba(56, 189, 248, .18);
+  border-radius: 12px; padding: 12px;
 }
-.ptCompareUsed b { color: var(--text); font-weight: 600; }
+.ptCmpCardIcon { color: var(--accent); flex: 0 0 auto; margin-top: 1px; }
+.ptCmpCardTitle { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+.ptCmpCardText { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 
-.ptCompareTable {
-  width: 100%; border-collapse: collapse; font-size: 13px;
+/* Разделитель с подписью: список ниже — отдельный вопрос («как ты
+   выглядишь сейчас»), а не продолжение карточек. */
+.ptCmpDivider { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.ptCmpDivider::before, .ptCmpDivider::after {
+  content: ''; flex: 1; height: 1px; background: var(--line);
 }
-.ptCompareTable th {
-  text-align: left; font-size: 11px; text-transform: uppercase;
-  letter-spacing: .06em; color: var(--muted); font-weight: 600;
-  padding: 0 8px 6px 0; border-bottom: 1px solid var(--line);
+.ptCmpDivider span {
+  font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
 }
-/* Числовые колонки подписаны так же, как выровнены: число справа под своим
-   заголовком, иначе глаз ведёт подпись к соседней колонке. */
-.ptCompareTable th:nth-child(2), .ptCompareTable th:nth-child(3) { text-align: right; }
-.ptCompareTable td {
-  padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line);
-  vertical-align: top; line-height: 1.45;
+
+/* Строка качества: название + полоса + слово/дельта + число.
+   Сдвинутые строки подкрашены: зелёный — тесты подняли, оранжевый —
+   понизили; засечка на полосе — значение по дате. */
+.ptCmpRow {
+  display: grid; grid-template-columns: minmax(120px, 1.2fr) 1fr auto auto;
+  gap: 12px; align-items: center; padding: 7px 8px; border-radius: 8px;
 }
-.ptCompareTable tr:last-child td { border-bottom: none; }
-/* Класс свой, не `.num`: тот — плитка с числом в профиле, со своим
-   фоном и рамкой, и в таблице он выглядел бы как плашки. */
-/* Число со шкалой 0–100 под ним: «60» само по себе ничего не говорит,
-   полоса показывает, где оценка на шкале. Стороны различимы цветом:
-   «по дате» — приглушённая, «с тестами» — акцентная. */
-.ptCompareTable .ptCmpNum { text-align: right; width: 132px; color: var(--muted); }
-.ptCompareTable td:first-child { color: var(--text); }
-.ptCmpVal {
-  font-size: 14px; font-weight: 600; color: var(--text);
+.ptCmpRow.up { background: rgba(52, 211, 153, .07); }
+.ptCmpRow.down { background: rgba(251, 146, 60, .07); }
+.ptCmpName { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptCmpBarWrap { min-width: 0; }
+.ptCmpBar {
+  position: relative; display: block; height: 6px; border-radius: 3px;
+  background: #1a2540; overflow: hidden;
+}
+.ptCmpFill {
+  position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+}
+.ptCmpTick {
+  position: absolute; top: 0; bottom: 0; width: 2px; border-radius: 1px;
+  background: rgba(231, 238, 251, .75);
+}
+.ptCmpWord {
+  font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  white-space: nowrap;
+}
+.ptCmpWord.strong { color: var(--ok); background: rgba(52, 211, 153, .12); }
+.ptCmpWord.mid { color: var(--accent); background: rgba(56, 189, 248, .12); }
+.ptCmpWord.low { color: var(--muted); background: rgba(139, 160, 192, .12); }
+.ptCmpDelta { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ptCmpDelta.up { color: var(--ok); }
+.ptCmpDelta.down { color: #fb923c; }
+.ptCmpNum {
+  font-size: 11.5px; color: var(--muted); min-width: 20px; text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.ptCmpOf { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 1px; }
-.ptCmpScale {
-  display: block; height: 4px; margin-top: 5px; border-radius: 99px;
-  background: rgba(35, 50, 78, .9); overflow: hidden;
-}
-.ptCmpScale i { display: block; height: 100%; border-radius: 99px; }
-.ptCmpScale.base i { background: rgba(139, 160, 192, .5); }
-.ptCmpScale.tests i { background: var(--accent); }
 
-/* Правая колонка — слова состояний в виде пилюль: цвет тот же, что был у
-   текста, но форма бейджа цепляет глаз за статус среди чисел. Классы
-   состояний (moved / strong / added / none) остались и на <td>, и на
-   пилюле — по ним колонка красится и их ищут проверки. */
-.ptCmpNone { color: var(--muted); opacity: .65; }
-.ptCmpShift { font-size: 12.5px; }
-.ptPill {
-  display: inline-block; padding: 3px 10px; border-radius: 99px;
-  font-size: 11.5px; font-weight: 600; line-height: 1.4; white-space: nowrap;
-}
-.ptPill.same { color: var(--muted); background: rgba(139, 160, 192, .12); }
-.ptPill.moved { color: #38bdf8; background: rgba(56, 189, 248, .13); }
-.ptPill.strong { color: #f97316; background: rgba(249, 115, 22, .13); }
-.ptPill.added { color: #84cc16; background: rgba(132, 204, 22, .13); }
-.ptPill.none { color: var(--muted); background: rgba(139, 160, 192, .07); }
-
-/* Строка подсвечивается при наведении — таблицей стало легче пользоваться. */
-.ptCompareTable tbody tr:hover td { background: rgba(56, 189, 248, .05); }
-
-/* Свёрнутые оси: показываем половину, остальные — по кнопке. */
+/* Свёрнутые строки: на первом экране топ-3, остальные — по кнопке. */
 .ptCmpFold { display: none; }
 
 .ptCompareMore {
   margin-top: 10px; font: inherit; font-size: 12.5px; cursor: pointer;
   color: var(--accent); background: transparent;
-  border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px;
 }
 .ptCompareMore:hover { border-color: var(--accent); }
 .ptCompareMore:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Подвал: какие тесты учтены + согласованность источников. */
+.ptCmpFoot {
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line);
+  font-size: 11.5px; color: var(--muted); line-height: 1.5;
+}
+.ptCmpFoot b { color: var(--text); font-weight: 600; }
 
 .ptCompareMissing {
   margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line);
@@ -860,45 +873,20 @@ table.sens td:first-child { color: inherit; width: auto; }
 .ptCompareMissing li { margin-bottom: 3px; }
 .ptCompareMissing b { color: var(--text); font-weight: 600; }
 
-/* Блок «помимо оценок качеств»: строки смысла вынесены из таблицы, потому
-   что сетка «качество / два числа / сдвиг» им не подходит. Каждая строка —
-   подпись слева и фраза справа; на телефоне всё складывается в столбик. */
-.ptCompareExtra {
-  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line);
-}
-.ptExtraHead {
-  font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
-  color: var(--muted); font-weight: 600; margin-bottom: 8px;
-}
-.ptExtraRow {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 6px 0; border-bottom: 1px solid var(--line);
-}
-.ptExtraRow:last-child { border-bottom: none; }
-.ptExtraLabel { flex: 0 0 auto; font-size: 12.5px; color: var(--text); font-weight: 600; }
-.ptExtraBody {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 auto;
-}
-.ptExtraWord { font-size: 12px; color: var(--muted); }
-/* Полоса внутри строки смысла — короче, чем в таблице, но тот же вид. */
-.ptExtraBody .ptCmpScale { flex: 0 0 90px; margin-top: 0; }
-
-/* Телефон: четыре колонки не помещаются, поэтому строка становится
-   карточкой — ось сверху, числа под ней, сдвиг отдельной строкой. */
+/* Телефон: три карточки в столбик; строка становится в две — название
+   и слово сверху, полоса и число снизу. */
 @media (max-width: 620px) {
-  .ptCompareTable thead { display: none; }
-  .ptCompareTable tr {
-    display: grid; grid-template-columns: 1fr 1fr;
-    gap: 3px 10px; padding: 9px 0; border-bottom: 1px solid var(--line);
+  .ptCmpTitle { font-size: 18px; }
+  .ptCmpCards { grid-template-columns: 1fr; }
+  .ptCmpRow {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: 'name word' 'bar num';
+    row-gap: 5px;
   }
-  .ptCompareTable tr:last-child { border-bottom: none; }
-  .ptCompareTable td { border-bottom: none; padding: 0; font-size: 12.5px; }
-  .ptCompareTable td:first-child { grid-column: 1 / -1; font-weight: 600; }
-  .ptCompareTable td:nth-child(2)::before { content: "по дате: "; color: var(--muted); }
-  .ptCompareTable td:nth-child(3)::before { content: "с тестами: "; color: var(--muted); }
-  .ptCompareTable .ptCmpNum { width: auto; text-align: left; }
-  .ptCmpShift { grid-column: 1 / -1; }
-  .ptCmpMeaning .ptCmpShift { white-space: normal; }
+  .ptCmpName { grid-area: name; }
+  .ptCmpBarWrap { grid-area: bar; }
+  .ptCmpWord, .ptCmpDelta { grid-area: word; justify-self: end; }
+  .ptCmpNum { grid-area: num; justify-self: end; }
 }
 
 /* ------------------------------------------------- portrait: структура */

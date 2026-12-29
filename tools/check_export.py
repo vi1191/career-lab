@@ -303,6 +303,9 @@ def check_tests(p: dict) -> None:
         for label, value in (axes_rows or [])[:2]:
             check(label in plain and value in plain,
                   f"в файле результатов есть ось «{label}»")
+        # Полосы (█) у значений: файл сравнивается с одного взгляда,
+        # как и на сайте.
+        check("█" in plain, "в файле результатов значения с полосами (█)")
         # Разбора здесь нет: он остаётся в портрете и выжимке.
         for banned in ("СИЛЬНЫЕ СТОРОНЫ", "ЧТО ЗАБИРАЕТ СИЛЫ", "ТЕМП И СИЛА"):
             check(banned not in plain,
@@ -336,7 +339,12 @@ def check_tests(p: dict) -> None:
         plain2 = re.sub(r"<[^>]+>", "",
                         z.read("word/document.xml").decode("utf-8"))
     check("ШКАЛЫ ТЕСТОВ" in plain2, "с тестами в файле есть блок шкал")
-    check(test_rows2[0][0] in plain2, "первая шкала из расчёта в документе")
+    # Шкалы сгруппированы по тестам: название теста — строка-группа,
+    # шкала — под ней, поэтому проверяем обе части первой строки.
+    first_title, _, first_scale = test_rows2[0][0].partition(": ")
+    check(first_title in plain2 and (first_scale or first_title) in plain2,
+          "первая шкала из расчёта в документе (название теста и шкала)")
+    check("█" in plain2, "шкалы в файле результатов с полосами (█)")
 
 
 def check_button() -> None:
