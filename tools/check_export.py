@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Выгрузка в Word и Excel: пакет OpenXML собран правильно.
+"""Выгрузка: Word, Excel и страницы печати A4.
 
 Зачем. .docx — это ZIP с XML внутри, и его нечем проверить «на глаз»:
 Word не открывает файл с пропущенной связью или неподдерживаемым
@@ -8,6 +8,12 @@ Word не открывает файл с пропущенной связью и�
 только в Word: часть `word/media/logo.png`, пункт про `png` в
 `[Content_Types].xml`, связь `rId2` в `word/_rels/document.xml.rels` и
 `r:embed` внутри `document.xml`. Пропало любое — файл не откроется.
+
+Компактные выгрузки (портрет на одной странице и результаты тестов) —
+HTML-страницы печати: владелец утвердил макет с гладкими цветными
+полосами, а в Word полосы из символов (█) рендерятся ступенчатыми
+блоками. Их проверяют не как пакет, а как страницу: структура, данные
+из `portrait.build`, полосы и детерминизм.
 
 Проверяет:
   1. пакет открывается, на месте все обязательные части;
@@ -23,7 +29,9 @@ Word не открывает файл с пропущенной связью и�
      же, что сайт;
   8. детерминизм: тот же профиль — тот же файл (подпись со временем
      вырезается), иначе «тот же профиль — тот же документ» не выполняется;
-  9. кнопка «Скачать Word» есть в конце портрета.
+  9. кнопка «Скачать Word» есть в конце портрета;
+ 10. страницы печати: полная HTML-страница с @page A4, знак и имя в
+     шапке, гладкие CSS-полосы вместо █, данные из расчёта, детерминизм.
 
 Запуск:
     python tools/check_export.py
@@ -219,107 +227,133 @@ def check_xlsx(p: dict) -> None:
 
 
 def check_brief(p: dict) -> None:
-    """Портрет на одну страницу: человек и его цифры, без метода.
+    """Портрет на одну страницу (HTML): человек и его цифры, без метода.
 
     Отдельная проверка нужна потому, что портрет собирается из тех же
     расчётов, что и полный портрет, но режется по длине: если обрезка
     сломается, человек получит «одну страницу», которая на деле растянется
-    на четыре, и это заметят только при печати.
+    на четыре. HTML вместо Word — решение владельца: в Word макет с
+    гладкими полосами делается только таблицами с залитыми ячейками, а
+    символьные полосы (█) выходили ступенчатыми блоками. Поэтому здесь
+    проверяется и страница целиком, и то, чего в ней быть не должно.
     """
-    blob = exporter.to_brief(p)
-    check(len(blob) > 8000, f"портрет на одной странице собирается ({len(blob)} байт)")
-    _package("brief", blob, DOCX_PARTS)
+    blob = exporter.to_brief_html(p)
+    check(len(blob) > 4000, f"портрет на одной странице собирается ({len(blob)} байт)")
+    text = blob.decode("utf-8")
+    pt = portrait.build(p)
 
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        doc = z.read("word/document.xml").decode("utf-8")
-        plain = re.sub(r"<[^>]+>", "", doc)
-        pt = portrait.build(p)
+    check(text.startswith("<!DOCTYPE html>"), "портрет — полная HTML-страница")
+    check("@page" in text and "size: A4" in text,
+          "портрет печатается на листе A4 (@page)")
+    check("print-color-adjust" in text,
+          "цветные полосы печатаются без галочки «фоновые изображения»")
+    check('class="badge"' in text and "<svg" in text,
+          "в шапке портрета знак сайта")
+    b = p.get("birth") or {}
+    check(bool(b.get("name")) and b["name"] in text,
+          "имя человека в шапке портрета")
+    check(not b.get("date") or b["date"] not in text,
+          "даты рождения в портрете нет (решение владельца)")
 
-        # Плюс и минус — то, ради чего короткий портрет и берут.
-        check("СИЛЬНЫЕ СТОРОНЫ" in plain, "в портрете есть блок сильных сторон")
-        check("ЧТО ЗАБИРАЕТ СИЛЫ" in plain,
-              "в портрете есть блок «что забирает силы»")
-        check("Что помогает" in plain,
-              "минус сопровождается опорой «что помогает»")
-        for s in (pt.get("strengths") or [])[:2]:
-            check((s.get("label") or "") in plain,
-                  f"в портрете есть сильная сторона «{s.get('label')}»")
+    # Плюс и минус — то, ради чего короткий портрет и берут.
+    check("Сильные стороны" in text, "в портрете есть блок сильных сторон")
+    check("Что забирает силы" in text,
+          "в портрете есть блок «что забирает силы»")
+    check("Что помогает" in text,
+          "минус сопровождается опорой «что помогает»")
+    for s in (pt.get("strengths") or [])[:2]:
+        check((s.get("label") or "") in text,
+              f"в портрете есть сильная сторона «{s.get('label')}»")
 
-        # Чего в портрете быть не должно: метод, приложение с цифрами,
-        # разбор расхождений. Это содержимое полного портрета.
-        for banned in ("ОТКУДА ДАННЫЕ", "ПРИЛОЖЕНИЕ", "КАК ЭТО ПОСЧИТАНО"):
-            check(banned not in plain,
-                  f"в портрете нет блока «{banned}»: он остаётся в полном портрете")
+    # Гладкие полосы: градиентный CSS-блок, а не ступенчатые █ из Word-версии.
+    check("█" not in text,
+          "в портрете нет ступенчатых полос (█) — из-за них и перешли на HTML")
+    check('class="bar"' in text and "linear-gradient" in text,
+          "в портрете гладкие CSS-полосы")
 
-        # Одна страница: считаем не байты, а строки текста — по ним видно,
-        # вырвался ли портрет за лист. Полный портрет в 3–4 раза длиннее.
-        lines = [t for t in re.findall(r"<w:t[^>]*>(.*?)</w:t>", doc, re.S)
-                 if t.strip()]
-        chars = len(" ".join(lines))
-        full = exporter.to_docx(p)
-        with zipfile.ZipFile(io.BytesIO(full)) as zf:
-            full_chars = len(" ".join(
-                t for t in re.findall(
-                    r"<w:t[^>]*>(.*?)</w:t>",
-                    zf.read("word/document.xml").decode("utf-8"), re.S)
+    # Чего в портрете быть не должно: метод, приложение с цифрами,
+    # разбор расхождений. Это содержимое полного портрета.
+    for banned in ("Откуда числа", "Как это посчитано", "Где данные расходятся"):
+        check(banned not in text,
+              f"в портрете нет блока «{banned}»: он остаётся в полном портрете")
+
+    # Одна страница: раскладка фиксирована (две колонки, компактные шрифты),
+    # поэтому проверяем, что текст не вырвался — видимых знаков меньше,
+    # чем в половине полного портрета. CSS из счёта исключается: это
+    # оформление, а не текст страницы.
+    plain = re.sub(r"<style>.*?</style>", " ", text, flags=re.S)
+    plain = re.sub(r"<[^>]+>", " ", plain)
+    chars = len(" ".join(plain.split()))
+    full = exporter.to_docx(p)
+    with zipfile.ZipFile(io.BytesIO(full)) as zf:
+        full_chars = len(" ".join(
+            t for t in re.findall(
+                r"<w:t[^>]*>(.*?)</w:t>",
+                zf.read("word/document.xml").decode("utf-8"), re.S)
                 if t.strip()))
-        check(chars < 4000, f"портрет короткий ({chars} знаков текста)")
-        check(full_chars and chars < full_chars // 2,
-              f"портрет минимум вдвое короче полного портрета "
-              f"({chars} против {full_chars})")
-        # Колонтитул без номера страницы: одна страница, «страница 1» шумит.
-        footer = z.read("word/footer1.xml").decode("utf-8")
-        check("PAGE" not in footer, "в портрете нет номера страницы")
+    check(chars < 4000, f"портрет короткий ({chars} знаков текста)")
+    check(full_chars and chars < full_chars // 2,
+          f"портрет минимум вдвое короче полного портрета "
+          f"({chars} против {full_chars})")
 
     # Тот же профиль — тот же портрет: расчёт детерминированный.
-    check(exporter.to_brief(p) == blob, "тот же профиль — тот же портрет")
+    check(exporter.to_brief_html(p) == blob, "тот же профиль — тот же портрет")
     made = exporter.build(p, "brief")
-    check(made and made[1] == "docx", "портрет отдаётся как docx (fmt=brief)")
+    check(made and made[1] == "html" and "text/html" in made[2],
+          "портрет отдаётся как html (fmt=brief)")
 
 
 def check_tests(p: dict) -> None:
-    """Отдельный файл «Результаты тестов»: только цифры, пакет цел.
+    """Отдельный файл «Результаты тестов» (HTML): только цифры, страница цела.
 
     Смысл файла — отдать специалисту сами оценки (12 осей и шкалы тестов),
     не заставляя его выдёргивать их из портрета. Поэтому здесь проверяется
-    ровно обратное портрету: цифры есть, разбора нет.
+    ровно обратное портрету: цифры есть, разбора нет. Как и у портрета,
+    это HTML-страница печати: полосы гладкие (CSS), а не ступенчатые (█).
 
     Проверяются два случая: анкета без тестов (шкал нет — файл честно
     говорит об этом) и анкета с пройденными тестами (шкалы в файле есть).
     """
     # --- анкета без тестов
-    blob = exporter.to_tests(p)
-    check(len(blob) > 6000, f"файл результатов тестов собирается ({len(blob)} байт)")
-    _package("tests", blob, DOCX_PARTS)
+    blob = exporter.to_tests_html(p)
+    check(len(blob) > 3000, f"файл результатов тестов собирается ({len(blob)} байт)")
+    text = blob.decode("utf-8")
 
     axes_rows, arc_rows, test_rows = exporter._numbers_rows(p)
     check(bool(axes_rows), "в файле результатов есть 12 осей профиля")
     check(not test_rows, "без тестов шкал нет — файл не выдумывает числа")
 
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        doc = z.read("word/document.xml").decode("utf-8")
-        plain = re.sub(r"<[^>]+>", "", doc)
-        # Цифры действительно в документе, а не только в расчёте. Компактный
-        # макет печатает ось как «название + число + полоса», без «/ 100»,
-        # поэтому сверяем название и само число, а не строку значения целиком.
-        for label, value in (axes_rows or [])[:2]:
-            num = re.search(r"\d+", str(value))
-            check(label in plain and bool(num) and num.group() in plain,
-                  f"в файле результатов есть ось «{label}»")
-        # Полосы (█) у значений: файл сравнивается с одного взгляда,
-        # как и на сайте.
-        check("█" in plain, "в файле результатов значения с полосами (█)")
-        # Разбора здесь нет: он остаётся в полном портрете.
-        for banned in ("СИЛЬНЫЕ СТОРОНЫ", "ЧТО ЗАБИРАЕТ СИЛЫ", "ТЕМП И СИЛА"):
-            check(banned not in plain,
-                  f"в файле результатов нет блока «{banned}»: он остаётся в портрете")
-        check("Тесты ещё не пройдены" in plain,
-              "без тестов файл честно пишет, что шкал пока нет")
+    check(text.startswith("<!DOCTYPE html>"),
+          "файл результатов — полная HTML-страница")
+    check("@page" in text and "size: A4" in text,
+          "файл результатов печатается на листе A4 (@page)")
+    b = p.get("birth") or {}
+    check(bool(b.get("name")) and b["name"] in text,
+          "имя человека в шапке файла результатов")
+
+    # Цифры действительно в файле, а не только в расчёте. Ось печатается
+    # как «название + число + полоса», без «/ 100», поэтому сверяем
+    # название и само число, а не строку значения целиком.
+    check("12 осей профиля" in text, "в файле результатов есть блок осей")
+    for label, value in (axes_rows or [])[:2]:
+        num = re.search(r"\d+", str(value))
+        check(label in text and bool(num) and num.group() in text,
+              f"в файле результатов есть ось «{label}»")
+    check("█" not in text, "в файле результатов нет ступенчатых полос (█)")
+    check('class="bar"' in text, "в файле результатов CSS-полосы")
+    # Разбора здесь нет: он остаётся в портрете.
+    for banned in ("Сильные стороны", "Что забирает силы", "Темп и сила"):
+        check(banned not in text,
+              f"в файле результатов нет блока «{banned}»: он остаётся в портрете")
+    check("Тесты ещё не пройдены" in text,
+          "без тестов файл честно пишет, что шкал пока нет")
 
     # Тот же профиль — тот же файл (подписи со временем нет).
-    check(exporter.to_tests(p) == blob, "тот же профиль — тот же файл результатов")
+    check(exporter.to_tests_html(p) == blob,
+          "тот же профиль — тот же файл результатов")
     made = exporter.build(p, "tests")
-    check(made and made[1] == "docx", "результаты тестов отдаются как docx (fmt=tests)")
+    check(made and made[1] == "html" and "text/html" in made[2],
+          "результаты тестов отдаются как html (fmt=tests)")
 
     # --- анкета с тестами: шкалы должны появиться
     from core import tests as testbank
@@ -337,21 +371,18 @@ def check_tests(p: dict) -> None:
     _, _, test_rows2 = exporter._numbers_rows(p2)
     check(len(test_rows2) >= 10,
           f"с тестами шкал много ({len(test_rows2)} строк)")
-    blob2 = exporter.to_tests(p2)
-    with zipfile.ZipFile(io.BytesIO(blob2)) as z:
-        plain2 = re.sub(r"<[^>]+>", "",
-                        z.read("word/document.xml").decode("utf-8"))
-    check("ШКАЛЫ ТЕСТОВ" in plain2, "с тестами в файле есть блок шкал")
+    blob2 = exporter.to_tests_html(p2)
+    text2 = blob2.decode("utf-8")
+    check("Шкалы тестов" in text2, "с тестами в файле есть блок шкал")
     # Шкалы сгруппированы по тестам: название теста — строка-группа,
     # шкала — под ней, поэтому проверяем обе части первой строки.
-    # Компактный макет печатает название теста верхним регистром,
-    # поэтому сверяем без учёта регистра.
     first_title, _, first_scale = test_rows2[0][0].partition(": ")
-    low2 = plain2.lower()
-    check(first_title.lower() in low2
-          and (first_scale or first_title).lower() in low2,
+    check(exporter._he(first_title) in text2
+          and exporter._he(first_scale or first_title) in text2,
           "первая шкала из расчёта в документе (название теста и шкала)")
-    check("█" in plain2, "шкалы в файле результатов с полосами (█)")
+    check('class="g"' in text2 and 'class="gT"' in text2,
+          "шкалы сгруппированы по тестам")
+    check("█" not in text2, "шкалы в файле результатов с гладкими CSS-полосами")
 
 
 def check_button() -> None:
@@ -380,7 +411,7 @@ def main() -> int:
     check_tests(p)
     check_xlsx(p)
     check_button()
-    return summary("выгрузка в Word и Excel")
+    return summary("выгрузка: Word, Excel и страницы печати A4")
 
 
 if __name__ == "__main__":

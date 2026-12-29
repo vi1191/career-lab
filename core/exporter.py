@@ -1,4 +1,4 @@
-"""Выгрузка анкеты в Word и Excel — без сторонних библиотек.
+"""Выгрузка анкеты: Word, Excel и страницы печати — без сторонних библиотек.
 
 JSON понимает программист, а не родитель, который хочет показать разбор
 школьному психологу или распечатать. Поэтому основной формат выгрузки —
@@ -7,6 +7,13 @@ JSON понимает программист, а не родитель, кото
 Оба формата — это ZIP с XML внутри, а zipfile входит в стандартную
 библиотеку. Поэтому здесь нет ни python-docx, ни openpyxl: проект
 принципиально живёт без зависимостей.
+
+Две компактные выгрузки (портрет на одной странице и результаты тестов) —
+HTML-страницы для печати на одном листе A4. Утверждённый владельцем макет
+(гладкие цветные полосы и две колонки) в Word воспроизводится только
+таблицами с залитыми ячейками, а полосы из символов выходили ступенчатыми
+блоками — владелец увидел это и попросил оставить HTML. Страница
+открывается в любом браузере и печатается через Ctrl+P на одном листе.
 
 JSON-выгрузка остаётся отдельным форматом: она нужна для переноса анкеты
 на другое устройство (импорт), и её формат трогать нельзя.
@@ -18,6 +25,7 @@ import re
 import struct
 import zipfile
 from datetime import datetime
+from html import escape as _html_escape
 from html import unescape
 from pathlib import Path
 from urllib.parse import quote
@@ -182,11 +190,10 @@ _C_LINE = "CBD5E1"
 _C_SHADE = "EFF6FF"
 _C_CALL = "F0F9FF"
 
-# Короткий портрет: фиолетовый — фирменный цвет приложения (тема на сайте
-# тёмная, здесь тот же акцент на белом). Плюс и минус различаются цветом:
-# зелёный — сильные стороны, оранжевый — то, что забирает силы.
+# Фиолетовый — фирменный цвет приложения (тема на сайте тёмная, здесь тот
+# же акцент на белом). Плюс и минус различаются цветом: зелёный — сильные
+# стороны, оранжевый — то, что забирает силы.
 _C_BRAND = "6D5BD0"
-_C_BRAND_SOFT = "F3F1FF"
 _C_WARM = "C2410C"
 
 _TAG_RE = re.compile(r"<(/?)(b|strong|span)([^>]*)>", re.IGNORECASE)
@@ -530,82 +537,6 @@ def _table_bars(rows: list[tuple[str, str, str, bool]],
     return "".join(out)
 
 
-# ------------------------------------------- компактная печать на одну A4
-#
-# Прототип, согласованный владельцем: портрет и результаты тестов — каждый
-# на одной странице A4, в две колонки. Колонки в Word надёжнее всего делать
-# таблицей: `<w:cols>` переносит весь текст подряд и перемешал бы разделы,
-# а таблица держит левую и правую половину раздельно. Полосы — те же █,
-# что и в `_table_bars`: один блок = 5 баллов.
-
-def _num_of(value) -> str:
-    """Первое число из значения: «66 / 100» -> «66», «80 %» -> «80»."""
-    m = re.search(r"\d+", str(value or ""))
-    return m.group() if m else ""
-
-
-def _h2c(text: str) -> str:
-    """Заголовок раздела компактного документа: акцентный, с линией, но без
-    больших отступов полного портрета — иначе на страницу не влезает."""
-    return _p(_run(text.upper(), "a", 19), before=120, after=40,
-              rule=_C_LINE, keep=True)
-
-
-def _scale_line(label: str, value) -> str:
-    """Строка шкалы: название, число и полоса (█). Компактная — для двух
-    колонок и для списка из десятка строк на листе."""
-    num = _num_of(value)
-    return _p(_run(f"{label}  ", "", 16)
-              + _run(f"{num}  ", "m", 15)
-              + _run(_bar_of(value), "a", 15),
-              after=6, line=210)
-
-
-def _scale_head(text: str) -> str:
-    """Заголовок группы шкал (название теста): маленький, фирменный цвет."""
-    return _p(_run(str(text).upper(), "v", 15), before=70, after=15,
-              line=200, keep=True)
-
-
-def _cols2(left: str, right: str, left_w: int = 4550,
-           right_w: int = 4950) -> str:
-    """Двухколоночная таблица без рамок: левая и правая половина листа."""
-    no_borders = "".join(
-        f'<w:{s} w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-        for s in ("top", "left", "bottom", "right", "insideH", "insideV"))
-    return (
-        '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'
-        f'<w:tblBorders>{no_borders}</w:tblBorders>'
-        '<w:tblCellMar><w:top w:w="0" w:type="dxa"/>'
-        '<w:bottom w:w="0" w:type="dxa"/>'
-        '<w:left w:w="0" w:type="dxa"/><w:right w:w="150" w:type="dxa"/>'
-        '</w:tblCellMar></w:tblPr>'
-        f'<w:tblGrid><w:gridCol w:w="{left_w}"/>'
-        f'<w:gridCol w:w="{right_w}"/></w:tblGrid>'
-        '<w:tr><w:tc>'
-        f'<w:tcPr><w:tcW w:w="{left_w}" w:type="dxa"/></w:tcPr>{left}'
-        '</w:tc><w:tc>'
-        f'<w:tcPr><w:tcW w:w="{right_w}" w:type="dxa"/></w:tcPr>{right}'
-        '</w:tc></w:tr></w:tbl>')
-
-
-def _split_two(groups: list) -> tuple[str, str]:
-    """Разложить блоки (заголовок + строки) по двум колонкам, выравнивая
-    их по числу строк: левая и правая половина должны быть примерно равны,
-    иначе на листе остаётся пустой столбцовой хвост."""
-    left: list[str] = []
-    right: list[str] = []
-    ls = rs = 0
-    for block, weight in groups:
-        if ls <= rs:
-            left.append(block)
-            ls += weight
-        else:
-            right.append(block)
-            rs += weight
-    return "".join(left), "".join(right)
-
-
 # Группы портрета в порядке чтения: сначала человек, потом практика,
 # и только в конце — метод. Так же расставлены вкладки на сайте.
 _DOC_GROUPS = (
@@ -795,34 +726,32 @@ def to_docx(prof: dict) -> bytes:
              + datetime.now().strftime("%d.%m.%Y %H:%M"), "m", 16),
         before=200, after=0))
 
-    footer = _footer_xml(name, page=True)
+    footer = _footer_xml(name)
     return _pack(body, footer, logo,
                  margins='w:top="1134" w:right="850" w:bottom="1134" '
                          'w:left="1134" ')
 
 
-def _footer_xml(name: str, page: bool = True) -> str:
-    """Колонтитул. В полном документе номер страницы нужен (документ длинный),
-    в портрете на одной странице он не нужен: одна страница, и «страница 1 из 1» только шумит."""
-    num = ('<w:fldSimple w:instr=" PAGE "><w:r><w:rPr>'
-           '<w:sz w:val="15"/><w:color w:val="' + _C_MUTED + '"/></w:rPr>'
-           '<w:t>1</w:t></w:r></w:fldSimple>' if page else "")
-    sep = _run("  ·  ", "m", 15) if page else ""
+def _footer_xml(name: str) -> str:
+    """Колонтитул полного документа: имя, сайт и номер страницы.
+
+    Номер страницы нужен только здесь: полный портрет длинный, а компактные
+    выгрузки — HTML-страницы печати со своим подвалом («Стр. 1 из 1»).
+    """
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<w:ftr {_NS}><w:p><w:pPr><w:jc w:val="center"/>'
         '<w:spacing w:before="0" w:after="0"/></w:pPr>'
         + _run(f"{name} · Career Lab · kariernayalab.ru", "m", 15)
-        + sep + num
+        + _run("  ·  ", "m", 15)
+        + '<w:fldSimple w:instr=" PAGE "><w:r><w:rPr>'
+          '<w:sz w:val="15"/><w:color w:val="' + _C_MUTED + '"/></w:rPr>'
+          '<w:t>1</w:t></w:r></w:fldSimple>'
         + "</w:p></w:ftr>")
 
 
 def _pack(body: list, footer: str, logo: bytes, margins: str) -> bytes:
-    """Собрать .docx из готовых абзацев, колонтитула и логотипа.
-
-    Обвязка OOXML одинакова для полного портрета и для портрета на одной
-    странице, поэтому живёт здесь: разойтись версий пакета друг с другом нельзя.
-    """
+    """Собрать .docx из готовых абзацев, колонтитула и логотипа."""
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<w:document {_NS}><w:body>'
@@ -887,137 +816,293 @@ def _pack(body: list, footer: str, logo: bytes, margins: str) -> bytes:
     return buf.getvalue()
 
 
-# --------------------------------------------- Word: портрет на одной странице
+# ------------------------------------------------- HTML: страницы печати A4
+#
+# Утверждённый владельцем макет компактных выгрузок (прототипы:
+# data/_tmp/print-portrait.html и print-tests.html) — это страницы печати:
+# гладкие цветные полосы, две колонки, шапка со знаком слева и именем
+# справа. В Word тот же макет делается только таблицами с залитыми
+# ячейками, а полосы из символов (█) рендерятся ступенчатыми блоками —
+# владелец увидел это на скриншоте и разрешил оставить HTML. Страница
+# самодостаточна: стили и знак внутри файла, открывается в любом браузере
+# и печатается на одном листе A4 через Ctrl+P (поля «Нет» браузер берёт
+# из @page, а print-color-adjust печатает фон без галочки «фоновые
+# изображения»).
 
-_LOGO_H_EMU_BRIEF = 288000    # знак в портрете на одной странице: 0.8 см
+_HTML_CSS = """\
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e8ebf2; color: #1c2333;
+    font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; min-height: 296mm; margin: 14px auto 30px;
+    background: #fff; padding: 12mm 13mm 10mm; display: flex;
+    flex-direction: column; box-shadow: 0 4px 24px rgba(10,15,28,.18); }
+  @media print {
+    html, body { background: #fff; }
+    .page { margin: 0; box-shadow: none; }
+  }
+
+  .head { display: flex; align-items: center; gap: 14px;
+    border-bottom: 2px solid #1c2333; padding-bottom: 10px; }
+  .badge { width: 54px; height: 54px; border-radius: 13px; overflow: hidden;
+    flex: none; }
+  .kicker { font-size: 10px; letter-spacing: .2em; color: #6b7590;
+    text-transform: uppercase; font-weight: 700; }
+  .who { margin-left: auto; text-align: right; }
+  .who .name { font-size: 19px; font-weight: 800; }
+
+  .cols { display: flex; gap: 24px; margin-top: 14px; flex: 1; }
+  .colL { width: 45%; flex: none; }
+  .colR { flex: 1; min-width: 0; }
+
+  .sec { margin-bottom: 12px; }
+  .secT { font-size: 10.5px; font-weight: 800; letter-spacing: .09em;
+    text-transform: uppercase; display: flex; align-items: center; gap: 8px;
+    margin: 0 0 7px; }
+  .secT::after { content: ""; height: 1px; background: #e2e7f1; flex: 1; }
+
+  .strength { border: 1px solid #e2e7f1; border-left: 3px solid #17804d;
+    border-radius: 8px; padding: 7px 10px; margin-bottom: 7px;
+    background: #f6f8fc; }
+  .strength .t { font-weight: 700; font-size: 12.5px; }
+  .strength .sc { color: #17804d; font-weight: 800; font-size: 11.5px; }
+  .strength p { margin: 3px 0 0; font-size: 11px; color: #333d52; }
+
+  .txt { margin: 0 0 8px; font-size: 11.5px; color: #333d52; }
+  .txt.warm { border-left: 3px solid #b4530a; padding-left: 9px; }
+  .txt.help { color: #17804d; margin: -4px 0 8px 12px; font-size: 11px; }
+  .txt b { color: #1c2333; }
+
+  .row { display: grid; grid-template-columns: 1fr 50px 116px;
+    align-items: center; gap: 8px; padding: 2.5px 0; }
+  .row .n { font-size: 11.5px; color: #333d52; }
+  .row .v { font-size: 11.5px; font-weight: 800; text-align: right; }
+  .bar { height: 6px; border-radius: 4px; background: #edf0f8;
+    overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px;
+    background: linear-gradient(90deg, #5b5bd6, #2fa8e0); }
+
+  .axes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .axes .row { grid-template-columns: 1fr 34px 66px; }
+  .axes .row .n { font-size: 10.5px; }
+
+  .types { display: flex; gap: 8px; }
+  .type { flex: 1; border: 1px solid #e2e7f1; border-radius: 10px;
+    padding: 7px 9px; background: #f6f8fc; }
+  .type .t { font-size: 12px; font-weight: 800; }
+  .type .pc { color: #5b5bd6; font-weight: 800; font-size: 12px; }
+  .type small { display: block; color: #6b7590; font-size: 9.5px;
+    line-height: 1.35; margin-top: 2px; }
+
+  /* Шкалы — в две колонки, иначе десятки строк не умещаются на страницу */
+  .scales { columns: 2; column-gap: 22px; column-fill: auto; }
+  .g { break-inside: avoid; }
+  .gT { font-size: 9.5px; font-weight: 800; color: #5b5bd6;
+    letter-spacing: .07em; text-transform: uppercase; margin: 7px 0 2px; }
+  .g:first-child .gT { margin-top: 0; }
+  .scales .row { grid-template-columns: 1fr 44px 96px; gap: 7px;
+    padding: 1.5px 0; }
+  .scales .row .n { font-size: 11px; }
+  .scales .row .v { font-size: 11px; }
+
+  .foot { margin-top: auto; padding-top: 8px; border-top: 1px solid #e2e7f1;
+    font-size: 9.5px; color: #6b7590; display: flex;
+    justify-content: space-between; }
+"""
+
+# Знак сайта в шапке — тот же, что на витрине, но встроенный SVG: файл
+# выгрузки самодостаточен и открывается без интернета и рядом файлов.
+_BADGE_SVG = (
+    '<svg width="54" height="54" viewBox="0 0 64 64" aria-label="Career Lab">'
+    '<rect width="64" height="64" rx="14" fill="#0a0f1c"/>'
+    '<g transform="rotate(-16 32 32)">'
+    '<ellipse cx="32" cy="32" rx="25" ry="12" fill="none" stroke="#d9a441" '
+    'stroke-width="1.5" opacity=".95"/>'
+    '<ellipse cx="32" cy="32" rx="16" ry="7.5" fill="none" stroke="#d9a441" '
+    'stroke-width="1.1" opacity=".6"/></g>'
+    '<circle cx="32" cy="32" r="8" fill="#ffd479" opacity=".22"/>'
+    '<circle cx="32" cy="32" r="4.2" fill="#ffe3a3"/>'
+    '<circle cx="13.5" cy="41.5" r="3.6" fill="#d9a441"/>'
+    '<ellipse cx="13.5" cy="41.5" rx="6.4" ry="1.9" fill="none" '
+    'stroke="#ffd479" stroke-width="1" transform="rotate(-14 13.5 41.5)"/>'
+    '<circle cx="51" cy="21" r="2.3" fill="#38bdf8"/>'
+    '<circle cx="47" cy="45" r="1.6" fill="#8ba0c0"/>'
+    '<circle cx="21" cy="15" r="1.4" fill="#8ba0c0"/>'
+    '<circle cx="55" cy="34" r="1.1" fill="#8ba0c0"/></svg>')
+
+_HTML_FOOT = ("Career Lab · kariernayalab.ru — числа описывают человека, "
+              "а не ставят диагноз")
 
 
-def _run_c(text: str, color: str, size: int = 19, bold: bool = False) -> str:
-    """Run с явным цветом: в портрете цвет несёт роль блока, а не только вид."""
-    props = (f'<w:color w:val="{color}"/>'
-             f'<w:sz w:val="{size}"/><w:szCs w:val="{size}"/>')
-    if bold:
-        props = "<w:b/>" + props
-    return (f"<w:r><w:rPr>{props}</w:rPr>"
-            f'<w:t xml:space="preserve">{_t(unescape(str(text)))}</w:t></w:r>')
+def _he(text) -> str:
+    """Текст, безопасный внутри HTML."""
+    return _html_escape(str(text if text is not None else ""))
 
 
-def _brief_block(title: str, color: str) -> str:
-    """Заголовок блока портрета: цветная полоса слева и текст тем же цветом.
+def _num_of(value) -> str:
+    """Первое число из значения: «66 / 100» -> «66», «80 %» -> «80»."""
+    m = re.search(r"\d+", str(value or ""))
+    return m.group() if m else ""
 
-    Цвет несёт смысл: фиолетовый — нейтральные блоки, зелёный — сильные
-    стороны, оранжевый — то, что забирает силы. На сайте те же роли играют
-    `.ptScore`, `.ptHelp` и метки, поэтому палитра намеренно из приложения.
+
+def _html_text(html_text: str) -> str:
+    """HTML портрета -> HTML страницы печати.
+
+    <b> остаётся <b>; подсказки к шкалам (span.muted) отбрасываются вместе
+    с содержимым — числа уже стоят рядом со шкалами; содержимое остальных
+    span (числа, «что помогает») остаётся текстом: на странице оно
+    отличается положением, а не цветом. Сущности раскрываются и экранируются
+    заново, иначе текст удваивает escape.
     """
-    return (
-        '<w:p><w:pPr>'
-        f'<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" '
-        f'w:color="{color}"/></w:pBdr>'
-        f'<w:shd w:val="clear" w:color="auto" w:fill="{_C_BRAND_SOFT}"/>'
-        '<w:spacing w:before="150" w:after="70" w:line="240" '
-        'w:lineRule="auto"/><w:ind w:left="90"/>'
-        '<w:keepNext/>'
-        '</w:pPr>'
-        + _run_c(title.upper(), color, 19, bold=True)
-        + "</w:p>")
-
-
-def _brief_line(label: str, value, text: str) -> str:
-    """Строка качества: «Лидерство и воля · 66 из 100» и текст под ней.
-
-    Число выводится рядом с названием, а не в конце фразы: человек читает
-    список сканирующим взглядом и ищет сначала название.
-    """
-    out = [
-        _p(_run(f"{label}  ", "b", 20)
-           + _run(f"· {value} из 100", "m", 17),
-           before=60, after=10, line=240, keep=True),
-    ]
-    if text:
-        out.append(_p(_run(_cap(text) + ".", "", 19), after=40, line=240,
-                      indent=200))
+    text = str(html_text or "")
+    out: list[str] = []
+    bold = 0
+    skip = False
+    pos = 0
+    for m in _TAG_RE.finditer(text):
+        chunk = text[pos:m.start()]
+        closing, tag, attrs = m.group(1), m.group(2).lower(), m.group(3).lower()
+        if chunk and not skip:
+            out.append(_html_escape(unescape(chunk)))
+        if tag in ("b", "strong"):
+            if not skip:
+                if closing:
+                    if bold:
+                        bold -= 1
+                        out.append("</b>")
+                else:
+                    bold += 1
+                    out.append("<b>")
+        elif tag == "span":
+            if closing:
+                skip = False
+            elif "muted" in attrs:
+                skip = True
+        pos = m.end()
+    if text[pos:] and not skip:
+        out.append(_html_escape(unescape(text[pos:])))
     return "".join(out)
 
 
-def to_brief(prof: dict) -> bytes:
-    """Портрет на одной странице: человек и его цифры.
+def _scale_row(label: str, value, suffix: str = "") -> str:
+    """Строка шкалы: название, число и гладкая CSS-полоса.
+
+    Полоса — залитый блок шириной в процент, а не строка из символов:
+    в Word символьная полоса выходила ступенчатой, на странице она гладкая
+    (утверждённый прототип — именно такой).
+    """
+    num = _num_of(value)
+    pct = max(0, min(100, int(num))) if num else 0
+    return (f'<div class="row"><span class="n">{_he(label)}</span>'
+            f'<span class="v">{_he(num)}{_he(suffix)}</span>'
+            f'<span class="bar"><i style="width:{pct}%"></i></span></div>')
+
+
+def _html_page(title: str, kicker: str, name: str, body: str) -> bytes:
+    """Страница A4 целиком: шапка, тело, подвал.
+
+    Файл детерминированный: времени сборки в нём нет, тот же профиль даёт
+    тот же файл. Даты рождения в шапке нет (решение владельца): человек и
+    дата уже известны, а строка съедает место, нужное качеству.
+    """
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="ru">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{_he(title)}</title>\n"
+        f"<style>\n{_HTML_CSS}</style>\n</head>\n<body>\n"
+        '<div class="page">\n'
+        '<div class="head">\n'
+        f'<span class="badge">{_BADGE_SVG}</span>\n'
+        f'<div><div class="kicker">{_he(kicker)}</div></div>\n'
+        f'<div class="who"><div class="name">{_he(name)}</div></div>\n'
+        "</div>\n"
+        f"{body}\n"
+        '<div class="foot"><span>' + _he(_HTML_FOOT) + "</span>"
+        "<span>Стр. 1 из 1</span></div>\n"
+        "</div>\n</body>\n</html>\n"
+    ).encode("utf-8")
+
+
+def to_brief_html(prof: dict) -> bytes:
+    """Портрет на одной странице (HTML): человек и его цифры.
 
     Утверждённый владельцем макет: одна страница A4, две колонки. Слева —
-    текстовые разделы (сильные стороны, как принимаешь решения, как учишься,
+    текстовые разделы (сильные стороны, как принимает решения, как учится,
     что забирает силы и с кем легче работать), справа — шкалы тестов, темп
     и 12 осей профиля. Это «короткий портрет»: полный (`to_docx`) остаётся
     подробным, с разбором каждого раздела и приложением с числами.
 
     Данные — те же расчёты, что и на вкладке «Портрет»: свой набор фраз
-    здесь держать нельзя, иначе выгрузка разойдётся с сайтом. Белый фон —
-    это фон листа Word; «в стиле приложения» здесь означает палитру и
-    порядок блоков, а не тёмную тему.
+    здесь держать нельзя, иначе выгрузка разойдётся с сайтом.
     """
     from core import portrait as portrait_mod
     from core import typology as typology_mod
 
     b = prof.get("birth") or {}
     name = b.get("name") or "Анкета"
-    has_tests = bool(prof.get("tests"))
-    pt = portrait_mod.build(prof, with_tests=has_tests)
+    pt = portrait_mod.build(prof, with_tests=bool(prof.get("tests")))
     ty = typology_mod.build(prof)
 
-    body: list[str] = []
-    logo = _logo_bytes()
-
-    # --- шапка: знак, название, человек. Даты здесь нет (решение владельца):
-    # человек и дата уже известны, а строка съедает место, нужное качеству.
-    if logo:
-        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=30))
-    body.append(_p(_run("CAREER LAB · ПОРТРЕТ", "v", 17), after=30))
-    body.append(_p(_run(name, "b", 34), after=50, line=240, rule=_C_LINE))
-
-    # --- левая колонка: текстовые разделы о человеке
     left: list[str] = []
+    right: list[str] = []
 
-    # Сильные стороны: топ-2 с полным текстом — это якорь документа.
+    # Сильные стороны: топ-2 с полным текстом — это якорь страницы.
     strengths = (pt.get("strengths") or [])[:2]
     if strengths:
-        left.append(_brief_block("Сильные стороны", _C_GREEN))
+        cards = []
         for s in strengths:
-            left.append(_brief_line(s.get("label") or "", s.get("value"),
-                                    s.get("text") or ""))
+            text = _cap(s.get("text") or "")
+            if text and not text.endswith("."):
+                text += "."
+            cards.append(
+                '<div class="strength">'
+                f'<span class="t">{_he(s.get("label"))}</span> '
+                f'<span class="sc">— {_he(_num_of(s.get("value")))} из 100</span>'
+                f"<p>{_html_escape(unescape(text))}</p></div>")
+        left.append('<div class="sec"><div class="secT">Сильные стороны</div>'
+                    + "".join(cards) + "</div>")
 
     # Как человек принимает решения и учится: по одному абзацу на раздел,
     # иначе текст не умещается на страницу вместе со шкалами.
-    for title in ("Как ты принимаешь решения", "Как ты учишься"):
+    for src, head in (("Как ты принимаешь решения", "Как принимает решения"),
+                      ("Как ты учишься", "Как учится")):
         sec = next((s for s in pt.get("sections") or []
-                    if s.get("title") == title), None)
+                    if s.get("title") == src), None)
         if sec and sec.get("paragraphs"):
-            left.append(_h2c(title))
-            left.append(_p(_runs(_doc_text(sec["paragraphs"][0],
-                                           b.get("date"))),
-                           after=40, line=230))
+            text = _html_text(_doc_text(sec["paragraphs"][0], b.get("date")))
+            left.append(f'<div class="sec"><div class="secT">{_he(head)}</div>'
+                        f'<p class="txt">{text}</p></div>')
 
     # Что забирает силы: минус и сразу опора. Минус без опоры демотивирует,
     # поэтому «что помогает» печатается под каждым пунктом.
     risks = (pt.get("risks") or [])[:2]
     if risks:
-        left.append(_brief_block("Что забирает силы", _C_WARM))
+        blocks = []
         for r in risks:
-            left.append(_brief_line(r.get("label") or "", r.get("value"),
-                                    r.get("text") or ""))
+            text = _cap(r.get("text") or "")
+            if text and not text.endswith("."):
+                text += "."
+            blocks.append(
+                f'<p class="txt warm"><b>{_he(r.get("label"))}.</b> '
+                f"{_html_escape(unescape(text))}</p>")
             help_text = portrait_mod.REST_TEXT.get(r.get("axis") or "", "")
             if help_text:
-                left.append(_p(
-                    _run("Что помогает: ", "g", 16)
-                    + _run(_cap(help_text) + ".", "g", 16),
-                    after=30, line=220, indent=180))
+                blocks.append(
+                    '<p class="txt help">Что помогает: '
+                    + _html_escape(unescape(_cap(help_text) + ".")) + "</p>")
+        left.append('<div class="sec"><div class="secT">Что забирает силы</div>'
+                    + "".join(blocks) + "</div>")
 
     ww = next((s for s in pt.get("sections") or []
                if s.get("title") == "С кем тебе легче работать"), None)
     if ww and ww.get("paragraphs"):
-        left.append(_h2c("С кем легче работать"))
-        left.append(_p(_runs(_doc_text(ww["paragraphs"][0], b.get("date"))),
-                       after=40, line=230))
+        text = _html_text(_doc_text(ww["paragraphs"][0], b.get("date")))
+        left.append('<div class="sec"><div class="secT">С кем легче работать</div>'
+                    f'<p class="txt">{text}</p></div>')
 
     # --- правая колонка: шкалы тестов, темп и оси профиля
-    right: list[str] = []
     tests = prof.get("tests") or {}
     bf = (tests.get("bigfive") or {}).get("decode") or {}
     rs: dict = {}
@@ -1026,42 +1111,96 @@ def to_brief(prof: dict) -> bytes:
             rs = tests[key]["decode"]
             break
     if bf.get("rows"):
-        right.append(_h2c("Что показали тесты · Big Five"))
-        for r in bf["rows"]:
-            right.append(_scale_line(r.get("name") or "",
-                                     f"{_num(r.get('score'))} %"))
+        rows = "".join(_scale_row(r.get("name") or "", r.get("score"), "%")
+                       for r in bf["rows"])
+        right.append('<div class="sec">'
+                     '<div class="secT">Что показали тесты · Big Five</div>'
+                     + rows + "</div>")
     if rs.get("rows"):
-        right.append(_h2c("Профессиональные интересы · RIASEC"))
-        for r in rs["rows"]:
-            right.append(_scale_line(r.get("name") or "",
-                                     f"{_num(r.get('score'))} %"))
+        rows = "".join(_scale_row(r.get("name") or "", r.get("score"), "%")
+                       for r in rs["rows"])
+        right.append('<div class="sec">'
+                     '<div class="secT">Профессиональные интересы · RIASEC</div>'
+                     + rows + "</div>")
     if ty.get("rows"):
-        right.append(_h2c("Темп и сила"))
-        # Три типа одной строкой: имя и процент. Пояснение к каждому типу
-        # здесь опущено — на одной странице вместе со шкалами оно не
-        # умещается, а сам процент уже говорит о силе типа.
+        # Три типа карточками: имя, процент и пояснение — как в прототипе.
+        cards = []
         for r in ty["rows"][:3]:
-            right.append(_p(
-                _run(f"«{r.get('name')}» ", "b", 16)
-                + _run(f"{r.get('score')}%", "m", 15),
-                after=20, line=210))
+            why = r.get("why")
+            cards.append(
+                '<div class="type"><span class="t">«'
+                + _he(r.get("name")) + "»</span> "
+                + f'<span class="pc">{_he(_num_of(r.get("score")))}%</span>'
+                + (f"<small>{_he(why)}</small>" if why else "")
+                + "</div>")
+        right.append('<div class="sec"><div class="secT">Темп и сила</div>'
+                     '<div class="types">' + "".join(cards) + "</div></div>")
     axes = ((prof.get("traits") or prof.get("traits_base") or {})
             .get("axes") or [])
     if axes:
-        right.append(_h2c("12 осей профиля"))
-        for a in axes:
-            right.append(_scale_line(a.get("label") or "", a.get("mean")))
+        rows = "".join(_scale_row(a.get("label") or "", a.get("mean"))
+                       for a in axes)
+        right.append('<div class="sec"><div class="secT">12 осей профиля</div>'
+                     '<div class="axes">' + rows + "</div></div>")
 
-    body.append(_cols2("".join(left), "".join(right)))
+    body = ('<div class="cols"><div class="colL">' + "".join(left)
+            + '</div><div class="colR">' + "".join(right) + "</div></div>")
+    return _html_page(f"Career Lab · Портрет — {name}",
+                      "Career Lab · Портрет", name, body)
 
-    # --- дисклеймер одной строкой: он короткий по замыслу
-    if pt.get("disclaimer"):
-        body.append(_p(_run(pt["disclaimer"], "m", 14), before=100, after=0,
-                       line=220))
 
-    return _pack(body, _footer_xml(name, page=False), logo,
-                 margins='w:top="640" w:right="760" w:bottom="520" '
-                         'w:left="760" ')
+def to_tests_html(prof: dict) -> bytes:
+    """Отдельный файл: сами цифры профиля — 12 осей и шкалы тестов (HTML).
+
+    Утверждённый владельцем макет: одна страница A4. Сверху — 12 осей в
+    две колонки, ниже — шкалы всех тестов, сгруппированные по тестам (тоже
+    в две колонки). Разбора здесь нет — он остаётся в портрете; матрицу
+    судьбы тоже нет: это не тест, а данные даты рождения.
+
+    Цифры строит `_numbers_rows` — тот же код, что и у приложения полного
+    портрета, поэтому два файла не разойдутся.
+    """
+    b = prof.get("birth") or {}
+    name = b.get("name") or "Анкета"
+    axes_rows, _arc_rows, test_rows = _numbers_rows(prof)
+
+    body: list[str] = []
+
+    # 12 осей: сетка в две колонки, как в прототипе.
+    if axes_rows:
+        rows = "".join(_scale_row(l, v) for l, v in axes_rows)
+        body.append('<div class="sec" style="margin-top:14px">'
+                    '<div class="secT">12 осей профиля</div>'
+                    '<div class="axes">' + rows + "</div></div>")
+
+    # Шкалы: группы по тестам; CSS-колонки раскладывают блоки по двум
+    # столбцам сами, разводить их руками (как делал Word-вариант) не нужно.
+    if test_rows:
+        groups: list[tuple[str, list[tuple[str, str]]]] = []
+        current = None
+        for label, value in test_rows:
+            title, _, scale = label.partition(": ")
+            if title != current:
+                current = title
+                groups.append((title, []))
+            groups[-1][1].append((scale or title, value))
+        gs = []
+        for title, scales in groups:
+            rows = "".join(_scale_row(s, v, " %") for s, v in scales)
+            gs.append(f'<div class="g"><div class="gT">{_he(title)}</div>'
+                      + rows + "</div>")
+        body.append('<div class="sec"><div class="secT">Шкалы тестов</div>'
+                    '<div class="scales">' + "".join(gs) + "</div></div>")
+    else:
+        body.append('<div class="sec" style="margin-top:14px">'
+                    '<p class="txt">Тесты ещё не пройдены — шкал нет. '
+                    "Пройди тесты, и файл дополнится.</p></div>")
+    if not (axes_rows or test_rows):
+        body.append('<div class="sec"><p class="txt">Данных для цифр пока '
+                    "нет: заполни анкету и пройди тесты.</p></div>")
+
+    return _html_page(f"Career Lab · Результаты тестов — {name}",
+                      "Career Lab · Результаты тестов", name, "".join(body))
 
 
 # ----------------------------------------------------------------- Excel
@@ -1183,96 +1322,24 @@ def to_xlsx(prof: dict) -> bytes:
     return buf.getvalue()
 
 
-# --------------------------------------------------- Word: результаты тестов
-
-def to_tests(prof: dict) -> bytes:
-    """Отдельный файл: сами цифры профиля — 12 осей и шкалы тестов.
-
-    Утверждённый владельцем макет: одна страница A4, две колонки. 12 осей
-    разложены пополам (шесть строк в каждой колонке), ниже — шкалы всех
-    тестов, сгруппированные по тестам и тоже разложенные по двум колонкам.
-    У значений полосы (█): один блок = 5 баллов, строки сравниваются с
-    одного взгляда. Разбора здесь нет — он остаётся в портрете; матрицу
-    судьбы тоже нет: это не тест, а данные даты рождения.
-
-    Цифры строит `_numbers_rows` — тот же код, что и у приложения полного
-    портрета, поэтому два файла не разойдутся.
-    """
-    b = prof.get("birth") or {}
-    name = b.get("name") or "Анкета"
-    axes_rows, _arc_rows, test_rows = _numbers_rows(prof)
-
-    body: list[str] = []
-    logo = _logo_bytes()
-
-    # Шапка: знак, название, имя. Даты и пояснений здесь нет (решение
-    # владельца): файл — чистые цифры, человек и дата уже известны.
-    if logo:
-        body.append(_p(_drawing(logo, height_emu=_LOGO_H_EMU_BRIEF), after=30))
-    body.append(_p(_run("CAREER LAB · РЕЗУЛЬТАТЫ ТЕСТОВ", "v", 17), after=30))
-    body.append(_p(_run(name, "b", 34), after=50, line=240, rule=_C_LINE))
-
-    # 12 осей: по шесть строк в каждой из двух колонок.
-    if axes_rows:
-        body.append(_h2c("12 осей профиля"))
-        half = (len(axes_rows) + 1) // 2
-        left = "".join(_scale_line(l, v) for l, v in axes_rows[:half])
-        right = "".join(_scale_line(l, v) for l, v in axes_rows[half:])
-        body.append(_cols2(left, right))
-
-    # Шкалы: группы по тестам, разложенные по двум колонкам с выравниванием
-    # по числу строк, чтобы колонки были примерно одной высоты.
-    if test_rows:
-        body.append(_h2c("шкалы тестов"))
-        groups: list[tuple[str, list[tuple[str, str]]]] = []
-        current = None
-        for label, value in test_rows:
-            title, _, scale = label.partition(": ")
-            if title != current:
-                current = title
-                groups.append((title, []))
-            groups[-1][1].append((scale or title, value))
-        blocks = [(_scale_head(title)
-                   + "".join(_scale_line(s, v) for s, v in scales),
-                   len(scales))
-                  for title, scales in groups]
-        left, right = _split_two(blocks)
-        body.append(_cols2(left, right))
-    else:
-        body.append(_p(_run("Тесты ещё не пройдены — шкал нет. Пройди тесты, "
-                            "и файл дополнится.", "m", 18), after=120))
-    if not (axes_rows or test_rows):
-        body.append(_p(_run("Данных для цифр пока нет: заполни анкету и "
-                            "пройди тесты.", "m", 19), after=120))
-
-    # Подписи со временем здесь нет (в отличие от полного портрета): файл
-    # остаётся детерминированным — тот же профиль, тот же документ.
-    return _pack(body, _footer_xml(name, page=True), logo,
-                 margins='w:top="700" w:right="800" w:bottom="600" '
-                         'w:left="800" ')
-
-
 # ---------------------------------------------------------------- dispatch
 
 def build(prof: dict, fmt: str) -> tuple[bytes, str, str] | None:
     """Собрать файл: (тело, расширение, mime). None — неизвестный формат."""
     fmt = (fmt or "").lower()
-    if fmt in ("brief", "brief.docx"):
-        # Портрет на одной странице: тот же Word, но короткая версия —
-        # сильные стороны, разделы о человеке, шкалы, темп и 12 осей.
-        return to_brief(prof), "docx", (
-            "application/vnd.openxmlformats-officedocument."
-            "wordprocessingml.document")
+    if fmt == "brief":
+        # Портрет на одной странице: HTML-страница печати (утверждённый
+        # макет: гладкие полосы и две колонки). В Word полосы выходили
+        # ступенчатыми блоками, поэтому владелец разрешил HTML.
+        return to_brief_html(prof), "html", "text/html; charset=utf-8"
     if fmt in ("docx", "word", "doc"):
         return to_docx(prof), "docx", (
             "application/vnd.openxmlformats-officedocument."
             "wordprocessingml.document")
-    if fmt in ("tests", "tests.docx"):
-        # Отдельный файл с цифрами: 12 осей и шкалы тестов.
+    if fmt == "tests":
+        # Отдельный файл с цифрами: 12 осей и шкалы всех тестов.
         # Портрет и полный портрет — про человека, этот — про числа.
-        return to_tests(prof), "docx", (
-            "application/vnd.openxmlformats-officedocument."
-            "wordprocessingml.document")
+        return to_tests_html(prof), "html", "text/html; charset=utf-8"
     if fmt in ("xlsx", "excel", "xls"):
         return to_xlsx(prof), "xlsx", (
             "application/vnd.openxmlformats-officedocument."
