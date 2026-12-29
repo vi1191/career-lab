@@ -498,61 +498,6 @@ function renderOverview(d) {
     }
   }
   $("#ovBeget").innerHTML = bgRows.join("");
-
-  // Деньги: выручка, комиссия и «на руки». Точка — по тревогам no_sales,
-  // abandoned и expired; список незакрытых заказов с кнопкой перепроверки.
-  setDot($("#ovMoneyDot"), alertLevel(d.alerts, ["no_sales", "abandoned", "expired"]));
-  const moneyRows = [
-    ovRow("Сегодня", rub(d.money.today), `${fmt(d.money.today_count)} платежей`),
-    ovRow(`За ${d.days} дн.`, rub(d.money.month), `${fmt(d.money.month_count)} платежей`),
-    ovRow("На руки", rub(d.money.net), `комиссия ${rub(d.money.fee)}`),
-    ovRow("Ставка комиссии", `${d.money.fee_rate}%`),
-  ];
-  const lost = d.abandoned || [];
-  if (lost.length) {
-    const sum = lost.reduce((s, o) => s + (o.price || 0), 0);
-    moneyRows.push(ovRow("Брошено заказов", fmt(lost.length), rub(sum)));
-    moneyRows.push(`<div class="rows" style="margin-top:8px">${lost.slice(0, 5).map((o) => `
-      <div class="ovRow">
-        <span class="name">${esc(o.email || o.order)}</span>
-        <span class="num">${esc(o.plan_name || o.plan || "—")} · ${rub(o.price)}</span>
-        <button type="button" class="ghost ovCheck" data-order="${esc(o.order)}"
-                title="Перепроверить платёж в ЮKassa">перепроверить</button>
-      </div>`).join("")}</div>`);
-    if (lost.length > 5) moneyRows.push(ovRow("…и ещё", fmt(lost.length - 5)));
-  }
-  $("#ovMoney").innerHTML = moneyRows.join("");
-
-  // Люди: аккаунты, посещаемость (из overview), истекающие тарифы.
-  setDot($("#ovPeopleDot"), alertLevel(d.alerts, ["expiring", "login_fail"]));
-  const peopleRows = [
-    ovRow("Аккаунтов всего", fmt(d.people.total),
-      `новых за неделю +${fmt(d.people.new_week)}`),
-    ovRow("С действующим тарифом", fmt(d.people.active_paid)),
-  ];
-  const tr = d.traffic || {};
-  if (tr.visits_today !== undefined) {
-    peopleRows.push(ovRow("Заходов сегодня", fmt(tr.visits_today),
-      `${fmt(tr.people_today)} человек`));
-    peopleRows.push(ovRow(`Заходов за ${d.days} дн.`, fmt(tr.visits),
-      `${fmt(tr.people)} человек`));
-    peopleRows.push(ovRow("Вернулись", fmt(tr.returning),
-      pct(tr.returning_share)));
-  }
-  const expiring = d.expiring || [];
-  for (const u of expiring.slice(0, 4)) {
-    peopleRows.push(ovRow("Скоро тариф", u.email || u.cid,
-      `${u.days_left} дн.`));
-  }
-  if (expiring.length > 4) {
-    peopleRows.push(ovRow("…и ещё истекают", fmt(expiring.length - 4)));
-  }
-  const adults = (d.audience || {}).adults || {};
-  if (adults.new_week) {
-    peopleRows.push(ovRow("Взрослых за неделю", `+${fmt(adults.new_week)}`,
-      `платят ${fmt(adults.paid)} · ${pct(adults.conversion)}`));
-  }
-  $("#ovPeople").innerHTML = peopleRows.join("");
 }
 
 async function loadOverview() {
@@ -582,26 +527,6 @@ $("#feeSave").addEventListener("click", async (e) => {
   } catch (err) {
     notify("Не получилось: " + err.message, "bad");
   } finally {
-    btn.disabled = false;
-  }
-});
-
-// Кнопка «перепроверить» у брошенного заказа на обзоре: POST
-// /api/admin/order_check — сервер переспрашивает ЮKassa и при успехе
-// открывает доступ. Сеть в обработчике запроса не ходит, поэтому после
-// ответа просто перечитываем обзор.
-$("#ovMoney").addEventListener("click", async (e) => {
-  const btn = e.target.closest(".ovCheck");
-  if (!btn) return;
-  btn.disabled = true;
-  try {
-    const r = await api.post("/api/admin/order_check", { order: btn.dataset.order });
-    notify(r.paid
-      ? `Оплата найдена — доступ выдан (${rub(r.amount)})`
-      : `Заказ ${r.order}: ${r.note || r.status || "не оплачен"}`);
-    loadOverview();
-  } catch (err) {
-    notify("Не получилось: " + err.message, "bad");
     btn.disabled = false;
   }
 });
@@ -761,66 +686,6 @@ function payPill(p) {
 // поэтому здесь нет сети — только отрисовка. Блок с карточками и кнопкой
 // «Обновить» с вкладки «Сейчас» удалён по решению владельца: обзор
 // показывает сводку, а полный снимок кабинета — в API (/api/admin/beget).
-
-// ------------------------------------------------- тариф сервера
-// Деньги и календарь хостинга: GET /api/admin/hosting — hosting.summary,
-// POST — смена тарифа и отметка оплаты. Роут был в API, но консоль его
-// не звала: теперь тариф сервера виден и правится рядом с нагрузкой.
-async function loadHosting() {
-  try {
-    renderHosting(await api.get("/api/admin/hosting"));
-  } catch (err) {
-    const rows = $("#hostingRows");
-    if (rows) rows.innerHTML =
-      `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
-  }
-}
-
-function renderHosting(d) {
-  const rows = $("#hostingRows");
-  if (!rows) return;
-  const p = d.plan || {};
-  rows.innerHTML = [
-    ovRow("Тариф", p.title || "—", d.price_rub ? `${rub(d.price_rub)}/мес` : ""),
-    ovRow("Оплачен до", d.next_due_human || "—",
-      d.days_left >= 0 ? `осталось ${d.days_left} дн.`
-                       : `просрочен ${-d.days_left} дн.`),
-  ].join("");
-  const sel = $("#hostingPlan");
-  if (sel && d.plans && d.plans.length) {
-    if (!sel.options.length) {
-      sel.innerHTML = d.plans.map((x) =>
-        `<option value="${esc(x.id)}">${esc(x.title)} · ${rub(x.price_rub)}/мес</option>`
-      ).join("");
-    }
-    sel.value = p.id || "";
-  }
-  const hint = $("#hostingHint");
-  if (hint) hint.textContent = d.hint || d.note || "";
-}
-
-$("#hostingPlanBtn").addEventListener("click", async () => {
-  const sel = $("#hostingPlan");
-  try {
-    await api.post("/api/admin/hosting", { action: "plan", plan_id: sel.value });
-    notify("Тариф сервера: " + sel.options[sel.selectedIndex].textContent);
-    loadHosting();
-    loadOverview();
-  } catch (err) {
-    notify("Не получилось: " + err.message, "bad");
-  }
-});
-
-$("#hostingPaidBtn").addEventListener("click", async () => {
-  try {
-    await api.post("/api/admin/hosting", { action: "paid" });
-    notify("Оплата отмечена");
-    loadHosting();
-    loadOverview();
-  } catch (err) {
-    notify("Не получилось: " + err.message, "bad");
-  }
-});
 
 async function refreshAudit() {
   try {
@@ -1916,7 +1781,7 @@ function showTab(key) {
     if (state.orders) renderMoney(state.orders, state.stats);
   }, 0);
   // Каждая вкладка тянет только своё — при входе это 1–3 запроса вместо 11.
-  if (key === "overview") { loadOverview(); refreshLoad(); loadHosting(); }
+  if (key === "overview") { loadOverview(); refreshLoad(); }
   if (key === "money") {
     if (!state.stats) loadStats();
     loadOrders();

@@ -340,37 +340,10 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <div class="panel">
         <h2><span class="dot" id="ovServerDot"></span>Сервер</h2>
         <div class="rows" id="ovServer"></div>
-        <p class="hint">Тариф сервера, оплата и смена тарифа — блок «Тариф сервера» ниже.</p>
       </div>
       <div class="panel">
         <h2><span class="dot" id="ovBegetDot"></span>Кабинет Beget</h2>
         <div class="rows" id="ovBeget"></div>
-      </div>
-      <div class="panel">
-        <h2><span class="dot" id="ovMoneyDot"></span>Деньги</h2>
-        <div class="rows" id="ovMoney"></div>
-        <p class="hint">Выручка и комиссия — подробнее на вкладке «Деньги».</p>
-      </div>
-      <div class="panel">
-        <h2><span class="dot" id="ovPeopleDot"></span>Люди</h2>
-        <div class="rows" id="ovPeople"></div>
-        <p class="hint">Аккаунты и посещения — подробнее на вкладке «Люди».</p>
-      </div>
-    </div>
-
-    <!-- Тариф сервера: деньги и календарь хостинга. Данные — GET
-         /api/admin/hosting (hosting.summary), смена тарифа и отметка
-         оплаты — POST /api/admin/hosting. -->
-    <div class="panel" id="hostingPanel">
-      <h2>Тариф сервера</h2>
-      <div class="rows" id="hostingRows"></div>
-      <div class="visRange" style="margin-top:10px">
-        <select id="hostingPlan" style="width:auto"></select>
-        <button type="button" class="ghost" id="hostingPlanBtn"
-                title="Сменить тариф сервера (деньги не списываются)">Сменить</button>
-        <button type="button" class="ghost" id="hostingPaidBtn"
-                title="Отметить оплату за этот месяц">Отметить оплату</button>
-        <span class="sub" id="hostingHint"></span>
       </div>
     </div>
   </section>
@@ -452,15 +425,6 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <div class="panel">
         <h2>Источники</h2>
         <div class="rows" id="sourcesBig"></div>
-        <p class="hint">
-          Считается первый источник человека за период: человек, пришедший
-          из двух мест, считается по первому. «Прямой заход» — пришли без
-          реферера (адрес в строке, закладка, ссылка без метки); в скобках
-          распаковано, сколько зашли по адресу и сколько перешли со страницы
-          самого сайта. «Другие сайты» — переход с адреса, которого нет в
-          списке узнаваемых (ВКонтакте, Telegram, Яндекс, Google); под
-          полосой перечислены сами сайты.
-        </p>
       </div>
       <div class="panel">
         <h2>Возвращаются ли</h2>

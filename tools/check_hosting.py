@@ -5,6 +5,8 @@
 который уже не справляется. Тариф и дата оплаты — в API консоли
 (`POST /api/admin/hosting`), состояние провайдера — в кабинете Beget,
 а показания сервера — в блоке «Нагрузка сервера» на вкладке «Обзор».
+Блока «Тариф сервера» с кнопками в консоли больше нет (решение владельца):
+смена тарифа и отметка оплаты остаются в API.
 
 Запуск:  .venv\\Scripts\\python.exe tools\\check_hosting.py
 """
@@ -171,9 +173,12 @@ def main():
             page.wait_for_function(
                 "() => !document.querySelector('#app').classList.contains('hide')",
                 timeout=15000)
-            # Вкладки «Сейчас» больше нет: тариф и нагрузка — на «Обзоре».
+            # Вкладки «Сейчас» больше нет: показания сервера — на «Обзоре».
+            # Блока «Тариф сервера» с кнопками больше нет по решению
+            # владельца: тариф виден строкой в сводке «Сервер» на обзоре,
+            # смена тарифа — POST /api/admin/hosting.
             page.wait_for_function(
-                "() => document.querySelectorAll('#hostingRows .ovRow')"
+                "() => document.querySelectorAll('#ovServer .ovRow')"
                 ".length > 0", timeout=15000)
 
             # Окна «Сервер и оплата» больше нет: состояние провайдера —
@@ -183,6 +188,8 @@ def main():
             check(page.evaluate(
                     "() => !!document.querySelector('#tab-overview #loadPanel')"),
                   "нагрузка сервера — на вкладке «Обзор»")
+            check(page.evaluate("() => !document.querySelector('#hostingPanel')"),
+                  "блок «Тариф сервера» удалён с обзора")
             page.wait_for_function(
                 "() => document.querySelectorAll('#loadCards .card').length > 0",
                 timeout=15000)

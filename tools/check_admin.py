@@ -272,20 +272,18 @@ def _run(srv: "_harness.Server") -> int:
         # Сводка разделов: блоки обзора заполнены, у разделов есть
         # точки статуса — глазом видно, где всё в порядке, а где нет.
         page.wait_for_function(
-            "() => document.querySelectorAll('#ovMoney .ovRow').length > 0"
-            " && document.querySelectorAll('#ovServer .ovRow').length > 0"
+            "() => document.querySelectorAll('#ovServer .ovRow').length > 0"
             " && document.querySelectorAll('#ovBeget .ovRow').length > 0",
             timeout=15000)
         for sel, name in [
             ("#ovServer", "сервер"), ("#ovBeget", "кабинет Beget"),
-            ("#ovMoney", "деньги"), ("#ovPeople", "люди"),
         ]:
             check(page.inner_text(sel).strip() != "",
                   f"на обзоре есть сводка раздела «{name}»")
         dots = page.eval_on_selector_all(
-            "#ovServerDot, #ovBegetDot, #ovMoneyDot, #ovPeopleDot",
+            "#ovServerDot, #ovBegetDot",
             "els => els.map(e => e.className)")
-        check(len(dots) == 4 and all(
+        check(len(dots) == 2 and all(
                   ("ok" in c or "warn" in c or "bad" in c) for c in dots),
               f"у разделов обзора есть точки статуса ({dots})")
         tabs = page.eval_on_selector_all(
@@ -296,16 +294,10 @@ def _run(srv: "_harness.Server") -> int:
         for gone in ("#ovFeed", "#ovAudience", "#ovAbandoned", "#funnel",
                      "#chart", "#ovAlerts", "#ovExpiring", "#ordersBox",
                      "#ovCards", "#ovPay", "#ovBackup", "#ovAttention",
+                     "#ovMoney", "#ovPeople", "#hostingPanel",
                      "#tab-now", "#begetPanel", "#bgCards"):
             check(page.locator(gone).count() == 0,
                   f"удалённый блок {gone} отсутствует")
-        page.wait_for_function(
-            "() => document.querySelectorAll('#hostingRows .ovRow').length > 0",
-            timeout=10000)
-        check(page.locator("#hostingPlan option").count() >= 3,
-              "тариф сервера показан с выбором тарифа")
-        check(page.locator("#hostingRows .ovRow").count() >= 2,
-              "строки тарифа сервера заполнены")
         page.click('button[data-tab="money"]')
         page.wait_for_function(
             "() => document.querySelectorAll('#cardsMoney .card').length > 0",
