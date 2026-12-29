@@ -261,50 +261,44 @@ def _run(srv: "_harness.Server") -> int:
               "шапка показывает время обновления")
 
         # Первый экран — «Обзор»: он открыт по умолчанию, и именно на него
-        # смотрит владелец. Пустые карточки значит, что консоль не смогла
-        # собрать сводку.
+        # смотрит владелец. Нагрузка сервера переехала сюда с вкладки
+        # «Сейчас» (вкладка удалена по решению владельца).
         check(page.is_visible("#tab-overview"), "первым открыт «Обзор»")
         page.wait_for_function(
-            "() => document.querySelectorAll('#ovCards .card').length > 0",
+            "() => document.querySelectorAll('#loadCards .card').length > 0",
             timeout=15000)
-        check(page.locator("#ovCards .card").count() >= 4,
-              "на обзоре есть карточки денег и людей")
-        # Сводка всех разделов: каждый блок обзора заполнен, у разделов есть
+        check(page.locator("#loadCards .card").count() >= 4,
+              "на обзоре есть блок «Нагрузка сервера»")
+        # Сводка разделов: блоки обзора заполнены, у разделов есть
         # точки статуса — глазом видно, где всё в порядке, а где нет.
         page.wait_for_function(
             "() => document.querySelectorAll('#ovMoney .ovRow').length > 0"
             " && document.querySelectorAll('#ovServer .ovRow').length > 0"
-            " && document.querySelectorAll('#ovPay .ovRow').length > 0",
+            " && document.querySelectorAll('#ovBeget .ovRow').length > 0",
             timeout=15000)
         for sel, name in [
             ("#ovServer", "сервер"), ("#ovBeget", "кабинет Beget"),
             ("#ovMoney", "деньги"), ("#ovPeople", "люди"),
-            ("#ovPay", "платежи ЮKassa"), ("#ovBackup", "резервные копии"),
         ]:
             check(page.inner_text(sel).strip() != "",
                   f"на обзоре есть сводка раздела «{name}»")
         dots = page.eval_on_selector_all(
-            "#ovServerDot, #ovBegetDot, #ovMoneyDot, #ovPeopleDot,"
-            " #ovPayDot, #ovBackupDot",
+            "#ovServerDot, #ovBegetDot, #ovMoneyDot, #ovPeopleDot",
             "els => els.map(e => e.className)")
-        check(len(dots) == 6 and all(
+        check(len(dots) == 4 and all(
                   ("ok" in c or "warn" in c or "bad" in c) for c in dots),
               f"у разделов обзора есть точки статуса ({dots})")
         tabs = page.eval_on_selector_all(
             ".tabs button", "els => els.map(e => e.dataset.tab)")
-        check(tabs == ["overview", "now", "money", "people", "actions"],
-              f"вкладки: обзор, сейчас, деньги, люди, действия ({tabs})")
+        check(tabs == ["overview", "money", "people", "actions"],
+              f"вкладки: обзор, деньги, люди, действия ({tabs})")
         # Удалённые блоки не должны вернуться на экран.
         for gone in ("#ovFeed", "#ovAudience", "#ovAbandoned", "#funnel",
-                     "#chart", "#ovAlerts", "#ovExpiring", "#ordersBox"):
+                     "#chart", "#ovAlerts", "#ovExpiring", "#ordersBox",
+                     "#ovCards", "#ovPay", "#ovBackup", "#ovAttention",
+                     "#tab-now", "#begetPanel", "#bgCards"):
             check(page.locator(gone).count() == 0,
                   f"удалённый блок {gone} отсутствует")
-        # Тревоги сервера видны на обзоре: раньше overview их считал, а
-        # экран молчал. На чистой установке это письма и оплата.
-        check(page.is_visible("#ovAttention")
-              and page.inner_text("#ovAttention").strip() != "",
-              "тревоги обзора показаны плашкой")
-        page.click('button[data-tab="now"]')
         page.wait_for_function(
             "() => document.querySelectorAll('#hostingRows .ovRow').length > 0",
             timeout=10000)
@@ -380,19 +374,25 @@ def _run(srv: "_harness.Server") -> int:
 
         # «Откуда пришли» с подробностями: под полосой — заходы, распаковка
         # «прямого» и адреса сайтов-источников. Считаем на подложенном
-        # журнале: до него в папке данных проверок событий нет.
+        # журнале: до него в папке данных проверок событий нет. Блок
+        # переехал с удалённой вкладки «Сейчас» на вкладку «Люди».
+        page.click('button[data-tab="people"]')
+        page.wait_for_timeout(1200)
         page.evaluate("loadStats()")
         page.wait_for_timeout(900)
-        src_text = page.text_content("#sources") or ""
+        src_text = page.text_content("#sourcesBig") or ""
         check("заходов" in src_text and "по адресу" in src_text,
               "«Откуда пришли» показывает подробности")
         check("внутри сайта" in src_text,
               "«Прямой заход» распакован на адрес и переход внутри сайта")
         check("dzen.ru" in src_text,
               "«Другие сайты» раскрываются в адреса сайтов-источников")
+        # Устройства и вкладки — тоже с удалённой вкладки «Сейчас».
+        check(page.inner_text("#devices").strip() != "",
+              "блок «С каких устройств» на вкладке «Люди»")
+        check(page.inner_text("#tabsList").strip() != "",
+              "блок «Что смотрят» на вкладке «Люди»")
 
-        page.click('button[data-tab="people"]')
-        page.wait_for_timeout(1200)
         check(page.is_visible("#tab-people") and page.is_visible("#visTable"),
               "таблица посетителей на вкладке «Люди»")
         vis = page.inner_text("#visTable")

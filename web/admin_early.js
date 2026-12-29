@@ -15,7 +15,7 @@
   } catch (_) { return; }
   // «Обзор» — вкладка по умолчанию: её показывать не нужно, она и так видна.
   if (!tab || tab === "overview") return;
-  var allowed = ["now", "money", "people", "actions"];
+  var allowed = ["money", "people", "actions"];
   if (allowed.indexOf(tab) < 0) return;
 
   root.classList.add("early-" + tab);

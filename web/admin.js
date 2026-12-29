@@ -197,7 +197,7 @@ function cards(el, list) {
 const VIS_PAGE = 100;
 
 let state = { days: 30, stats: null, orders: null, backups: null, audit: [],
-              ready: false, begetAt: "", payAt: "",
+              ready: false, payAt: "",
               visitors: { period: "all", from: "", to: "", who: "",
                           q: "", sort: "last_seen", dir: "desc",
                           open: new Set(), data: null, limit: VIS_PAGE },
@@ -284,15 +284,6 @@ function renderStats(s) {
   const t = s.totals;
   $("#stamp").textContent = `за ${s.days} дн. · обновлено ${s.generated_at}`;
 
-  cards($("#cardsNow"), [
-    { k: "Заходов сегодня", v: fmt(t.visits_today),
-      d: `${fmt(t.people_today)} человек` },
-    { k: "Людей за период", v: fmt(t.people), d: `${fmt(t.visits)} заходов` },
-    { k: "Вернулись", v: pct(t.returning_share), d: `${fmt(t.returning)} человек` },
-    { k: "Оплатили", v: fmt(t.paid), d: `конверсия ${pct(t.conversion)}`, cls: "good" },
-  ]);
-
-  renderSources($("#sources"), s);
   barRows($("#devices"), s.devices, (x) => x.name, (x) => x.people);
   barRows($("#tabsList"), s.tabs, (x) => TAB_NAMES[x.tab] || x.tab,
           (x) => x.people, "ok");
@@ -419,10 +410,12 @@ const AUDIT_NAMES = {
 };
 
 // ------------------------------------------------------------------ обзор
-// Первый экран: краткая сводка каждого раздела — сервер, кабинет
-// Beget, деньги, люди, платежи и копии. Сводка собирается из тех же ответов,
-// что и вкладки: открывают консоль, чтобы за минуту понять «всё ли в порядке»,
-// а не обходить пять вкладок.
+// Первый экран: показания сервера и краткая сводка разделов — сервер,
+// кабинет Beget, деньги, люди. Сводка собирается из тех же ответов, что и
+// вкладки: открывают консоль, чтобы за минуту понять «всё ли в порядке».
+// Плашки тревог и карточки с обзора убраны по решению владельца: тревоги
+// видны в сводках разделов (точки статуса и строки), деньги — на вкладке
+// «Деньги», копии — на вкладке «Действия».
 
 const LEVEL_RANK = { ok: 0, warn: 1, bad: 2 };
 
@@ -455,50 +448,13 @@ function alertLevel(alerts, keys) {
   return lvl;
 }
 
-// Плашка «требует внимания»: список тревог сверху обзора. Сервер их
-// считает (core/alerts.py) — экран обязан их показать, иначе сборка
-// overview'а шла бы впустую.
-function renderAttention(alerts) {
-  const box = $("#ovAttention");
-  if (!box) return;
-  const list = alerts || [];
-  if (!list.length) {
-    box.classList.add("hide");
-    box.innerHTML = "";
-    return;
-  }
-  box.classList.remove("hide");
-  box.innerHTML = list.map((a) => `
-    <div class="att ${esc(a.level || "info")}">
-      <span class="dot ${esc(a.level || "info") === "info" ? "ok" : esc(a.level)}"></span>
-      <div class="t">
-        <b>${esc(a.title || "")}</b>
-        <span>${esc(a.text || "")}</span>
-      </div>
-    </div>`).join("");
-}
+// Плашка «требует внимания» убрана с обзора по решению владельца: тревоги
+// видны в сводках разделов (точки статуса и строки «Брошено заказов» у
+// денег). Функция удалена вместе с блоком #ovAttention.
 
 function renderOverview(d) {
   if (!d) return;
   $("#stamp").textContent = `обновлено ${d.at}`;
-  renderAttention(d.alerts);
-
-  cards($("#ovCards"), [
-    { k: "Оплатили сегодня", v: rub(d.money.today),
-      d: `${fmt(d.money.today_count)} платежей`, cls: "money" },
-    { k: `За ${d.days} дн.`, v: rub(d.money.month),
-      d: `${fmt(d.money.month_count)} платежей` },
-    { k: "Новых за неделю", v: fmt(d.people.new_week),
-      d: `сегодня ${fmt(d.people.new_today)}` },
-    { k: "С действующим тарифом", v: fmt(d.people.active_paid),
-      d: `всего аккаунтов ${fmt(d.people.total)}`, cls: "good" },
-    { k: "Сервер", v: d.hosting.days_left >= 0
-        ? `${d.hosting.days_left} дн.` : `просрочен ${-d.hosting.days_left} дн.`,
-      d: d.hosting.next_due_human,
-      cls: d.hosting.level === "bad" ? "money" : "" },
-    { k: "Последняя копия", v: (d.backup && d.backup.when) || "нет",
-      d: d.backup ? d.backup.size_human : "копий ещё не было" },
-  ]);
 
   // Сервер: оплата хостинга и вердикт нагрузки.
   const loadLevel = d.load.level || "ok";
@@ -531,6 +487,9 @@ function renderOverview(d) {
   const bgRows = [ovRow("Кабинет", bgText, bgExtra)];
   if (bg.data) {
     const b = bg.data;
+    if (b.price_month !== null && b.price_month !== undefined) {
+      bgRows.push(ovRow("Цена", rub(b.price_month) + "/мес"));
+    }
     if (b.balance !== null && b.balance !== undefined) {
       bgRows.push(ovRow("Баланс", rub(b.balance)));
     }
@@ -594,47 +553,13 @@ function renderOverview(d) {
       `платят ${fmt(adults.paid)} · ${pct(adults.conversion)}`));
   }
   $("#ovPeople").innerHTML = peopleRows.join("");
-
-  // Платежи в ЮKassa: настроена ли касса и что в последней выборке.
-  let payLevel = "ok", payText = "нет данных";
-  const pays = d.payments || {};
-  if (!pays.configured) {
-    payLevel = "warn"; payText = "не настроена";
-  } else if (!pays.ok) {
-    payLevel = "warn"; payText = "кабинет не ответил";
-  } else {
-    payText = "кабинет доступен";
-  }
-  setDot($("#ovPayDot"), worstLevel([payLevel,
-    alertLevel(d.alerts, ["payments"])]));
-  const payRows = [ovRow("ЮKassa", payText)];
-  const pdata = pays.summary;
-  if (pdata) {
-    payRows.push(ovRow("В выборке", `${fmt(pdata.count)} платежей`,
-      `${fmt(pdata.succeeded)} прошло`));
-    payRows.push(ovRow("Сумма", rub(pdata.sum)));
-    if (pdata.refunded) payRows.push(ovRow("Возвраты", rub(pdata.refunded)));
-  }
-  $("#ovPay").innerHTML = payRows.join("");
-
-  // Резервные копии: когда последняя и сколько всего.
-  const bk = d.backup;
-  setDot($("#ovBackupDot"), worstLevel([bk ? "ok" : "warn",
-    alertLevel(d.alerts, ["backup"])]));
-  if (!bk) {
-    $("#ovBackup").innerHTML = `<div class="empty">Копий ещё не было</div>`;
-  } else {
-    const bkRows = [ovRow("Последняя копия", bk.when || "—", bk.size_human || "")];
-    if (bk.count !== undefined) bkRows.push(ovRow("Всего копий", fmt(bk.count)));
-    $("#ovBackup").innerHTML = bkRows.join("");
-  }
 }
 
 async function loadOverview() {
   try {
     renderOverview(await api.get("/api/admin/overview"));
   } catch (err) {
-    $("#ovCards").innerHTML =
+    $("#ovServer").innerHTML =
       `<div class="empty">Не удалось загрузить: ${esc(err.message)}</div>`;
   }
 }
@@ -686,6 +611,29 @@ $("#ovMoney").addEventListener("click", async (e) => {
 // заказа на сайте, и возвраты. Данные снимает фоновый поток, поэтому здесь
 // нет сети — только отрисовка. «Обновить» ставит флаг: сеть всё равно
 // остаётся в потоке, иначе страница ждала бы чужой API.
+
+// «Обновить» больше не угадывает время ответа чужого API: поток снимает
+// данные сам, а консоль опрашивает GET, пока снимок не сменится.
+// setTimeout(4000) угадывал: если поток успевал раньше — экран висел
+// зря, если медленнее — показывались старые данные без объяснения.
+async function pollFresh(url, prevAt, apply, btn, busyText) {
+  btn.disabled = true;
+  btn.textContent = busyText;
+  try {
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const d = await api.get(url);
+      apply(d);
+      if (d.fetched_at && d.fetched_at !== prevAt) return true;
+    }
+    return false;
+  } catch (_) {
+    return false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Обновить";
+  }
+}
 
 async function loadPayments() {
   const box = $("#paySyncTable");
@@ -808,122 +756,11 @@ function payPill(p) {
 }
 
 // ------------------------------------------------------- кабинет Beget
-// Данные провайдера сервера: тариф, цена, баланс, диск, сервер и его
-// нагрузка. Снимок делает фоновый поток (core/ext.py), поэтому здесь нет
-// сети — только отрисовка. «Обновить» ставит флаг: сеть остаётся в потоке,
-// иначе страница консоли ждала бы чужой API.
-
-async function loadBeget() {
-  try {
-    renderBeget(await api.get("/api/admin/beget"));
-  } catch (err) {
-    const t = $("#bgTitle");
-    if (t) t.textContent = "Не удалось получить данные кабинета";
-  }
-}
-
-const bgNum = (v, unit) => (v === null || v === undefined || v === ""
-  ? "—" : `${fmt(v)}${unit ? " " + unit : ""}`);
-
-function renderBeget(d) {
-  const dot = $("#bgDot"), title = $("#bgTitle"), at = $("#bgAt"),
-        hint = $("#bgHint"), btn = $("#bgBtn");
-  if (!dot) return;
-  if (btn) btn.hidden = !d.configured;
-  // Отметка времени снимка: по ней «Обновить» понимает, что поток снял
-  // новые данные, вместо того чтобы угадывать задержку.
-  state.begetAt = d.fetched_at || "";
-
-  if (!d.configured) {
-    dot.className = "dot";
-    title.textContent = "Кабинет Beget не подключён";
-    at.textContent = "";
-    hint.textContent = d.note || "";
-    cards($("#bgCards"), []);
-    return;
-  }
-
-  const data = d.data || null;
-  dot.className = "dot " + (d.ok ? "ok" : "warn");
-  title.textContent = d.ok
-    ? "Кабинет доступен"
-    : "Кабинет не ответил — показаны прошлые данные";
-  at.textContent = d.fetched_at
-    ? `снято ${d.fetched_at.replace("T", " ")}`
-    : "ещё не снимали";
-  hint.textContent = d.error
-    ? `Ошибка: ${d.error}`
-    : (d.stale ? "Данные давно не обновлялись — нажмите «Обновить»." : "");
-
-  if (!data) {
-    cards($("#bgCards"), []);
-    if (!hint.textContent) {
-      hint.textContent = "Данные появятся через несколько секунд после запуска.";
-    }
-    return;
-  }
-
-  const disk = data.disk_total_mb
-    ? `${bgNum(data.disk_used_mb, "МБ")} из ${bgNum(data.disk_total_mb, "МБ")}`
-    : bgNum(data.disk_used_mb, "МБ");
-  const mem = data.memory_mb
-    ? `${bgNum(data.memory_used_mb, "МБ")} из ${bgNum(data.memory_mb, "МБ")}`
-    : "—";
-
-  cards($("#bgCards"), [
-    { k: "Тариф", v: data.plan_name || "—", d: "как назван у провайдера" },
-    { k: "Цена", v: bgNum(data.price_month, "₽/мес"),
-      d: data.price_year ? `за год — ${bgNum(data.price_year, "₽")}` : "" },
-    { k: "Баланс", v: bgNum(data.balance, "₽"),
-      d: data.balance !== null && data.balance <= 0 ? "пополните счёт" : "" },
-    { k: "До блокировки", v: bgNum(data.days_to_block, "дн."),
-      d: "срок отключения у провайдера",
-      cls: data.days_to_block !== null && data.days_to_block <= 3 ? "warn" : "" },
-    { k: "Диск", v: disk, d: data.disk_percent !== null && data.disk_percent !== undefined
-        ? `занято ${data.disk_percent} %` : "" },
-    { k: "Сервер", v: data.server || "—",
-      d: data.load !== null && data.load !== undefined ? `нагрузка ${data.load}` : "" },
-    { k: "Память", v: mem, d: data.uptime ? `аптайм ${data.uptime}` : "" },
-  ]);
-}
-
-// «Обновить» больше не угадывает время ответа чужого API: поток снимает
-// данные сам, а консоль опрашивает GET, пока снимок не сменится.
-// setTimeout(4000) угадывал: если поток успевал раньше — экран висел
-// зря, если медленнее — показывались старые данные без объяснения.
-async function pollFresh(url, prevAt, apply, btn, busyText) {
-  btn.disabled = true;
-  btn.textContent = busyText;
-  try {
-    for (let i = 0; i < 15; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
-      const d = await api.get(url);
-      apply(d);
-      if (d.fetched_at && d.fetched_at !== prevAt) return true;
-    }
-    return false;
-  } catch (_) {
-    return false;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Обновить";
-  }
-}
-
-$("#bgBtn").addEventListener("click", async (e) => {
-  const btn = e.currentTarget;
-  try {
-    await api.post("/api/admin/beget/refresh", {});
-  } catch (err) {
-    /* ошибка покажется в следующем снимке */
-  }
-  const before = state.begetAt || "";
-  const ok = await pollFresh("/api/admin/beget", before, renderBeget,
-                             btn, "обновляю…");
-  if (!ok) {
-    notify("Кабинет не ответил за 15 секунд — показаны прошлые данные", "bad");
-  }
-});
+// Данные провайдера сервера на обзоре: подключён ли кабинет, баланс,
+// до блокировки, тариф и диск. Снимок делает фоновый поток (core/ext.py),
+// поэтому здесь нет сети — только отрисовка. Блок с карточками и кнопкой
+// «Обновить» с вкладки «Сейчас» удалён по решению владельца: обзор
+// показывает сводку, а полный снимок кабинета — в API (/api/admin/beget).
 
 // ------------------------------------------------- тариф сервера
 // Деньги и календарь хостинга: GET /api/admin/hosting — hosting.summary,
@@ -1903,7 +1740,7 @@ function renderLoad(data) {
 async function refreshLoad() {
   if (!state.ready) return;               // консоль ещё не открыта
   if (document.hidden) return;            // вкладка в фоне — не дёргаем сервер
-  if ($("#tab-now").classList.contains("hide")) return;
+  if ($("#tab-overview").classList.contains("hide")) return;
   try {
     renderLoad(await api.get("/api/admin/load"));
   } catch (err) {
@@ -2053,7 +1890,7 @@ $("#paySyncBtn").addEventListener("click", async (e) => {
 });
 
 // ---------------------------------------------------------------- вкладки
-const ADMIN_TABS = ["overview", "now", "money", "people", "actions"];
+const ADMIN_TABS = ["overview", "money", "people", "actions"];
 
 // Показать вкладку консоли и перечитать её данные. Вызывается и по клику,
 // и при входе: обновление страницы возвращает человека в ту же вкладку,
@@ -2079,8 +1916,7 @@ function showTab(key) {
     if (state.orders) renderMoney(state.orders, state.stats);
   }, 0);
   // Каждая вкладка тянет только своё — при входе это 1–3 запроса вместо 11.
-  if (key === "overview") loadOverview();
-  if (key === "now") { loadStats(); refreshLoad(); loadBeget(); loadHosting(); }
+  if (key === "overview") { loadOverview(); refreshLoad(); loadHosting(); }
   if (key === "money") {
     if (!state.stats) loadStats();
     loadOrders();

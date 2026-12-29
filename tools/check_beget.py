@@ -299,7 +299,7 @@ def test_provider_down():
 
 
 def test_ui():
-    """Блок виден на вкладке «Сейчас» — данные из кабинета отрисованы."""
+    """Сводка кабинета видна на «Обзоре» — данные из кабинета отрисованы."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -327,19 +327,19 @@ def test_ui():
                 page.fill("#pw", PASSWORD)
                 page.click("#loginForm button[type=submit]")
                 page.wait_for_selector("#app:not(.hide)", timeout=15000)
-                page.click('.tabs button[data-tab="now"]')
-                page.wait_for_selector("#bgCards .card", timeout=15000)
-                text = page.inner_text("#bgCards")
-                # Число форматируется через toLocaleString("ru-RU"): разделитель
-                # разрядов — неразрывный пробел, поэтому сверяем по «склеенному»
-                # тексту, иначе проверка падает на невидимом символе.
+                # Вкладки «Сейчас» больше нет: сводка кабинета Beget —
+                # блок «Кабинет Beget» на вкладке «Обзор».
+                page.wait_for_function(
+                    "() => document.querySelectorAll('#ovBeget .ovRow')"
+                    ".length > 0", timeout=15000)
+                text = page.inner_text("#ovBeget")
                 flat = "".join(text.split())
                 _harness.check("Cloud" in flat,
-                               f"тариф из кабинета в блоке ({text[:80]})")
-                _harness.check("2\u00a0190₽/мес" in flat or "2190₽/мес" in flat,
+                               f"тариф из кабинета в сводке ({text[:80]})")
+                _harness.check("2\u00a0190" in flat or "2190" in flat,
                                f"цена показана в рублях ({text[:80]})")
-                _harness.check(page.inner_text("#bgTitle").strip() != "",
-                               "заголовок блока заполнен")
+                _harness.check(page.inner_text("#ovBeget").strip() != "",
+                               "сводка кабинета заполнена")
                 browser.close()
     finally:
         fake.shutdown()

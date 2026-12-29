@@ -4,7 +4,7 @@
 Если связь порвётся, консоль начнёт показывать зелёные полосы на сервере,
 который уже не справляется. Тариф и дата оплаты — в API консоли
 (`POST /api/admin/hosting`), состояние провайдера — в кабинете Beget,
-а показания сервера — в блоке «Нагрузка сервера» на вкладке «Сейчас».
+а показания сервера — в блоке «Нагрузка сервера» на вкладке «Обзор».
 
 Запуск:  .venv\\Scripts\\python.exe tools\\check_hosting.py
 """
@@ -171,18 +171,18 @@ def main():
             page.wait_for_function(
                 "() => !document.querySelector('#app').classList.contains('hide')",
                 timeout=15000)
-            page.click('.tabs button[data-tab="now"]')
-            page.wait_for_timeout(800)
+            # Вкладки «Сейчас» больше нет: тариф и нагрузка — на «Обзоре».
+            page.wait_for_function(
+                "() => document.querySelectorAll('#hostingRows .ovRow')"
+                ".length > 0", timeout=15000)
 
             # Окна «Сервер и оплата» больше нет: состояние провайдера —
-            # в кабинете Beget, показания сервера — в блоке нагрузки под ним.
+            # в кабинете Beget, показания сервера — в блоке нагрузки на обзоре.
             check(page.evaluate("() => !document.querySelector('#payPanel')"),
                   "окно «Сервер и оплата» удалено")
             check(page.evaluate(
-                    "() => document.querySelector('#begetPanel')"
-                    " && document.querySelector('#begetPanel').nextElementSibling"
-                    ".id === 'loadPanel'"),
-                  "нагрузка сервера — сразу под кабинетом Beget")
+                    "() => !!document.querySelector('#tab-overview #loadPanel')"),
+                  "нагрузка сервера — на вкладке «Обзор»")
             page.wait_for_function(
                 "() => document.querySelectorAll('#loadCards .card').length > 0",
                 timeout=15000)
@@ -191,7 +191,7 @@ def main():
             code, _h, _ = api("/api/admin/hosting",
                               {"action": "plan", "plan_id": "mini2"}, cookie=cookie)
             check(code == 200, "тариф сменён на Мини")
-            page.click('.tabs button[data-tab="now"]')  # перерисовать блок
+            # Блок на обзоре обновляется сам раз в 15 с (refreshLoad).
             page.wait_for_function(
                 "() => (document.querySelector('#loadCards').innerText"
                 " || '').replace(/\\u00a0/g, ' ').includes('6 400')",

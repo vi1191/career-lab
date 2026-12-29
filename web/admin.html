@@ -311,7 +311,6 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
 
   <div class="tabs">
     <button class="on" data-tab="overview">Обзор</button>
-    <button data-tab="now">Сейчас</button>
     <button data-tab="money">Деньги</button>
     <button data-tab="people">Люди</button>
     <button data-tab="actions">Действия</button>
@@ -323,14 +322,25 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
        Тревоги сверху: сервер их считает (core/alerts.py), экран обязан
        их показать, иначе данныеoverview'а собираются впустую. -->
   <section id="tab-overview">
-    <div id="ovAttention" class="hide"></div>
-    <div class="cards" id="ovCards"></div>
+    <!-- Нагрузка сервера — с вкладки «Сейчас», которая убрана по решению
+         владельца: показания сервера смотрят на первом экране. -->
+    <div class="panel" id="loadPanel">
+      <h2>Нагрузка сервера</h2>
+      <div class="loadTop">
+        <span class="dot" id="loadDot"></span>
+        <b id="loadTitle">Собираю показания…</b>
+        <span class="sub" id="loadAt"></span>
+      </div>
+      <ul class="loadWhy" id="loadWhy"></ul>
+      <div class="cards" id="loadCards"></div>
+      <p class="hint" id="loadHint"></p>
+    </div>
 
     <div class="grid2">
       <div class="panel">
         <h2><span class="dot" id="ovServerDot"></span>Сервер</h2>
         <div class="rows" id="ovServer"></div>
-        <p class="hint">Оплата сервера и нагрузка — как на вкладке «Сейчас».</p>
+        <p class="hint">Тариф сервера, оплата и смена тарифа — блок «Тариф сервера» ниже.</p>
       </div>
       <div class="panel">
         <h2><span class="dot" id="ovBegetDot"></span>Кабинет Beget</h2>
@@ -346,49 +356,6 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         <div class="rows" id="ovPeople"></div>
         <p class="hint">Аккаунты и посещения — подробнее на вкладке «Люди».</p>
       </div>
-      <div class="panel">
-        <h2><span class="dot" id="ovPayDot"></span>Платежи в ЮKassa</h2>
-        <div class="rows" id="ovPay"></div>
-      </div>
-      <div class="panel">
-        <h2><span class="dot" id="ovBackupDot"></span>Резервные копии</h2>
-        <div class="rows" id="ovBackup"></div>
-      </div>
-    </div>
-  </section>
-
-
-  <!-- ---------------------------------------------------------- сейчас -->
-  <section id="tab-now">
-    <!-- Кабинет провайдера сервера: то, что обычно смотрят по ссылке в
-         личном кабинете Beget. Данные снимает фоновый поток, поэтому здесь
-         только отрисовка; «Обновить» ставит флаг потоку. -->
-    <div class="panel" id="begetPanel">
-      <h2>Кабинет Beget</h2>
-      <div class="loadTop">
-        <span class="dot" id="bgDot"></span>
-        <b id="bgTitle">Собираю данные…</b>
-        <span class="sub" id="bgAt"></span>
-        <button type="button" class="ghost" id="bgBtn" style="margin-left:auto">
-          Обновить
-        </button>
-      </div>
-      <div class="cards" id="bgCards"></div>
-      <p class="hint" id="bgHint"></p>
-    </div>
-
-    <!-- Показания сервера — сразу под кабинетом Beget: что о сервере говорит
-         провайдер и что на нём происходит, смотрят вместе. -->
-    <div class="panel" id="loadPanel">
-      <h2>Нагрузка сервера</h2>
-      <div class="loadTop">
-        <span class="dot" id="loadDot"></span>
-        <b id="loadTitle">Собираю показания…</b>
-        <span class="sub" id="loadAt"></span>
-      </div>
-      <ul class="loadWhy" id="loadWhy"></ul>
-      <div class="cards" id="loadCards"></div>
-      <p class="hint" id="loadHint"></p>
     </div>
 
     <!-- Тариф сервера: деньги и календарь хостинга. Данные — GET
@@ -406,34 +373,8 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
         <span class="sub" id="hostingHint"></span>
       </div>
     </div>
-
-    <div class="cards" id="cardsNow"></div>
-
-    <div class="grid2">
-      <div class="panel">
-        <h2>Откуда пришли</h2>
-        <div class="rows" id="sources"></div>
-        <p class="hint">
-          Считается первый источник человека за период: человек, пришедший
-          из двух мест, считается по первому. «Прямой заход» — пришли без
-          реферера (адрес в строке, закладка, ссылка без метки); в скобках
-          распаковано, сколько зашли по адресу и сколько перешли со страницы
-          самого сайта. «Другие сайты» — переход с адреса, которого нет в
-          списке узнаваемых (ВКонтакте, Telegram, Яндекс, Google); под
-          полосой перечислены сами сайты.
-        </p>
-      </div>
-      <div class="panel">
-        <h2>С каких устройств</h2>
-        <div class="rows" id="devices"></div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <h2>Что смотрят</h2>
-      <div class="rows" id="tabsList"></div>
-    </div>
   </section>
+
 
   <!-- ---------------------------------------------------------- деньги -->
   <!-- Выручка сайта и кабинет ЮKassa — два взгляда на одни и те же оплаты,
@@ -511,6 +452,15 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
       <div class="panel">
         <h2>Источники</h2>
         <div class="rows" id="sourcesBig"></div>
+        <p class="hint">
+          Считается первый источник человека за период: человек, пришедший
+          из двух мест, считается по первому. «Прямой заход» — пришли без
+          реферера (адрес в строке, закладка, ссылка без метки); в скобках
+          распаковано, сколько зашли по адресу и сколько перешли со страницы
+          самого сайта. «Другие сайты» — переход с адреса, которого нет в
+          списке узнаваемых (ВКонтакте, Telegram, Яндекс, Google); под
+          полосой перечислены сами сайты.
+        </p>
       </div>
       <div class="panel">
         <h2>Возвращаются ли</h2>
@@ -519,6 +469,19 @@ h2 .dot{display:inline-block;vertical-align:middle;margin:-2px 8px 0 0;
           «Вернулись» — заходили в разные дни. Один заход в день не считается
           возвратом: это тот же визит.
         </p>
+      </div>
+    </div>
+
+    <!-- С вкладки «Сейчас» (убрана по решению владельца): с каких устройств
+         заходят и какие вкладки открывают. -->
+    <div class="grid2">
+      <div class="panel">
+        <h2>С каких устройств</h2>
+        <div class="rows" id="devices"></div>
+      </div>
+      <div class="panel">
+        <h2>Что смотрят</h2>
+        <div class="rows" id="tabsList"></div>
       </div>
     </div>
 
