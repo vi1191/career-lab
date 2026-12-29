@@ -352,6 +352,87 @@ function paintGuestTabs() {
   }
 }
 
+// Звёздный фон гостевого экрана — как в прототипе страницы регистрации:
+// фиксированный оверлей со звёздами (radial-gradient) и мерцающими точками.
+// Лежит позади контента (z-index ниже), pointer-events: none — клики проходят.
+function guestSkyHtml() {
+  return `
+    <div class="guestSky" aria-hidden="true"></div>
+    <span class="twinkle tw1" aria-hidden="true"></span>
+    <span class="twinkle tw2" aria-hidden="true"></span>
+    <span class="twinkle tw3" aria-hidden="true"></span>`;
+}
+
+// Блок «Так это выглядит в приложении» — снимки настоящих экранов. Как в
+// прототипе: две колонки на десктопе, одна на мобильном, лёгкий наклон.
+function guestShowcaseHtml() {
+  return `
+    <div class="guestShowcase">
+      <h2>Так это выглядит в приложении</h2>
+      <p class="note">Не обещания, а снимки настоящих экранов. Пример показан на демо-профиле.</p>
+      <div class="showcaseGrid">
+        <div class="showcaseCard">
+          <img src="/img/demo-portrait.jpg" alt="Пример портрета: сильные стороны, темп и сила">
+          <div class="cap">
+            <h3>Портрет личности</h3>
+            <p>Сильные стороны, как вы решаете задачи и учитесь, темп и сила —
+               в наглядных карточках. Открывается после регистрации.</p>
+          </div>
+        </div>
+        <div class="showcaseCard">
+          <img src="/img/demo-professions.jpg" alt="Пример подбора профессий из 1134">
+          <div class="cap">
+            <h3>Подбор из 1134 профессий</h3>
+            <p>Профессии с процентом похожести на ваш профиль — из классификаторов
+               ОКЗ / ISCO-08 и O*NET 29.1. У каждой — из чего сложился процент.</p>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+// Блок «Что откроется после регистрации» — четыре карточки-замка. Ставится
+// на первый экран гостя и под результатом предпросмотра: человек видит, за
+// что регистрироваться, вместо снимков-тизеров, которые убрали.
+function guestLocksHtml() {
+  const cards = [
+    ["👤", "Портрет", "Сильные стороны, темп и сила, как вы учитесь и решаете."],
+    ["🎯", "Профессии", "1134 профессии с процентом похожести на ваш профиль."],
+    ["🔮", "Матрица", "Матрица судьбы по дате рождения: арканы, линии, совместимость."],
+    ["📝", "Тесты", "Big Five, RIASEC, обучаемость. Набор подбирается по возрасту."],
+  ];
+  const items = cards.map(([icon, title, text]) => `
+    <div class="lockCard">
+      <div class="icon">${icon}</div>
+      <h3>${title}</h3>
+      <p>${text}</p>
+      <span class="lockBadge">🔒 После регистрации</span>
+      <div class="preview"><span class="lockIcon">🔒</span>
+        <span class="lockText">Войдите или зарегистрируйтесь, чтобы открыть</span></div>
+    </div>`).join("");
+  return `
+    <div class="guestLocks">
+      <h3>Что откроется после регистрации</h3>
+      <p class="note">Для школьников до 18 лет — бесплатно. Для взрослых — после
+        выбора тарифа. Наведите на карточку, чтобы увидеть её заблокированной.</p>
+      <div class="lockGrid">${items}</div>
+    </div>`;
+}
+
+// Солнечная система для первого экрана гостя: солнце в центре, 8 планет на
+// орбитах, у Сатурна и Урана кольца, у Земли Луна. Из прототипа страницы
+// регистрации — «вау»-оформление вместо статичного логотипа.
+function guestSolarHtml() {
+  const orbits = ["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"]
+    .map((o) => `<div class="orbit ${o}"><span class="planet"></span></div>`).join("");
+  return `
+    <div class="guestSolar" aria-hidden="true">
+      <div class="sun"></div>
+      ${orbits}
+      <div class="solarCaption">ВАША КАРТА НЕБА · ВАША МАТРИЦА · ВАШ ПУТЬ</div>
+    </div>`;
+}
+
 function renderGuest() {
   // У гостя профилей нет — селект активного профиля со стрелкой прячем.
   const who = $("#who");
@@ -363,65 +444,352 @@ function renderGuest() {
   if (layout) layout.classList.add("guestMode");
   const box = $("#view-profile");
   if (box) {
-    // Порядок ответа владельца: сначала окно с логотипом и честным
-    // объяснением, потом ввод данных. Надписи «1. Данные» и «2. Результат»
-    // убраны как декоративные; из «3. Регистрация» сделана рабочая кнопка,
-    // которая спускает к форме ввода данных.
-    box.innerHTML = `<div class="card guestCard">
-      <!-- Логотип сервиса первым: гость видит, куда пришёл, прежде чем
-           ему что-то предлагают. Файл из tools/make_logo.py, фон
-           прозрачный — вписан в цвет сайта. -->
-      <img class="guestLogo" src="img/logo-full.png" alt="Career Lab — Карьерная лаборатория">
-      <h1 class="guestTitle">Узнайте, какая профессия вам подходит</h1>
-      <p class="guestLead">
-        Профиль, матрица и карта неба — по дате рождения.
-        Сразу и бесплатно, без регистрации.
-      </p>
-      <p class="guestMore">
-        Тесты и подбор профессий — после регистрации.
-      </p>
-      <p class="guestFree">Школьникам до 18 лет — бесплатно.</p>
-      <p class="guestMore">
-        Регистрация нужна по закону: данные хранятся только с вашего
-        согласия, до 14 лет — с согласия родителя.
-      </p>
-      <button type="button" class="primary guestStartBtn" id="guestStartBtn">
-        Ввести данные рождения
-      </button>
+    // Первый экран повторяет прототип страницы регистрации: форма данных
+    // рождения прямо в правом экране (не в левой колонке), справа солнечная
+    // система; ниже — «что откроется после регистрации». После отправки формы
+    // она скрывается, появляется карточка профиля и форма регистрации.
+    box.innerHTML = `${guestSkyHtml()}<div class="guestScreen">
+      <div class="guestHero">
+        <div class="guestHeroText">
+          <span class="freePill">Школьникам до 18 лет — всё бесплатно</span>
+          <h1 class="guestTitle">Профессия, которая <span class="grad">совпадает
+            с вами</span> — а не с рынком труда</h1>
+          <p class="guestLead">
+            Матрица судьбы, карта неба и тесты складываются в ваш профиль —
+            12 осей, которые описывают, как вы думаете, решаете и учитесь.
+          </p>
+          <p class="guestMore">
+            Из 1134 профессий подбираем те, чья форма профиля похожа на вашу.
+            Профиль и матрица видны сразу — бесплатно, без регистрации.
+            Остальное откроется после регистрации.
+          </p>
+
+          <!-- ШАГ 1: данные рождения. Единственная форма до просмотра профиля. -->
+          <form class="birthForm" id="guestBirthForm">
+            <div class="formRow">
+              <label>Имя
+                <input id="guestName" type="text" placeholder="Как вас зовут" maxlength="60">
+              </label>
+              <label>Дата рождения
+                <input id="guestDate" type="date">
+              </label>
+            </div>
+            <div class="formRow">
+              <label>Время рождения
+                <input id="guestTime" type="time">
+              </label>
+              <label>Город рождения
+                <input id="guestCity" type="text" placeholder="Например, Москва" list="guestCities">
+              </label>
+            </div>
+            <datalist id="guestCities">
+              <option value="Москва"><option value="Санкт-Петербург">
+              <option value="Новосибирск"><option value="Екатеринбург">
+              <option value="Казань"><option value="Нижний Новгород">
+              <option value="Челябинск"><option value="Самара">
+              <option value="Омск"><option value="Ростов-на-Дону">
+            </datalist>
+            <button class="primary" id="guestShowProfileBtn" style="width:100%">
+              Показать профиль бесплатно
+            </button>
+          </form>
+          <p class="microNote" id="guestBirthNote">
+            <b>Регистрация не нужна</b> для первого расчёта. Время рождения
+            уточняет карту неба — чем точнее, тем интереснее результат.
+          </p>
+          <p class="guestLoginLine">
+            Уже есть аккаунт? <a href="#" id="guestLoginLink">Войти</a>
+          </p>
+
+          <!-- Форма входа: появляется по ссылке «Войти», скрывает форму данных. -->
+          <div id="guestLoginForm" class="panelCard regForm" hidden>
+            <h2>Вход в аккаунт</h2>
+            <label>Почта
+              <input id="guestLoginEmail" type="email" placeholder="you@example.com">
+            </label>
+            <label style="margin-top:12px">Пароль
+              <input id="guestLoginPass" type="password" placeholder="Ваш пароль">
+            </label>
+            <button class="primary" id="guestLoginBtn" style="width:100%; margin-top:12px">Войти</button>
+            <p class="guestBackLine"><a href="#" id="guestLoginBack">← Назад к анкете</a></p>
+          </div>
+
+          <!-- ШАГ 2: профиль + регистрация. Появляются только после «Показать профиль». -->
+          <div id="guestResultBlock" hidden>
+            <div class="panelCard">
+              <div class="cap">Профиль готов · фрагмент из 12 осей</div>
+              <div class="axisRow"><span>Анализ и глубина</span><span class="val">86</span><span class="bar"><i data-w="86%"></i></span></div>
+              <div class="axisRow"><span>Самостоятельность</span><span class="val">79</span><span class="bar"><i data-w="79%"></i></span></div>
+              <div class="axisRow"><span>Творчество и образы</span><span class="val">74</span><span class="bar"><i data-w="74%"></i></span></div>
+              <div class="axisRow"><span>Эмпатия и чувство</span><span class="val">71</span><span class="bar"><i data-w="71%"></i></span></div>
+              <div class="axisRow"><span>Обучаемость</span><span class="val">81</span><span class="bar"><i data-w="81%"></i></span></div>
+              <div class="demoFoot">
+                Матрица, небо и имя посчитаны. Тесты уточнят формат и темп.
+                <b>Полный портрет и подбор — после регистрации.</b>
+              </div>
+            </div>
+
+            <div class="panelCard regForm">
+              <h2>Сохраните профиль</h2>
+              <span class="ctxLine"><span class="dot"></span><span id="guestCtxText">Данные рождения сохранены</span></span>
+              <p class="why">
+                Осталось почта и пароль — <b>код из письма придёт сразу</b>,
+                ввод занимает 10 секунд. Имя и дата рождения уже подставлены.
+              </p>
+              <label>Почта
+                <input id="guestRegEmail" type="email" placeholder="you@example.com">
+              </label>
+              <label style="margin-top:12px">Пароль
+                <input id="guestRegPass" type="password" placeholder="Не короче 8 символов">
+              </label>
+              <label class="check">
+                <input type="checkbox" id="guestRegConsent">
+                <span>Согласен(на) с <a href="/privacy" target="_blank">политикой конфиденциальности</a>
+                  и обработкой персональных данных</span>
+              </label>
+              <!-- Младше 14 согласие даёт законный представитель: поле его почты
+                   появляется, если дата рождения даёт возраст меньше 14. -->
+              <label id="guestRegParentRow" style="margin-top:12px" hidden>Почта родителя
+                <input id="guestRegParentEmail" type="email" placeholder="roditel@example.com">
+              </label>
+              <button class="primary" id="guestRegBtn" style="width:100%">Создать аккаунт и открыть всё</button>
+              <div class="codeWarn">
+                Младше 14 лет? Понадобится почта родителя — код согласия придёт ему.
+                Школьный тариф бесплатный.
+              </div>
+              <div class="trust">
+                <span>Школьникам до 18 — бесплатно</span>
+                <span>Без автопродления</span>
+                <span>Чек на почту</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+        ${guestSolarHtml()}
+      </div>
+      ${guestShowcaseHtml()}
+      ${guestLocksHtml()}
     </div>`;
-    const start = $("#guestStartBtn");
-    if (start) {
-      start.onclick = () => {
-        // Кнопка спускает к окну ввода данных: прокрутка к форме и курсор
-        // в первое поле. На компьютере форма и так слева, но фокус всё
-        // равно полезнее, чем просто прокрутка.
-        const pane = $("#formPane");
-        if (pane) pane.scrollIntoView({ behavior: "smooth", block: "start" });
-        const name = $("#form input[name='name']");
-        if (name) setTimeout(() => name.focus(), 350);
+
+    // Форма данных рождения не отправляется сама (кнопка считает профиль
+    // через fetch): гасим submit, иначе CSP-запрет на inline-обработчики и
+    // перезагрузка страницы.
+    const birthForm = $("#guestBirthForm");
+    if (birthForm) birthForm.addEventListener("submit", (e) => e.preventDefault());
+
+    // Обработчик кнопки «Показать профиль бесплатно».
+    const showBtn = $("#guestShowProfileBtn");
+    if (showBtn) {
+      showBtn.onclick = async () => {
+        const name = $("#guestName").value.trim();
+        const date = $("#guestDate").value;
+        const time = $("#guestTime").value;
+        const city = $("#guestCity").value.trim();
+        if (!date) { notify("Укажите дату рождения", true); return; }
+        showBtn.disabled = true;
+        showBtn.textContent = "Считаю…";
+        try {
+          // Собираем строку-подтверждение из введённых данных.
+          const parts = [name, date, time, city].filter(Boolean);
+          $("#guestCtxText").textContent = parts.length
+            ? parts.join(" · ")
+            : "Данные рождения сохранены";
+          // Отправляем на сервер для расчёта профиля.
+          const body = {
+            name: name || "Без имени",
+            date: date,
+            time: time,
+            place: city || "Москва",
+            country: null,
+            lat: 0,
+            lon: 0,
+            utc: null,
+            gender: null,
+          };
+          const r = await api.post("/api/preview", body);
+          state.pendingBody = body;
+          state.guestProfile = r.profile;
+          // Меняем состояние: форма данных уходит, профиль и регистрация приходят.
+          $("#guestBirthForm").hidden = true;
+          $("#guestBirthNote").hidden = true;
+          const block = $("#guestResultBlock");
+          block.hidden = false;
+          animateGuestBars(block);
+          // Младше 14 согласие даёт родитель: показываем поле его почты.
+          const age = ageFromDate(date);
+          const parentRow = $("#guestRegParentRow");
+          if (parentRow) {
+            parentRow.hidden = !(age !== null && age < PARENT_CONSENT_AGE);
+          }
+          block.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (e) {
+          notify("Не вышло: " + e.message, true);
+          showBtn.disabled = false;
+          showBtn.textContent = "Показать профиль бесплатно";
+        }
+      };
+    }
+
+    // Обработчик кнопки регистрации. Та же логика, что и в форме #authForm:
+    // гость уже заполнил анкету, поэтому после создания аккаунта сохраняем
+    // её в созданный аккаунт — заново ничего набирать не нужно.
+    const regBtn = $("#guestRegBtn");
+    if (regBtn) {
+      regBtn.onclick = async () => {
+        const email = $("#guestRegEmail").value.trim();
+        const pass = $("#guestRegPass").value;
+        const consent = $("#guestRegConsent").checked;
+        if (!email || !pass) { notify("Заполните почту и пароль", true); return; }
+        if (pass.length < 8) { notify("Пароль короче 8 символов", true); return; }
+        if (!consent) { notify("Поставьте галочку согласия", true); return; }
+        regBtn.disabled = true;
+        regBtn.textContent = "Создаю аккаунт…";
+        try {
+          const body = {
+            email: email,
+            password: pass,
+            name: (state.guestProfile && state.guestProfile.birth.name) || "Без имени",
+            birth_date: state.pendingBody.date,
+            consent_data: 1,
+            consent_news: 0,
+          };
+          // Младше 14 — согласие даёт законный представитель: нужна его почта,
+          // на которую придёт код согласия. Возраст считает браузер, сервер
+          // перепроверяет сам.
+          const age = ageFromDate(state.pendingBody.date);
+          if (age !== null && age < PARENT_CONSENT_AGE) {
+            const pEl = $("#guestRegParentEmail");
+            const pEmail = (pEl && pEl.value || "").trim();
+            if (!pEmail) {
+              notify("Укажите почту родителя: без неё аккаунт ребёнка не создать", true);
+              regBtn.disabled = false;
+              regBtn.textContent = "Создать аккаунт и открыть всё";
+              return;
+            }
+            body.parent_email = pEmail;
+          }
+          const r = await api.post("/api/auth/register", body);
+          if (!r || !r.ok) throw new Error((r && r.error) || "не удалось создать аккаунт");
+          // Гость уже заполнил анкету и подтвердил данные: сохраняем её в
+          // созданный аккаунт. Ребёнку младше 14 анкета откладывается до кодов
+          // родителя (localStorage), остальным пробуем сохранить сразу — при
+          // неподтверждённой почте анкета остаётся в localStorage и сохранится
+          // после ввода кода на экране блокировки.
+          if (state.pendingBody) {
+            if (r.parent && r.parent.needed && !r.parent.confirmed) {
+              localStorage.setItem("careerlab.pendingProfile",
+                                   JSON.stringify(state.pendingBody));
+              // Ребёнок ждёт коды: аккаунт создан, страницу не перезагружаем —
+              // показываем блок ввода кодов в профиле, иначе данные стёрлись бы.
+              auth.user = r.user;
+              auth.parent = r.parent;
+              auth.guest = false;
+              state.pendingBody = null;
+              renderAccount();
+              return;
+            }
+            try {
+              const prof = await api.post("/api/profiles", state.pendingBody);
+              state.profileId = prof.id;
+              localStorage.setItem("careerlab.profile", prof.id);
+            } catch (e) {
+              if (e.blocked || e.reason === "email") {
+                localStorage.setItem("careerlab.pendingProfile",
+                                     JSON.stringify(state.pendingBody));
+              }
+            }
+            state.pendingBody = null;
+          }
+          notify("Аккаунт создан! Проверьте почту.", false);
+          setTimeout(() => location.reload(), 1200);
+        } catch (e) {
+          notify(e.message, true);
+          regBtn.disabled = false;
+          regBtn.textContent = "Создать аккаунт и открыть всё";
+        }
       };
     }
   }
-  // «У меня есть аккаунт» стоит в форме под «Показать результат»: гость
-  // видит вход рядом с главным действием, а не отдельной карточкой справа.
-  const login = $("#guestLogin");
-  if (login) {
-    login.hidden = false;
-    login.onclick = () => { setAuthMode("login"); showAuth(); };
+  // «У меня есть аккаунт» — ссылка под формой данных рождения. При нажатии
+  // форма данных рождения скрывается, появляется форма входа.
+  const loginLink = $("#guestLoginLink");
+  if (loginLink) {
+    loginLink.onclick = () => {
+      $("#guestBirthForm").hidden = true;
+      $("#guestBirthNote").hidden = true;
+      $("#guestLoginForm").hidden = false;
+      $("#guestLoginForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
   }
+  // Форма входа: почта + пароль + кнопка «Войти».
+  const loginForm = $("#guestLoginForm");
+  if (loginForm) {
+    const loginBtn = $("#guestLoginBtn");
+    if (loginBtn) {
+      loginBtn.onclick = async () => {
+        const email = $("#guestLoginEmail").value.trim();
+        const pass = $("#guestLoginPass").value;
+        if (!email || !pass) { notify("Заполните почту и пароль", true); return; }
+        loginBtn.disabled = true;
+        loginBtn.textContent = "Вхожу…";
+        try {
+          const r = await api.post("/api/auth/login", { email, password: pass });
+          if (r && r.ok) {
+            location.reload();
+          } else {
+            throw new Error(r.error || "не удалось войти");
+          }
+        } catch (e) {
+          notify(e.message, true);
+          loginBtn.disabled = false;
+          loginBtn.textContent = "Войти";
+        }
+      };
+    }
+    // Ссылка «← Назад к анкете» возвращает форму данных рождения.
+    const backLink = $("#guestLoginBack");
+    if (backLink) {
+      backLink.onclick = () => {
+        $("#guestLoginForm").hidden = true;
+        $("#guestBirthForm").hidden = false;
+        $("#guestBirthNote").hidden = false;
+      };
+    }
+  }
+  // У гостя нет кнопки «Сохранить профиль» — она в скрытом сайдбаре.
   const submit = $("#profileSubmit");
-  if (submit) {
-    // У гостя кнопка не сохраняет, а показывает результат. Атрибут перевода
-    // снимаем: i18n грузится асинхронно и иначе вернул бы «Сохранить
-    // профиль» — подпись, которая обещает не то, что кнопка делает.
-    submit.removeAttribute("data-i18n");
-    submit.textContent = "Показать результат";
-  }
+  if (submit) submit.hidden = true;
+}
+
+// Анимация полос профиля: полосы сначала прыгают на случайные значения (как
+// будто профиль считается), затем оседают на финальные. 1.5 секунды.
+function animateGuestBars(root) {
+  const bars = Array.from(root.querySelectorAll(".bar i"));
+  bars.forEach((el) => { el.style.transition = "none"; });
+  // Фаза 1: случайные значения, 3 скачка по 250 мс.
+  let tick = 0;
+  const jump = setInterval(() => {
+    bars.forEach((el) => {
+      el.style.width = (35 + Math.random() * 60).toFixed(0) + "%";
+    });
+    tick += 1;
+    if (tick >= 3) {
+      clearInterval(jump);
+      // Фаза 2: плавное оседание на финальные значения.
+      bars.forEach((el, i) => {
+        el.style.transition = "width .8s cubic-bezier(.2,.7,.2,1)";
+        setTimeout(() => { el.style.width = el.dataset.w; }, 100 + i * 90);
+      });
+    }
+  }, 250);
 }
 
 // После предпросмотра: показать результат. Кнопка регистрации живёт под
 // «Показать результат» в форме (showGuestRegisterButton) — центральное окно
-//-дубль убрано по решению владельца.
+//-дубль убрано по решению владельца. Под результатом — тот же блок
+// «что откроется после регистрации»: человек только что увидел профиль и
+// теперь видит, ради чего регистрироваться.
 function renderGuestResult(prof) {
   state.profile = prof;
   state.guestProfile = prof;
@@ -432,6 +800,10 @@ function renderGuestResult(prof) {
     body.id = "guestResultBody";
     box.append(body);
     renderProfile(prof, body, true);
+    const locks = document.createElement("div");
+    locks.className = "card";
+    locks.innerHTML = guestLocksHtml();
+    box.append(locks);
   }
 }
 

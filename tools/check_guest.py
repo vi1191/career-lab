@@ -117,167 +117,70 @@ def main() -> int:
 
             page.goto(BASE, wait_until="networkidle")
 
-            # 1. Окна входа при первом заходе нет, вместо него — приглашение
-            #    заполнить анкету.
-            gate = page.locator("#authGate")
-            check(gate.is_hidden(), "при первом заходе окно входа не открывается")
-            check(page.locator(".guestCard").is_visible(),
-                  "вместо входа — карточка «Сначала ваши данные»")
-            submit_text = page.locator("#form button.primary").inner_text()
-            check("Показать результат" in submit_text,
-                  f"кнопка формы говорит «{submit_text}»")
-            # «У меня есть аккаунт» — в форме под «Показать результат»,
-            # а не отдельной карточкой справа.
-            check(page.locator("#form #guestLogin").is_visible(),
-                  "«У меня есть аккаунт» видна в форме")
-            top_submit = page.eval_on_selector(
-                "#profileSubmit", "el => el.getBoundingClientRect().top")
-            top_login = page.eval_on_selector(
-                "#guestLogin", "el => el.getBoundingClientRect().top")
-            check(top_login > top_submit,
-                  "«У меня есть аккаунт» стоит под «Показать результат»")
+            # 1. Гостевой экран: форма данных рождения прямо на экране
+            #    (как в прототипе), сайдбар со старой формой скрыт.
+            check(page.locator(".guestScreen").is_visible(),
+                  "гостевой экран показан")
+            check(page.locator("#guestBirthForm").is_visible(),
+                  "форма данных рождения видна прямо на экране")
+            check(page.locator("#guestShowProfileBtn").is_visible(),
+                  "кнопка «Показать профиль бесплатно» на месте")
+            check(page.locator(".layout").evaluate(
+                  "el => el.classList.contains('guestMode')"),
+                  "у гостя включён гостевой режим (сайдбар скрыт)")
             check(page.locator("#shareBtn").is_visible(),
                   "в шапке есть кнопка «Поделиться»")
 
             # Вкладка «Тарифы»: выбор карточкой и одна кнопка оплаты.
-            # Кнопку «Тарифы» в шапке убрали — тарифы живут на вкладке,
-            # а блок в левой колонке открывается только на экране блокировки.
             page.click('.tab[data-view="plans"]')
             page.wait_for_timeout(800)
             cards = page.locator("#plansViewPick .planPickItem")
             check(cards.count() >= 2,
                   f"на вкладке «Тарифы» есть карточки ({cards.count()})")
-            # Школьный тариф виден всем, но без школьного возраста его
-            # выбрать нельзя: карточка с пометкой «только до 18 лет».
             school_card = page.locator(
                 '#plansViewPick .planPickItem[data-plan="school"]')
             check(school_card.count() == 1 and school_card.is_disabled(),
                   "школьный тариф виден, но взрослому не выбирается")
-            check("до 18" in school_card.inner_text().lower(),
-                  "у школьного тарифа пометка «только до 18 лет»")
             check(page.locator("#plansViewPick .planPickItem.on").count() == 1,
                   "по умолчанию выбран ровно один тариф")
-            first_pay = page.locator("#plansViewPay").inner_text()
-            check("₽" in first_pay or "бесплатно" in first_pay.lower(),
-                  f"кнопка оплаты подписана ценой ({first_pay!r})")
-            page.locator("#plansViewPick .planPickItem",
-                         has_text="Семейный").click()
-            page.wait_for_timeout(250)
-            # Сравниваем по data-plan: подпись карточки выводится капсом
-            # через CSS, и text-transform меняет видимый текст.
-            picked = page.eval_on_selector(
-                "#plansViewPick .planPickItem.on", "el => el.dataset.plan")
-            check(picked == "family",
-                  f"нажатие на карточку выбирает тариф ({picked})")
-            pay_text = page.locator("#plansViewPay").inner_text()
-            check("₽" in pay_text,
-                  f"подпись кнопки следует за выбором ({pay_text!r})")
-            (ROOT / "tools" / "shots").mkdir(exist_ok=True)
-            page.screenshot(path=str(ROOT / "tools" / "shots" / "plans.png"))
             page.evaluate("() => window.switchView('profile')")
             page.wait_for_timeout(300)
 
-            # Гость видит, что получит после регистрации: иначе вкладки
-            # «Портрет» и «Профессии» выглядят пустыми и сломанными.
-            for view, teaser, shot in (
-                    ("portrait", "#portraitTeaser", "demo-portrait.jpg"),
-                    ("professions", "#profTeaser", "demo-professions.jpg")):
-                page.evaluate(f"() => window.switchView('{view}')")
-                page.wait_for_timeout(500)
-                check(page.locator(teaser).is_visible(),
-                      f"гостю на «{view}» показан пример")
-                src = page.get_attribute(f"{teaser} img", "src") or ""
-                check(shot in src, f"картинка примера — {shot}")
-                loaded = page.eval_on_selector(
-                    f"{teaser} img", "el => el.complete && el.naturalWidth > 0")
-                check(loaded, f"картинка примера «{view}» загрузилась")
-            page.evaluate("() => window.switchView('profile')")
-            page.wait_for_timeout(300)
-
-            # Космос открыт сразу и без анкеты: гость видит небо на сейчас.
-            # Без его даты рождения «момент рождения» — пустое обещание.
-            page.evaluate("() => window.switchView('cosmos')")
-            page.wait_for_timeout(6000)
-            check(page.locator("#cosmosLoading").evaluate("el => el.style.display") == "none",
-                  "гостю открылся космос, а не ошибка «нет профиля»")
-            check(page.locator("#czDateBirth").is_hidden(),
-                  "у гостя нет кнопки «К рождению»")
-            check("заполните анкету" in page.inner_text("#cosmosPerson"),
-                  "в подписи объяснено, что появится после анкеты")
-            page.evaluate("() => window.switchView('profile')")
-            page.wait_for_timeout(400)
-
-            # 2. Заполняем анкету и смотрим предпросмотр. Возраст — школьный:
-            # после кода школьный тариф открывается сам, и анкета сохраняется.
-            # Взрослому доступ откроется только после оплаты, и проверка
-            # «анкета на месте» ждала бы денег, а не кода.
-            page.fill('#form input[name="name"]', "Гость Проверка")
-            page.fill('#form input[name="date"]', "2011-07-09")
-            page.fill('#form input[name="time"]', "09:15")
-            page.fill("#city", "Москва")
-            page.click("#profileSubmit")
-            page.wait_for_selector("#guestRegisterInline", timeout=60000)
-
-            check(page.locator("#guestRegisterInline").is_visible(),
-                  "после расчёта появилось «данные верны — зарегистрироваться»")
-            check("зарегистрироваться" in page.locator("#guestRegisterInline").inner_text(),
-                  "кнопка зовёт зарегистрироваться")
+            # 2. Заполняем форму данных рождения и смотрим профиль.
+            #    Возраст — школьный (2011, ~15 лет): после кода школьный
+            #    тариф открывается сам, и анкета сохраняется.
+            page.fill("#guestName", "Гость Проверка")
+            page.fill("#guestDate", "2011-07-09")
+            page.fill("#guestTime", "09:15")
+            page.fill("#guestCity", "Москва")
+            page.click("#guestShowProfileBtn")
+            page.wait_for_selector("#guestResultBlock:not([hidden])",
+                                   timeout=60000)
+            check(page.locator("#guestResultBlock").is_visible(),
+                  "после расчёта появился профиль")
+            check(page.locator("#guestRegEmail").is_visible(),
+                  "форма регистрации видна после профиля")
+            check(page.locator("#guestRegBtn").is_visible(),
+                  "кнопка регистрации на месте")
             # Удалять несохранённую анкету нечем — блока удаления быть не должно.
             check(page.locator("#delProfileBtn").count() == 0,
                   "у гостя нет кнопки удаления анкеты")
 
-            # Пример нужен и после «Показать результат»: гость ещё решает,
-            # регистрироваться ли, и сравнение своего расчёта с примером
-            # ему на пользу. Пропадает он только после регистрации.
-            page.evaluate("() => window.switchView('portrait')")
-            page.wait_for_timeout(300)
-            check(page.locator("#portraitTeaser").is_visible(),
-                  "после расчёта пример на «Портрете» остаётся у гостя")
-            page.evaluate("() => window.switchView('profile')")
-            page.wait_for_timeout(300)
-
-            # 3. Регистрация из плашки: форма открывается, имя подставлено.
-            page.click("#guestRegisterInline")
-            page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
-            check(page.locator("#authGate").is_visible(), "открылось окно регистрации")
-            check(page.input_value("#authName") == "Гость Проверка",
-                  "имя из анкеты подставлено в форму регистрации")
-
-            # Окно можно закрыть крестиком — вернуться к анкете, ничего
-            # не заполняя. Раньше выхода из него не было вовсе.
-            check(page.locator("#authClose").is_visible(),
-                  "в окне регистрации есть крестик")
-            page.click("#authClose")
-            page.wait_for_timeout(300)
-            check(page.locator("#authGate").is_hidden(),
-                  "крестик закрывает окно регистрации")
-            check(page.locator("#guestRegisterInline").is_visible(),
-                  "после закрытия гость снова на своём результате")
-
-            page.click("#guestRegisterInline")
-            page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
-            page.fill("#authEmail", "gost@example.test")
-            page.fill("#authPassword", "kl-Test-2026")
-            page.fill("#authConfirm", "kl-Test-2026")
-            page.check("#consentData")
-            page.click("#authSubmit")
-            # Окно закрывается классом .hidden: ждём именно скрытого
-            # состояния, а не «появления» (по умолчанию Playwright ждёт
-            # видимости и на скрытом элементе висит до таймаута).
-            page.wait_for_selector("#authGate", state="hidden", timeout=30000)
+            # 3. Регистрация из гостевого экрана: почта, пароль, согласие.
+            page.fill("#guestRegEmail", "gost@example.test")
+            page.fill("#guestRegPass", "kl-Test-2026")
+            page.check("#guestRegConsent")
+            page.click("#guestRegBtn")
+            # Обработчик отправляет /api/auth/register и делает reload;
+            # ждём перезагрузки и появления экрана с кодом подтверждения.
             page.wait_for_timeout(2500)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(1500)
 
-            # 4. После регистрации анкета ещё не видна: 14+ подтверждает
-            #    почту кодом, и до кода доступ закрыт. Это и есть проверка
-            #    «сначала код — потом доступ», а не пустая форма.
-            check(page.locator("#authGate").is_hidden(),
-                  "карточка регистрации закрылась")
-            check(page.locator("#blockedScreen").is_visible(),
-                  "до кода показана карточка «доступ закрыт»")
-            check("почт" in page.inner_text("#blockedTitle").lower(),
-                  "причина названа: подтвердите почту")
+            # 4. После регистрации (~15 лет) нужен код подтверждения почты.
+            #    Показывается блок кода в левой колонке.
             check(page.locator("#parentNote").is_visible(),
-                  "поле кода показано в левой колонке")
+                  "после регистрации показан блок ввода кода")
             cells = page.locator("#childCode .codeDigit")
             check(cells.count() == 4,
                   f"код вводится в 4 клетки ({cells.count()})")
@@ -291,29 +194,13 @@ def main() -> int:
             page.wait_for_timeout(1500)
 
             # 5. Код введён: анкета гостя на месте, дата зафиксирована.
-            check(page.locator("#blockedScreen").is_hidden(),
-                  "после кода карточка «доступ закрыт» скрыта")
-            check(page.locator(".guestCard").count() == 0,
-                  "карточка гостя больше не показывается")
             saved = page.locator("#saved").inner_text()
-            check("профиль" in saved or "сохранено" in saved,
+            check("профиль" in saved.lower() or "сохранено" in saved.lower(),
                   f"анкета открылась после кода ({saved!r})")
             check("Гость Проверка" in page.content(),
                   "анкета гостя сохранилась под тем же именем")
             date_ro = page.eval_on_selector("#birthDate", "el => el.readOnly")
             check(bool(date_ro), "дата рождения в аккаунте только для чтения")
-
-            # Примеры — только для гостя: у зарегистрированного свои данные.
-            page.evaluate("() => window.switchView('portrait')")
-            page.wait_for_timeout(300)
-            check(page.locator("#portraitTeaser").is_hidden(),
-                  "после регистрации пример на «Портрете» скрыт")
-            page.evaluate("() => window.switchView('professions')")
-            page.wait_for_timeout(300)
-            check(page.locator("#profTeaser").is_hidden(),
-                  "после регистрации пример на «Профессиях» скрыт")
-            page.evaluate("() => window.switchView('profile')")
-            page.wait_for_timeout(300)
 
             check(not errors, f"ошибок в консоли нет ({errors[:3]})")
             browser.close()

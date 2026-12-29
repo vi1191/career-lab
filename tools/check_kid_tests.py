@@ -1,10 +1,13 @@
-"""Проверка: школьник видит школьные тесты, в том числе после входа без перезагрузки.
+"""Проверка: школьник видит школьные тесты, в том числе после входа.
 
 Регрессия: возраст читался из несуществующего поля birth.year, поэтому
 isKid() всегда возвращал false и школьнику рисовался заголовок
 «Взрослый (18+ лет)». Плюс банк тестов грузился один раз при открытии
 страницы — если человек входил в модалке (без перезагрузки), у него
-оставался гостевой набор со взрослыми тестами.
+оставался гостевой набор со взрослыми тестами. Сейчас вход с гостевого
+экрана перезагружает страницу и банк грузится заново, но проверка
+остаётся: после входа школьнику по-прежнему должен показываться
+школьный набор.
 """
 from __future__ import annotations
 
@@ -167,14 +170,17 @@ def main() -> int:
                 "() => [...document.querySelectorAll('#testCards .testCard .t')]"
                 ".map((e) => e.textContent)")
             print("  карточки гостя:", guest_cards)
-            # 2. Входим в аккаунт ребёнка через форму — без перезагрузки,
-            #    как это делает человек. Гостевой банк при этом уже загружен.
-            page.click("#guestLogin")
+            # 2. Входим в аккаунт ребёнка через форму гостевого экрана —
+            #    как это делает человек. Вход перезагружает страницу, банк
+            #    тестов грузится заново уже для ребёнка.
+            page.click("#guestLoginLink")
             page.wait_for_timeout(400)
-            page.fill("#authEmail", EMAIL)
-            page.fill("#authPassword", PASSWORD)
-            page.click("#authSubmit")
+            page.fill("#guestLoginEmail", EMAIL)
+            page.fill("#guestLoginPass", PASSWORD)
+            page.click("#guestLoginBtn")
             page.wait_for_timeout(1500)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(800)
             page.evaluate("() => { const b = document.querySelector('[data-view=tests]');"
                           " if (b) b.click(); }")
             page.wait_for_timeout(1500)
@@ -197,12 +203,14 @@ def main() -> int:
             # Второй ребёнок: 7 лет. Заголовок и карточка — для 1–4 класса.
             page.click("#logoutBtn")
             page.wait_for_timeout(1500)
-            page.click("#guestLogin")
+            page.click("#guestLoginLink")
             page.wait_for_timeout(400)
-            page.fill("#authEmail", EMAIL_JUNIOR)
-            page.fill("#authPassword", PASSWORD)
-            page.click("#authSubmit")
+            page.fill("#guestLoginEmail", EMAIL_JUNIOR)
+            page.fill("#guestLoginPass", PASSWORD)
+            page.click("#guestLoginBtn")
             page.wait_for_timeout(1500)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(800)
             page.evaluate("() => { const b = document.querySelector('[data-view=tests]');"
                           " if (b) b.click(); }")
             page.wait_for_timeout(1500)

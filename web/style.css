@@ -10,6 +10,7 @@
   --warn: #fbbf24;
   --bad: #f87171;
   --violet: #a78bfa;
+  --gold: #ffd479;
 }
 
 * { box-sizing: border-box; }
@@ -114,6 +115,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 .layout.hide-sidebar { grid-template-columns: minmax(0, 1fr); }
 .layout.hide-sidebar .sidebar { display: none; }
 
+/* Гость видит только герой-экран: форма данных рождения прямо в нём, без
+   дублирующей панели слева. Сайдбар скрыт — как в прототипе страницы
+   регистрации. Ширина контейнера как в прототипе (.wrap: 1120px, поля 24px). */
+.layout.guestMode { grid-template-columns: minmax(0, 1fr); max-width: 1120px;
+                    padding: 0 24px; }
+.layout.guestMode .sidebar { display: none; }
+
 /* Блок удаления внизу «Профиля». Приглушён, чтобы не перетягивать внимание
    с результата, но остаётся заметным: это необратимое действие. */
 .dangerZone { border-color: rgba(248, 113, 113, .3); }
@@ -128,20 +136,20 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 
 /* -------------------------------------------------------- гость и подсказки */
 
-.guestCard h1, .guestCard h3 { margin-top: 0; }
+.guestScreen h1, .guestScreen h3 { margin-top: 0; }
 
 /* Первый экран гостя: крупно и коротко, в самую цель. Длинные абзацы
    мелким шрифтом дочитывали немногие (особенно школьники). */
-.guestCard .guestTitle {
-  margin: 0 0 10px; font-size: 21px; font-weight: 800;
+.guestScreen .guestTitle {
+  margin: 0 0 14px; font-size: 38px; font-weight: 800;
   text-transform: none; letter-spacing: 0; color: var(--text);
-  line-height: 1.25;
+  line-height: 1.16;
 }
 .guestLead {
-  margin: 0 0 10px; font-size: 16px; line-height: 1.5; color: var(--text);
+  margin: 0 0 10px; font-size: 16.5px; line-height: 1.55; color: var(--text);
 }
 .guestMore {
-  margin: 0 0 8px; font-size: 13px; line-height: 1.55; color: var(--muted);
+  margin: 0 0 20px; font-size: 13.5px; line-height: 1.6; color: var(--muted);
 }
 /* «Школьникам до 18 лет — бесплатно» — главная выгода для школьника,
    поэтому не серым текстом, а яркой пилюлей: фон, рамка и жирный шрифт —
@@ -169,6 +177,237 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 
 .guestBtns { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* ---------------------------------------------------------------- гость: герой
+   Первый экран гостя повторяет прототип страницы регистрации: слева текст и
+   кнопка к форме, справа солнечная система; ниже — карточки «что откроется
+   после регистрации». Стили перенесены из web/register-prototype.html. */
+.guestHero {
+  display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px;
+  align-items: center; padding: 30px 0 50px;
+}
+/* «Школьникам до 18 лет — всё бесплатно» — яркая зелёная пилюля (в
+   прототипе freePill), главное выгода для школьника. */
+.guestHero .freePill {
+  display: inline-block; margin: 0 0 16px; padding: 8px 16px;
+  font-size: 14px; font-weight: 800; color: var(--ok);
+  background: rgba(52, 211, 153, .12); border: 1.5px solid rgba(52, 211, 153, .45);
+  border-radius: 999px; box-shadow: 0 4px 16px rgba(52, 211, 153, .2);
+}
+/* Градиентная часть заголовка («совпадает с вами»). */
+.guestHero .guestTitle .grad {
+  background: linear-gradient(92deg, var(--accent), var(--violet));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.guestHero .microNote { font-size: 12.5px; color: var(--muted); margin: 14px 0 0; }
+.guestHero .microNote b { color: var(--text); }
+
+/* ---------- солнечная система ----------
+   Солнце в центре (пульсирует), 8 планет на орбитах. Стартовый угол каждой
+   планеты задан отрицательным animation-delay, чтобы анимация начиналась сразу
+   с нужной позиции без рывка: 2 планеты сверху (o1, o3), 2 снизу (o5, o7),
+   остальные по бокам. У Сатурна (o6) и Урана (o7) кольца, у Земли (o3) Луна. */
+.guestSolar {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  min-height: 420px;
+}
+.guestSolar .sun {
+  position: relative; width: 70px; height: 70px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff8dc, #ffd479 45%, #ff9d3d 75%, #e07b1f);
+  box-shadow: 0 0 40px 12px rgba(255, 212, 121, .6),
+              0 0 70px 25px rgba(255, 157, 61, .3);
+  animation: sunPulse 4s ease-in-out infinite;
+}
+@keyframes sunPulse {
+  0%, 100% { box-shadow: 0 0 40px 12px rgba(255, 212, 121, .6),
+                         0 0 70px 25px rgba(255, 157, 61, .3); }
+  50%      { box-shadow: 0 0 55px 18px rgba(255, 212, 121, .8),
+                         0 0 90px 35px rgba(255, 157, 61, .4); }
+}
+.guestSolar .orbit {
+  position: absolute; top: 50%; left: 50%;
+  border-radius: 50%;
+  animation: orbitSpin linear infinite;
+  pointer-events: none;
+}
+.guestSolar .orbit .planet {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--gold); box-shadow: 0 0 12px 3px rgba(255, 212, 121, .55);
+}
+.guestSolar .orbit.o1 { width: 110px; height: 110px; margin: -55px 0 0 -55px;
+                        animation-duration: 8s; animation-delay: -2s; }
+.guestSolar .orbit.o1 .planet { width: 6px; height: 6px; background: #94a3b8;
+    box-shadow: 0 0 8px 2px rgba(148, 163, 184, .7);
+    top: -3px; left: 50%; transform: translateX(-50%); }
+.guestSolar .orbit.o2 { width: 150px; height: 150px; margin: -75px 0 0 -75px;
+                        animation-duration: 12s; animation-delay: -9s; }
+.guestSolar .orbit.o2 .planet { width: 9px; height: 9px; background: #fbbf24;
+    box-shadow: 0 0 10px 3px rgba(251, 191, 36, .7);
+    top: -4.5px; left: 50%; transform: translateX(-50%); }
+.guestSolar .orbit.o3 { width: 190px; height: 190px; margin: -95px 0 0 -95px;
+                        animation-duration: 16s; animation-delay: -4s; }
+.guestSolar .orbit.o3 .planet { width: 10px; height: 10px; background: #60a5fa;
+    box-shadow: 0 0 12px 3px rgba(96, 165, 250, .7);
+    top: -5px; left: 50%; transform: translateX(-50%); }
+/* Луна вокруг Земли: вращается вокруг планеты. */
+.guestSolar .orbit.o3 .planet::after {
+  content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%;
+  background: #e2e8f0; box-shadow: 0 0 6px 1px rgba(226, 232, 240, .6);
+  top: -8px; left: 50%; transform: translateX(-50%);
+  animation: moonOrbit 3s linear infinite;
+}
+@keyframes moonOrbit { to { transform: translateX(-50%) rotate(360deg); } }
+.guestSolar .orbit.o4 { width: 230px; height: 230px; margin: -115px 0 0 -115px;
+                        animation-duration: 20s; animation-delay: -16s; }
+.guestSolar .orbit.o4 .planet { width: 8px; height: 8px; background: #f87171;
+    box-shadow: 0 0 10px 3px rgba(248, 113, 113, .7);
+    top: -4px; left: 50%; transform: translateX(-50%); }
+.guestSolar .orbit.o5 { width: 290px; height: 290px; margin: -145px 0 0 -145px;
+                        animation-duration: 28s; animation-delay: -7s; }
+.guestSolar .orbit.o5 .planet { width: 16px; height: 16px; background: #fb923c;
+    box-shadow: 0 0 14px 4px rgba(251, 146, 60, .7);
+    top: -8px; left: 50%; transform: translateX(-50%); }
+/* Сатурн: кольцо вокруг планеты. */
+.guestSolar .orbit.o6 { width: 350px; height: 350px; margin: -175px 0 0 -175px;
+                        animation-duration: 36s; animation-delay: -30s; }
+.guestSolar .orbit.o6 .planet { width: 14px; height: 14px; background: #fde047;
+    box-shadow: 0 0 12px 4px rgba(253, 224, 71, .7);
+    top: -7px; left: 50%; transform: translateX(-50%); }
+.guestSolar .orbit.o6 .planet::before {
+  content: ""; position: absolute; width: 24px; height: 8px; border-radius: 50%;
+  border: 2px solid rgba(253, 224, 71, .5);
+  top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-20deg);
+}
+/* Уран: кольцо вокруг планеты (горизонтальное). */
+.guestSolar .orbit.o7 { width: 410px; height: 410px; margin: -205px 0 0 -205px;
+                        animation-duration: 45s; animation-delay: -12s; }
+.guestSolar .orbit.o7 .planet { width: 11px; height: 11px; background: #a78bfa;
+    box-shadow: 0 0 10px 3px rgba(167, 139, 250, .7);
+    top: -5.5px; left: 50%; transform: translateX(-50%); }
+.guestSolar .orbit.o7 .planet::before {
+  content: ""; position: absolute; width: 20px; height: 6px; border-radius: 50%;
+  border: 1.5px solid rgba(167, 139, 250, .5);
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+}
+.guestSolar .orbit.o8 { width: 470px; height: 470px; margin: -235px 0 0 -235px;
+                        animation-duration: 55s; animation-delay: -42s; }
+.guestSolar .orbit.o8 .planet { width: 10px; height: 10px; background: #818cf8;
+    box-shadow: 0 0 10px 3px rgba(129, 140, 248, .7);
+    top: -5px; left: 50%; transform: translateX(-50%); }
+@keyframes orbitSpin { to { transform: rotate(360deg); } }
+.guestSolar .solarCaption {
+  position: absolute; bottom: 6px; left: 0; right: 0; text-align: center;
+  font-size: 11.5px; color: var(--muted); letter-spacing: .06em;
+}
+
+/* ---------- звёздный фон гостевого экрана ----------
+   Как в прототипе: фиксированный оверлей со звёздами (radial-gradient) и
+   мерцающими точками. Лежит позади контента, клики проходят насквозь. */
+.guestSky {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(1px 1px at 12% 22%, rgba(255,255,255,.9), transparent 55%),
+    radial-gradient(1.5px 1.5px at 28% 64%, rgba(255,255,255,.7), transparent 55%),
+    radial-gradient(1px 1px at 41% 15%, rgba(255,255,255,.8), transparent 55%),
+    radial-gradient(2px 2px at 55% 48%, rgba(255,212,121,.8), transparent 55%),
+    radial-gradient(1px 1px at 63% 27%, rgba(255,255,255,.7), transparent 55%),
+    radial-gradient(1.5px 1.5px at 74% 71%, rgba(255,255,255,.6), transparent 55%),
+    radial-gradient(1px 1px at 82% 18%, rgba(167,139,250,.8), transparent 55%),
+    radial-gradient(1px 1px at 90% 55%, rgba(255,255,255,.7), transparent 55%),
+    radial-gradient(1.5px 1.5px at 8% 78%, rgba(56,189,248,.7), transparent 55%),
+    radial-gradient(1px 1px at 35% 88%, rgba(255,255,255,.6), transparent 55%),
+    radial-gradient(1px 1px at 48% 35%, rgba(255,255,255,.5), transparent 55%),
+    radial-gradient(1px 1px at 95% 82%, rgba(255,255,255,.6), transparent 55%);
+}
+.guestSky::after {
+  content: ""; position: absolute; inset: 0;
+  background:
+    radial-gradient(900px 500px at 15% -10%, rgba(56,189,248,.12), transparent 60%),
+    radial-gradient(700px 400px at 95% 0%, rgba(167,139,250,.10), transparent 60%);
+}
+/* Мерцающие точки: три звезды с задержками, чтобы не мигали в унисон. */
+.twinkle {
+  position: fixed; z-index: 0; pointer-events: none;
+  width: 3px; height: 3px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 8px 2px rgba(255,255,255,.5);
+  animation: tw 3.2s ease-in-out infinite;
+}
+.twinkle.tw1 { top: 18%; left: 22%; }
+.twinkle.tw2 { top: 55%; left: 78%; animation-delay: 1.1s; }
+.twinkle.tw3 { top: 72%; left: 35%; animation-delay: 2.2s; }
+@keyframes tw { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+/* Гостевой экран без общей рамки: контент лежит прямо на фоне со звёздами,
+   как в прототипе. Рамками обведены только отдельные блоки (профиль,
+   регистрация, карточки-замки). */
+.guestScreen {
+  position: relative; z-index: 1;
+  padding: 0;
+}
+
+/* ---------- блок «так это выглядит в приложении» ----------
+   Снимки настоящих экранов. Как в прототипе: лёгкий наклон, тени, hover. */
+.guestShowcase { padding: 10px 0 50px; }
+.guestShowcase h2 { margin: 0 0 6px; font-size: 25px; font-weight: 800; }
+.guestShowcase .note {
+  margin: 0 0 26px; font-size: 13.5px; color: var(--muted); max-width: 640px;
+}
+.showcaseGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.showcaseCard {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px; overflow: hidden;
+  transform: rotate(-1.1deg);
+  transition: transform .3s, box-shadow .3s;
+  box-shadow: 0 14px 40px rgba(0,0,0,.4);
+}
+.showcaseCard:last-child { transform: rotate(1.1deg); }
+.showcaseCard:hover { transform: rotate(0) translateY(-4px); box-shadow: 0 22px 60px rgba(56,189,248,.15); }
+.showcaseCard img {
+  display: block; width: 100%; height: auto;
+  border-bottom: 1px solid var(--line);
+}
+.showcaseCard .cap { padding: 14px 16px; }
+.showcaseCard .cap h3 { margin: 0 0 4px; font-size: 15px; }
+.showcaseCard .cap p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+/* ---------- карточки «что откроется после регистрации» ---------- */
+.guestLocks { padding: 0 0 56px; }
+.guestLocks h3 { margin: 0 0 6px; font-size: 25px; font-weight: 800; }
+.guestLocks .note {
+  margin: 0 0 26px; font-size: 13.5px; color: var(--muted); max-width: 640px;
+}
+.lockGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.lockCard {
+  position: relative; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px; padding: 18px; overflow: hidden;
+}
+.lockCard .icon {
+  width: 42px; height: 42px; border-radius: 12px; display: flex;
+  align-items: center; justify-content: center; font-size: 19px;
+  background: rgba(56, 189, 248, .12); border: 1px solid rgba(56, 189, 248, .3);
+  margin-bottom: 12px;
+}
+.lockCard h3 { margin: 0 0 6px; font-size: 15px; }
+.lockCard p { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.lockCard .lockBadge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; font-size: 11.5px; font-weight: 700;
+  color: var(--gold); background: rgba(255, 212, 121, .10);
+  border: 1px solid rgba(255, 212, 121, .3); border-radius: 999px;
+}
+/* Затемнение при наведении: карточка «заперта», открыть можно только
+   зарегистрировавшись. */
+.lockCard .preview {
+  position: absolute; inset: 0; background: rgba(7, 11, 20, .88);
+  backdrop-filter: blur(3px); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px;
+  opacity: 0; transition: .25s; pointer-events: none;
+}
+.lockCard:hover .preview { opacity: 1; }
+.lockCard .preview .lockIcon { font-size: 26px; }
+.lockCard .preview .lockText {
+  font-size: 12px; color: var(--muted); text-align: center; padding: 0 12px;
+}
+
 /* Плашка после предпросмотра: «данные верны — сохраните их». Стоит над
    результатом, чтобы её нельзя было не заметить при чтении. */
 .guestSave {
@@ -180,6 +419,125 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 }
 
 .birthLocked { margin-top: 8px; }
+
+/* ---------- форма данных рождения в гостевом экране ----------
+   Блочная раскладка, как в прототипе: глобальное `form { display: flex }`
+   добавило бы gap между строками и кнопки, и форма стала бы выше. */
+.birthForm { margin: 0; display: block; }
+.birthForm .formRow {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;
+}
+.birthForm label {
+  display: flex; flex-direction: column; gap: 5px;
+  font-size: 12px; color: var(--muted);
+}
+.birthForm input {
+  font: inherit; font-size: 14px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; outline: none; width: 100%;
+}
+.birthForm input:focus { border-color: var(--accent); }
+
+/* ---------- карточка профиля с анимированными полосами ---------- */
+#guestResultBlock { margin-top: 4px; }
+#guestResultBlock .panelCard + .panelCard { margin-top: 14px; }
+/* Карточки гостевого экрана (профиль и формы входа/регистрации) лежат прямо
+   на звёздном фоне, как в прототипе: полупрозрачный фон и размытие, без
+   общей рамки-обёртки. Селектор по .guestScreen, потому что .panelCard есть
+   и в #guestResultBlock, и в форме входа #guestLoginForm. */
+.guestScreen .panelCard {
+  background: rgba(17, 26, 44, .86); border: 1px solid var(--line);
+  border-radius: 18px; padding: 18px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+#guestResultBlock .cap {
+  font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 12px;
+}
+#guestResultBlock .axisRow {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 10px;
+  align-items: center; margin-bottom: 9px; font-size: 12.5px;
+}
+#guestResultBlock .axisRow .val {
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+#guestResultBlock .bar {
+  grid-column: 1 / -1; height: 6px; border-radius: 4px;
+  background: rgba(148, 163, 184, .15); overflow: hidden;
+}
+#guestResultBlock .bar i {
+  display: block; height: 100%; border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent), var(--violet));
+  width: 0; transition: width 1s cubic-bezier(.2, .7, .2, 1);
+}
+#guestResultBlock .demoFoot {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 11.5px; color: var(--muted);
+}
+#guestResultBlock .demoFoot b { color: var(--accent); }
+
+/* ---------- форма регистрации в гостевом экране ---------- */
+.regForm h2 { margin: 0 0 6px; font-size: 20px; }
+.regForm .ctxLine {
+  display: inline-flex; gap: 8px; align-items: center;
+  margin: 0 0 12px; padding: 7px 12px;
+  background: rgba(52, 211, 153, .08); border: 1px solid rgba(52, 211, 153, .30);
+  border-radius: 10px; font-size: 12.5px;
+}
+.regForm .ctxLine .dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: 0 0 auto;
+}
+.regForm .why {
+  margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.55;
+}
+.regForm .why b { color: var(--text); }
+.regForm label {
+  display: flex; flex-direction: column; gap: 5px;
+  font-size: 12px; color: var(--muted);
+}
+.regForm input[type="email"], .regForm input[type="password"] {
+  font: inherit; font-size: 14px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; outline: none; width: 100%;
+}
+.regForm input:focus { border-color: var(--accent); }
+/* Чекбокс согласия: раскладка как в отрисованном прототипе — display,
+   направление и gap даёт правило .regForm label (колонка), здесь только
+   отступы; direction: row из класса .check в прототипе перебивается
+   более специфичным .regForm label, повторяем это же каскадом. */
+.regForm .check {
+  align-items: flex-start; margin: 4px 0 12px;
+}
+.regForm .check input[type="checkbox"] { width: auto; margin-top: 2px; }
+.regForm .check a { color: var(--accent); }
+.regForm .codeWarn {
+  margin-top: 12px; padding: 10px 13px; font-size: 12px; line-height: 1.5;
+  color: var(--muted); background: rgba(56, 189, 248, .07);
+  border: 1px solid rgba(56, 189, 248, .28); border-radius: 12px;
+}
+.regForm .codeWarn b { color: var(--text); }
+.regForm .trust {
+  display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px;
+}
+.regForm .trust span {
+  padding: 5px 12px; font-size: 11.5px; font-weight: 700;
+  color: var(--accent); background: rgba(56, 189, 248, .10);
+  border: 1px solid rgba(56, 189, 248, .30); border-radius: 999px;
+}
+
+/* ---------- ссылка «Уже есть аккаунт? Войти» и форма входа ---------- */
+.guestLoginLine {
+  font-size: 13px; color: var(--muted); margin: 14px 0 0;
+}
+.guestLoginLine a { color: var(--accent); text-decoration: none; }
+.guestLoginLine a:hover { text-decoration: underline; }
+.guestBackLine {
+  font-size: 12.5px; color: var(--muted); margin: 12px 0 0; text-align: center;
+}
+.guestBackLine a { color: var(--accent); text-decoration: none; }
+.guestBackLine a:hover { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- тост */
 
@@ -243,6 +601,17 @@ button {
 }
 
 button.primary { background: var(--accent); color: #04121f; margin-top: 3px; }
+/* Кнопки гостевого экрана крупнее, как в прототипе страницы регистрации:
+   больше отступы, скругление, тень. Не ломает остальные button.primary.
+   margin-top: 0 — в прототипе у кнопки его нет (3px глобального правила
+   давали бы лишние 3px высоты формы: у inline-block маржа не схлопывается). */
+.guestScreen button.primary {
+  border-radius: 12px; padding: 13px 22px; font-size: 15px; margin-top: 0;
+  box-shadow: 0 6px 24px rgba(56, 189, 248, .35);
+}
+.guestScreen button.primary:hover {
+  filter: brightness(1.08); transform: translateY(-1px);
+}
 /* «Компактная» главная кнопка — по размеру подписи, а не во всю ширину:
    во вкладке «Семья» кнопка «Добавить человека» во всю ширину блока
    перетягивала внимание с приглашения ребёнка. */
@@ -2545,6 +2914,30 @@ label.check input[type="checkbox"] {
      renderGuest; у зарегистрированного его нет, и форма остаётся сверху. */
   .layout.guestMode .content { order: 1; }
   .layout.guestMode .sidebar { order: 2; }
+
+  /* Гость на телефоне: солнечная система сверху (order: -1), под ней текст
+     и кнопка. Орбиты уменьшены, чтобы система влезла в ширину экрана.
+     Значения как в прототипе (media 860px). */
+  .guestHero { grid-template-columns: 1fr; gap: 20px; padding: 16px 0 34px; }
+  .guestHero .guestTitle { font-size: 29px; }
+  .guestSolar { order: -1; min-height: 260px; }
+  .guestSolar .sun { width: 40px; height: 40px; }
+  .guestSolar .orbit.o1 { width: 70px; height: 70px; margin: -35px 0 0 -35px; }
+  .guestSolar .orbit.o2 { width: 95px; height: 95px; margin: -47.5px 0 0 -47.5px; }
+  .guestSolar .orbit.o3 { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+  .guestSolar .orbit.o4 { width: 145px; height: 145px; margin: -72.5px 0 0 -72.5px; }
+  .guestSolar .orbit.o5 { width: 180px; height: 180px; margin: -90px 0 0 -90px; }
+  .guestSolar .orbit.o6 { width: 220px; height: 220px; margin: -110px 0 0 -110px; }
+  .guestSolar .orbit.o7 { width: 260px; height: 260px; margin: -130px 0 0 -130px; }
+  .guestSolar .orbit.o8 { width: 300px; height: 300px; margin: -150px 0 0 -150px; }
+  /* Скриншоты: одна колонка, наклон убирается — как в прототипе. */
+  .showcaseGrid { grid-template-columns: 1fr; gap: 18px; }
+  .showcaseCard, .showcaseCard:last-child { transform: none; }
+  /* Карточки «что откроется»: две в ряд на телефоне. */
+  .lockGrid { grid-template-columns: 1fr 1fr; }
+  /* Форма рождения: поля в одну колонку — как в прототипе. */
+  .birthForm .formRow { grid-template-columns: 1fr; }
+
   .sidebar {
     position: static;
     padding: 14px;
@@ -2581,6 +2974,14 @@ label.check input[type="checkbox"] {
      между краем экрана и шапкой. */
   .live { top: 56px; right: 8px; left: 8px; width: auto;
           max-height: calc(100vh - 68px); }
+}
+
+/* Карточки «что откроется» в одну колонку и заголовок мельче — как в
+   прототипе на очень узких экранах (media 520px). */
+@media (max-width: 520px) {
+  .lockGrid { grid-template-columns: 1fr; }
+  .guestHero .guestTitle { font-size: 26px; }
+  .guestHero .freePill { font-size: 13px; padding: 7px 14px; }
 }
 
 /* Совсем узкий экран: форма тоже в одну колонку. */

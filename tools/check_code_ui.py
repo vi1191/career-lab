@@ -93,16 +93,21 @@ def api(path: str, body=None, cookie: str = "", method: str = "GET"):
 
 
 def login(page, email: str, password: str):
-    """Вход через форму — как это делает человек, без подмены куки."""
+    """Вход через форму — как это делает человек, без подмены куки.
+
+    У гостя форма входа спрятана за ссылкой «Уже есть аккаунт? Войти»;
+    после успешного входа страница перезагружается.
+    """
     page.goto(BASE, wait_until="networkidle", timeout=60000)
     page.wait_for_timeout(800)
-    page.click("#guestLogin")
+    page.click("#guestLoginLink")
     page.wait_for_timeout(400)
-    page.fill("#authEmail", email)
-    page.fill("#authPassword", password)
-    page.click("#authSubmit")
+    page.fill("#guestLoginEmail", email)
+    page.fill("#guestLoginPass", password)
+    page.click("#guestLoginBtn")
+    page.wait_for_timeout(1500)
     page.wait_for_load_state("networkidle")
-    page.wait_for_timeout(1200)
+    page.wait_for_timeout(800)
 
 
 def codes_from_log(data_dir: str, email: str) -> dict:

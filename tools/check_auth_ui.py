@@ -86,72 +86,42 @@ def main():
             page.goto(BASE + "/", wait_until="domcontentloaded")
             page.wait_for_timeout(1200)
 
-            # Гость сначала видит приглашение заполнить анкету, а не экран
-            # входа: иначе человек не понимает, что получит, и уходит.
+            # Гость сначала видит гостевой экран с формой данных рождения,
+            # а не экран входа: иначе человек не понимает, что получит.
+            check(page.is_visible(".guestScreen"),
+                  "гостю показан гостевой экран")
             check(not page.is_visible("#authGate"),
                   "гостю не показывают экран входа сразу")
-            check(page.is_visible(".guestCard"),
-                  "гостю показано «Сначала ваши данные»")
+            check(page.is_visible("#guestBirthForm"),
+                  "форма данных рождения прямо на экране")
 
-            page.click("#guestLogin")
-            page.wait_for_timeout(400)
-            check(page.is_visible("#authGate"), "по кнопке открывается вход")
-            check(page.inner_text("#authTitle").strip() == "Вход",
-                  "заголовок «Вход»")
-            check(not page.is_visible("#authNameRow"),
-                  "поле имени скрыто во входе")
+            # Регистрация через гостевой экран: данные рождения → профиль →
+            # форма регистрации. Дата 1990 — взрослый, первый аккаунт станет
+            # владельцем (его проверяем ниже).
+            page.fill("#guestName", "Проверка")
+            page.fill("#guestDate", "1990-04-18")
+            page.fill("#guestTime", "10:30")
+            page.fill("#guestCity", "Москва")
+            page.click("#guestShowProfileBtn")
+            page.wait_for_selector("#guestResultBlock:not([hidden])",
+                                   timeout=60000)
+            check(page.is_visible("#guestRegEmail"),
+                  "после профиля видна форма регистрации")
+            check(page.is_visible("#guestRegBtn"),
+                  "кнопка регистрации на месте")
 
-            page.click("#authSwitch")
-            check(page.is_visible("#authNameRow"),
-                  "в режиме регистрации появилось поле имени")
-            check(page.inner_text("#authSubmit").strip() == "Создать аккаунт",
-                  "кнопка сменилась на «Создать аккаунт»")
-            check(not page.is_visible("#parentBlock"),
-                  "без даты рождения блок родителя не показывается")
-
-            # Дата рождения обязательна: по ней подбираются тесты, и с этого
-            # момента она зафиксирована в аккаунте. Поле — в карточке
-            # регистрации: анкета на это время скрыта (вход не окном поверх).
-            page.fill("#authBirth", "1990-04-18")
-            page.wait_for_timeout(200)
-            check(not page.is_visible("#parentBlock"),
-                  "взрослому блок родителя не показывается")
-            page.fill("#authBirth", "2016-04-18")
-            page.wait_for_timeout(200)
-            check(page.is_visible("#parentBlock"),
-                  "младше 14 блок родителя показывается сам")
-            why = page.inner_text("#parentWhy")
-            check("законный представитель" in why and "школьный тариф" in why,
-                  "в блоке объяснено, почему он появился")
-            # 14 и старше: согласие человек даёт сам (ч. 6 ст. 9 152-ФЗ),
-            # блок родителя не показывается.
-            page.fill("#authBirth", "2011-04-18")
-            page.wait_for_timeout(200)
-            check(not page.is_visible("#parentBlock"),
-                  "15-летнему блок родителя не показывается: согласие он даёт сам")
-            page.fill("#authBirth", "1990-04-18")
-            page.wait_for_timeout(200)
-
-            page.fill("#authEmail", "ui@test.ru")
-            page.fill("#authName", "Проверка")
-            page.fill("#authPassword", "koroleva-2026")
-            check(page.is_visible("#authConfirm"),
-                  "при регистрации видно поле «Повторите пароль»")
-            # Опечатка в повторе ловится до отправки: иначе человек узнал бы
-            # о ней только на первом входе, когда пароль уже не восстановить.
-            page.fill("#authConfirm", "koroleva-2027")
-            page.click("#authSubmit")
-            page.wait_for_timeout(300)
-            check("не совпадают" in page.inner_text("#authError"),
-                  "несовпадение паролей объяснено")
-            page.fill("#authConfirm", "koroleva-2026")
+            page.fill("#guestRegEmail", "ui@test.ru")
+            page.fill("#guestRegPass", "koroleva-2026")
             # Без согласия на обработку данных сервер регистрацию не делает.
-            page.check("#consentData")
-            page.click("#authSubmit")
-            page.wait_for_timeout(1800)
+            page.check("#guestRegConsent")
+            page.click("#guestRegBtn")
+            # Обработчик отправляет /api/auth/register и делает reload.
+            page.wait_for_timeout(2500)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(1000)
 
-            check(not page.is_visible("#authGate"),
-                  "после регистрации экран входа убран")
+            check(not page.is_visible(".guestScreen"),
+                  "после регистрации гостевой экран убран")
             check(page.is_visible("#account"), "в шапке появился аккаунт")
             check("ui@test.ru" in page.inner_text("#accountEmail"),
                   "в шапке видна почта")
@@ -192,29 +162,22 @@ def main():
             page.wait_for_timeout(400)
             check(not page.is_visible("#livePanel"), "панель закрывается")
 
-            # Создаём анкету через обычную форму. Дата уже стоит в аккаунте,
-            # поэтому поле только для чтения — менять её нельзя.
-            page.fill('#form input[name="name"]', "Тестовый Человек")
+            # После регистрации через гостевой экран анкета уже сохранена:
+            # данные рождения были введены до регистрации и не потерялись.
+            # Проверяем, что она появилась в списке, а форма заблокирована
+            # (анкета сохранена — менять её нельзя).
+            names = page.eval_on_selector_all(
+                "#who option", "els => els.map(e => e.textContent.trim())")
+            check(any("Проверка" in n for n in names),
+                  f"анкета из гостевого экрана сохранилась ({names})")
+            check(page.eval_on_selector('#form input[name="name"]',
+                                        "el => el.disabled"),
+                  "сохранённая анкета блокирует поля формы")
             check(page.eval_on_selector('#form input[name="date"]',
                                         "el => el.readOnly"),
                   "дата рождения в анкете только для чтения")
-            page.fill('#form input[name="time"]', "10:30")
-            page.fill("#city", "Москва")
-            page.click('#form button[type="submit"]')
-            page.wait_for_timeout(2500)
-
-            names = page.eval_on_selector_all(
-                "#who option", "els => els.map(e => e.textContent.trim())")
-            check(any("Тестовый" in n for n in names),
-                  f"новая анкета появилась в списке ({names})")
-            # После сохранения анкета не редактируется: кнопка «Сохранить
-            # профиль» спрятана, поля закрыты. Плашки и кнопки «Новая анкета»
-            # рядом с формой нет — следующий человек добавляется из «Семьи».
             check(page.locator("#profileSubmit").is_hidden(),
                   "после сохранения кнопка «Сохранить профиль» скрыта")
-            check(page.eval_on_selector('#form input[name="name"]',
-                                        "el => el.disabled"),
-                  "после сохранения поля анкеты заблокированы")
             check(page.locator("#formLockedNote").count() == 0,
                   "плашки «Анкета сохранена» в профиле нет")
             check(not page.is_visible("#newProfileBtn"),
@@ -252,11 +215,13 @@ def main():
             check(page.input_value('#form input[name="name"]') == "",
                   "«Добавить человека» очищает форму")
 
-            # Выход возвращает к приглашению заполнить анкету.
+            # Выход возвращает к гостевому экрану с формой данных рождения.
             page.click("#logoutBtn")
             page.wait_for_timeout(1800)
-            check(page.is_visible(".guestCard"),
-                  "после выхода снова «Сначала ваши данные»")
+            check(page.is_visible(".guestScreen"),
+                  "после выхода снова гостевой экран")
+            check(page.is_visible("#guestBirthForm"),
+                  "форма данных рождения снова на экране")
             check(not page.is_visible("#authGate"),
                   "после выхода экран входа сам не открывается")
 

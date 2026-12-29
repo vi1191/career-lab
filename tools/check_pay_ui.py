@@ -173,30 +173,32 @@ def main() -> int:
             page.goto(base, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(1200)
 
-            # 1. Гость заполняет анкету и смотрит результат.
-            page.fill('#form input[name="name"]', "Оплата Тест")
-            page.fill('#form input[name="date"]', "1990-05-01")
-            page.fill('#form input[name="time"]', "10:30")
-            page.fill("#city", "Москва")
-            page.click("#profileSubmit")
-            page.wait_for_selector("#guestRegisterInline", timeout=60000)
-            check(page.is_visible("#guestRegisterInline"),
-                  "гость получил результат и кнопку регистрации")
+            # 1. Гость заполняет данные рождения на гостевом экране и
+            #    смотрит результат.
+            page.fill("#guestName", "Оплата Тест")
+            page.fill("#guestDate", "1990-05-01")
+            page.fill("#guestTime", "10:30")
+            page.fill("#guestCity", "Москва")
+            page.click("#guestShowProfileBtn")
+            page.wait_for_selector("#guestResultBlock:not([hidden])", timeout=60000)
+            check(page.is_visible("#guestRegBtn"),
+                  "гость получил результат и форму регистрации")
 
-            # 2. Регистрация из плашки: имя и дата подставлены из анкеты.
-            page.click("#guestRegisterInline")
-            page.wait_for_selector("#authGate:not(.hidden)", timeout=8000)
-            check(page.input_value("#authName") == "Оплата Тест",
-                  "имя из анкеты подставлено в карточку регистрации")
-            check(page.input_value("#authBirth") == "1990-05-01",
-                  "дата рождения подставлена из анкеты")
-            page.fill("#authEmail", "oplata-ui@exam.test")
-            page.fill("#authPassword", "kl-Test-2026")
-            page.fill("#authConfirm", "kl-Test-2026")
-            page.check("#consentData")
-            page.click("#authSubmit")
-            page.wait_for_selector("#authGate", state="hidden", timeout=30000)
+            # 2. Регистрация с гостевого экрана: имя и дата рождения уходят
+            #    из данных рождения — видны строкой подтверждения.
+            ctx = page.inner_text("#guestCtxText")
+            check("Оплата Тест" in ctx,
+                  "имя из данных рождения перенесено в форму регистрации")
+            check("1990-05-01" in ctx,
+                  "дата рождения перенесена из данных рождения")
+            page.fill("#guestRegEmail", "oplata-ui@exam.test")
+            page.fill("#guestRegPass", "kl-Test-2026")
+            page.check("#guestRegConsent")
+            page.click("#guestRegBtn")
+            # Обработчик отправляет /api/auth/register и делает reload.
             page.wait_for_timeout(2500)
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(1000)
 
             # 3. Почта не подтверждена: доступ закрыт, код — в левой колонке.
             check(page.is_visible("#blockedScreen"),
@@ -292,11 +294,12 @@ def main() -> int:
                                     viewport={"width": 1400, "height": 1000})
             page.goto(base2, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(1200)
-            page.click("#guestLogin")
+            page.click("#guestLoginLink")
             page.wait_for_timeout(300)
-            page.fill("#authEmail", "otmena@exam.test")
-            page.fill("#authPassword", "kl-Test-2026")
-            page.click("#authSubmit")
+            page.fill("#guestLoginEmail", "otmena@exam.test")
+            page.fill("#guestLoginPass", "kl-Test-2026")
+            page.click("#guestLoginBtn")
+            page.wait_for_timeout(1500)
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1200)
 
@@ -353,11 +356,12 @@ def main() -> int:
                                     viewport={"width": 1400, "height": 1000})
             page.goto(base3, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(1200)
-            page.click("#guestLogin")
+            page.click("#guestLoginLink")
             page.wait_for_timeout(300)
-            page.fill("#authEmail", "istek@exam.test")
-            page.fill("#authPassword", "kl-Test-2026")
-            page.click("#authSubmit")
+            page.fill("#guestLoginEmail", "istek@exam.test")
+            page.fill("#guestLoginPass", "kl-Test-2026")
+            page.click("#guestLoginBtn")
+            page.wait_for_timeout(1500)
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1500)
 
