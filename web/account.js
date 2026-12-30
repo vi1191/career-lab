@@ -352,17 +352,6 @@ function paintGuestTabs() {
   }
 }
 
-// Звёздный фон гостевого экрана — как в прототипе страницы регистрации:
-// фиксированный оверлей со звёздами (radial-gradient) и мерцающими точками.
-// Лежит позади контента (z-index ниже), pointer-events: none — клики проходят.
-function guestSkyHtml() {
-  return `
-    <div class="guestSky" aria-hidden="true"></div>
-    <span class="twinkle tw1" aria-hidden="true"></span>
-    <span class="twinkle tw2" aria-hidden="true"></span>
-    <span class="twinkle tw3" aria-hidden="true"></span>`;
-}
-
 // Блок «Так это выглядит в приложении» — снимки настоящих экранов. Как в
 // прототипе: две колонки на десктопе, одна на мобильном, лёгкий наклон.
 function guestShowcaseHtml() {
@@ -448,7 +437,7 @@ function renderGuest() {
     // рождения прямо в правом экране (не в левой колонке), справа солнечная
     // система; ниже — «что откроется после регистрации». После отправки формы
     // она скрывается, появляется карточка профиля и форма регистрации.
-    box.innerHTML = `${guestSkyHtml()}<div class="guestScreen">
+    box.innerHTML = `<div class="guestScreen">
       <div class="guestHero">
         <div class="guestHeroText">
           <span class="freePill">Школьникам до 18 лет — всё бесплатно</span>

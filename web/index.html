@@ -11,7 +11,7 @@
 <link rel="icon" href="favicon.ico?v=__ASSET_V__" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=__ASSET_V__">
 <link rel="manifest" href="manifest.webmanifest?v=__ASSET_V__">
-<meta name="theme-color" content="#0a0f1c">
+<meta name="theme-color" content="#070b14">
 <link rel="canonical" href="__ORIGIN__">
 
 <!-- Превью ссылки в Telegram, VK, WhatsApp. Без этих строк мессенджер
@@ -72,6 +72,13 @@
 
 </head>
 <body>
+
+<!-- Звёздный фон: как на странице регистрации в прототипе. Фиксированный
+     оверлей позади контента (.appSky, z-index -1), виден и в подвале. -->
+<div class="appSky" aria-hidden="true"></div>
+<span class="twinkle tw1" aria-hidden="true"></span>
+<span class="twinkle tw2" aria-hidden="true"></span>
+<span class="twinkle tw3" aria-hidden="true"></span>
 
 <header class="topbar">
   <div class="brand"><img class="brandMark" src="img/logo-mark.png" alt="" width="39" height="18"> CAREER&nbsp;LAB</div>

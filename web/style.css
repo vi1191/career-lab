@@ -24,10 +24,8 @@ html, body {
 
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(900px 500px at 15% -10%, rgba(56, 189, 248, .10), transparent 60%),
-    radial-gradient(700px 400px at 95% 0%, rgba(167, 139, 250, .08), transparent 60%),
-    var(--bg);
+  /* Туманности даёт .appSky::after — один источник на все страницы. */
+  background: var(--bg);
 }
 
 code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: var(--accent); }
@@ -38,7 +36,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: 18px;
   padding: 10px 20px;
-  background: rgba(10, 15, 28, .86);
+  background: rgba(7, 11, 20, .86);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
@@ -207,6 +205,11 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
    с нужной позиции без рывка: 2 планеты сверху (o1, o3), 2 снизу (o5, o7),
    остальные по бокам. У Сатурна (o6) и Урана (o7) кольца, у Земли (o3) Луна. */
 .guestSolar {
+  /* Размеры орбит — переменные: в герое «Профиля» система уменьшается
+     множителем --os, на мобильном размеры заменяются в media-запросе. */
+  --os: 1;
+  --o1: 110px; --o2: 150px; --o3: 190px; --o4: 230px;
+  --o5: 290px; --o6: 350px; --o7: 410px; --o8: 470px;
   position: relative; display: flex; align-items: center; justify-content: center;
   min-height: 420px;
 }
@@ -233,17 +236,20 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   position: absolute; width: 10px; height: 10px; border-radius: 50%;
   background: var(--gold); box-shadow: 0 0 12px 3px rgba(255, 212, 121, .55);
 }
-.guestSolar .orbit.o1 { width: 110px; height: 110px; margin: -55px 0 0 -55px;
+.guestSolar .orbit.o1 { width: calc(var(--o1) * var(--os)); height: calc(var(--o1) * var(--os));
+                        margin: calc(var(--o1) * var(--os) / -2) 0 0 calc(var(--o1) * var(--os) / -2);
                         animation-duration: 8s; animation-delay: -2s; }
 .guestSolar .orbit.o1 .planet { width: 6px; height: 6px; background: #94a3b8;
     box-shadow: 0 0 8px 2px rgba(148, 163, 184, .7);
     top: -3px; left: 50%; transform: translateX(-50%); }
-.guestSolar .orbit.o2 { width: 150px; height: 150px; margin: -75px 0 0 -75px;
+.guestSolar .orbit.o2 { width: calc(var(--o2) * var(--os)); height: calc(var(--o2) * var(--os));
+                        margin: calc(var(--o2) * var(--os) / -2) 0 0 calc(var(--o2) * var(--os) / -2);
                         animation-duration: 12s; animation-delay: -9s; }
 .guestSolar .orbit.o2 .planet { width: 9px; height: 9px; background: #fbbf24;
     box-shadow: 0 0 10px 3px rgba(251, 191, 36, .7);
     top: -4.5px; left: 50%; transform: translateX(-50%); }
-.guestSolar .orbit.o3 { width: 190px; height: 190px; margin: -95px 0 0 -95px;
+.guestSolar .orbit.o3 { width: calc(var(--o3) * var(--os)); height: calc(var(--o3) * var(--os));
+                        margin: calc(var(--o3) * var(--os) / -2) 0 0 calc(var(--o3) * var(--os) / -2);
                         animation-duration: 16s; animation-delay: -4s; }
 .guestSolar .orbit.o3 .planet { width: 10px; height: 10px; background: #60a5fa;
     box-shadow: 0 0 12px 3px rgba(96, 165, 250, .7);
@@ -256,18 +262,21 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   animation: moonOrbit 3s linear infinite;
 }
 @keyframes moonOrbit { to { transform: translateX(-50%) rotate(360deg); } }
-.guestSolar .orbit.o4 { width: 230px; height: 230px; margin: -115px 0 0 -115px;
+.guestSolar .orbit.o4 { width: calc(var(--o4) * var(--os)); height: calc(var(--o4) * var(--os));
+                        margin: calc(var(--o4) * var(--os) / -2) 0 0 calc(var(--o4) * var(--os) / -2);
                         animation-duration: 20s; animation-delay: -16s; }
 .guestSolar .orbit.o4 .planet { width: 8px; height: 8px; background: #f87171;
     box-shadow: 0 0 10px 3px rgba(248, 113, 113, .7);
     top: -4px; left: 50%; transform: translateX(-50%); }
-.guestSolar .orbit.o5 { width: 290px; height: 290px; margin: -145px 0 0 -145px;
+.guestSolar .orbit.o5 { width: calc(var(--o5) * var(--os)); height: calc(var(--o5) * var(--os));
+                        margin: calc(var(--o5) * var(--os) / -2) 0 0 calc(var(--o5) * var(--os) / -2);
                         animation-duration: 28s; animation-delay: -7s; }
 .guestSolar .orbit.o5 .planet { width: 16px; height: 16px; background: #fb923c;
     box-shadow: 0 0 14px 4px rgba(251, 146, 60, .7);
     top: -8px; left: 50%; transform: translateX(-50%); }
 /* Сатурн: кольцо вокруг планеты. */
-.guestSolar .orbit.o6 { width: 350px; height: 350px; margin: -175px 0 0 -175px;
+.guestSolar .orbit.o6 { width: calc(var(--o6) * var(--os)); height: calc(var(--o6) * var(--os));
+                        margin: calc(var(--o6) * var(--os) / -2) 0 0 calc(var(--o6) * var(--os) / -2);
                         animation-duration: 36s; animation-delay: -30s; }
 .guestSolar .orbit.o6 .planet { width: 14px; height: 14px; background: #fde047;
     box-shadow: 0 0 12px 4px rgba(253, 224, 71, .7);
@@ -278,7 +287,8 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-20deg);
 }
 /* Уран: кольцо вокруг планеты (горизонтальное). */
-.guestSolar .orbit.o7 { width: 410px; height: 410px; margin: -205px 0 0 -205px;
+.guestSolar .orbit.o7 { width: calc(var(--o7) * var(--os)); height: calc(var(--o7) * var(--os));
+                        margin: calc(var(--o7) * var(--os) / -2) 0 0 calc(var(--o7) * var(--os) / -2);
                         animation-duration: 45s; animation-delay: -12s; }
 .guestSolar .orbit.o7 .planet { width: 11px; height: 11px; background: #a78bfa;
     box-shadow: 0 0 10px 3px rgba(167, 139, 250, .7);
@@ -288,7 +298,8 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   border: 1.5px solid rgba(167, 139, 250, .5);
   top: 50%; left: 50%; transform: translate(-50%, -50%);
 }
-.guestSolar .orbit.o8 { width: 470px; height: 470px; margin: -235px 0 0 -235px;
+.guestSolar .orbit.o8 { width: calc(var(--o8) * var(--os)); height: calc(var(--o8) * var(--os));
+                        margin: calc(var(--o8) * var(--os) / -2) 0 0 calc(var(--o8) * var(--os) / -2);
                         animation-duration: 55s; animation-delay: -42s; }
 .guestSolar .orbit.o8 .planet { width: 10px; height: 10px; background: #818cf8;
     box-shadow: 0 0 10px 3px rgba(129, 140, 248, .7);
@@ -299,11 +310,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   font-size: 11.5px; color: var(--muted); letter-spacing: .06em;
 }
 
-/* ---------- звёздный фон гостевого экрана ----------
-   Как в прототипе: фиксированный оверлей со звёздами (radial-gradient) и
-   мерцающими точками. Лежит позади контента, клики проходят насквозь. */
-.guestSky {
-  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+/* ---------- звёздный фон всего приложения ----------
+   Как в прототипе страницы регистрации: фиксированный оверлей со звёздами
+   (radial-gradient) и туманности, мерцающие точки. Лежит позади контента
+   (z-index -1: под карточками и подвалом, но над фоном страницы), клики
+   проходят насквозь. Разметка — в index.html и на статических страницах. */
+.appSky {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
     radial-gradient(1px 1px at 12% 22%, rgba(255,255,255,.9), transparent 55%),
     radial-gradient(1.5px 1.5px at 28% 64%, rgba(255,255,255,.7), transparent 55%),
@@ -318,7 +331,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
     radial-gradient(1px 1px at 48% 35%, rgba(255,255,255,.5), transparent 55%),
     radial-gradient(1px 1px at 95% 82%, rgba(255,255,255,.6), transparent 55%);
 }
-.guestSky::after {
+.appSky::after {
   content: ""; position: absolute; inset: 0;
   background:
     radial-gradient(900px 500px at 15% -10%, rgba(56,189,248,.12), transparent 60%),
@@ -326,7 +339,7 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 }
 /* Мерцающие точки: три звезды с задержками, чтобы не мигали в унисон. */
 .twinkle {
-  position: fixed; z-index: 0; pointer-events: none;
+  position: fixed; z-index: -1; pointer-events: none;
   width: 3px; height: 3px; border-radius: 50%;
   background: #fff; box-shadow: 0 0 8px 2px rgba(255,255,255,.5);
   animation: tw 3.2s ease-in-out infinite;
@@ -335,6 +348,10 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 .twinkle.tw2 { top: 55%; left: 78%; animation-delay: 1.1s; }
 .twinkle.tw3 { top: 72%; left: 35%; animation-delay: 2.2s; }
 @keyframes tw { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+/* Вкладка «Портрет»: её ведёт другой ИИ, экран оставляем как есть — без
+   звёздного фона. Класс ставит paintView() в app.js. */
+body.no-sky .appSky, body.no-sky .twinkle { display: none; }
 
 /* Гостевой экран без общей рамки: контент лежит прямо на фоне со звёздами,
    как в прототипе. Рамками обведены только отдельные блоки (профиль,
@@ -706,6 +723,17 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
   border-radius: 16px; padding: 17px 19px;
 }
 
+/* Вкладка «Профиль» — в стиле страницы регистрации: карточки и боковая
+   панель лежат прямо на звёздном фоне — полупрозрачный фон и размытие,
+   как .panelCard гостевого экрана. */
+#view-profile .card, .sidebar {
+  background: rgba(17, 26, 44, .86);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+
 .card > h3 {
   margin: 0 0 13px; font-size: 12px; text-transform: uppercase;
   letter-spacing: .1em; color: var(--muted);
@@ -724,11 +752,17 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 /* -------------------------------------------------------------- hero */
 
 .hero {
-  display: flex; gap: 20px; align-items: center; flex-wrap: wrap;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px;
+  align-items: center;
   background:
     radial-gradient(500px 200px at 0% 0%, rgba(56, 189, 248, .12), transparent 70%),
     var(--panel);
 }
+/* Левая часть героя: имя, подпись и кружок согласованности в одну строку. */
+.heroMain { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; min-width: 0; }
+/* Солнечная система в герое «Профиля»: та же, что на регистрации, но
+   уменьшенная (--os), чтобы влезала в правую колонку карточки. */
+.heroSolar .guestSolar { --os: .62; min-height: 300px; }
 
 .hero-name { font-size: 29px; font-weight: 800; line-height: 1.15; }
 .hero-sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
@@ -2920,16 +2954,13 @@ label.check input[type="checkbox"] {
      Значения как в прототипе (media 860px). */
   .guestHero { grid-template-columns: 1fr; gap: 20px; padding: 16px 0 34px; }
   .guestHero .guestTitle { font-size: 29px; }
-  .guestSolar { order: -1; min-height: 260px; }
+  .guestSolar { order: -1; min-height: 260px;
+                --o1: 70px; --o2: 95px; --o3: 120px; --o4: 145px;
+                --o5: 180px; --o6: 220px; --o7: 260px; --o8: 300px; }
   .guestSolar .sun { width: 40px; height: 40px; }
-  .guestSolar .orbit.o1 { width: 70px; height: 70px; margin: -35px 0 0 -35px; }
-  .guestSolar .orbit.o2 { width: 95px; height: 95px; margin: -47.5px 0 0 -47.5px; }
-  .guestSolar .orbit.o3 { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
-  .guestSolar .orbit.o4 { width: 145px; height: 145px; margin: -72.5px 0 0 -72.5px; }
-  .guestSolar .orbit.o5 { width: 180px; height: 180px; margin: -90px 0 0 -90px; }
-  .guestSolar .orbit.o6 { width: 220px; height: 220px; margin: -110px 0 0 -110px; }
-  .guestSolar .orbit.o7 { width: 260px; height: 260px; margin: -130px 0 0 -130px; }
-  .guestSolar .orbit.o8 { width: 300px; height: 300px; margin: -150px 0 0 -150px; }
+  /* Герой «Профиля» на телефоне: система под текстом. */
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .heroSolar .guestSolar { min-height: 260px; }
   /* Скриншоты: одна колонка, наклон убирается — как в прототипе. */
   .showcaseGrid { grid-template-columns: 1fr; gap: 18px; }
   .showcaseCard, .showcaseCard:last-child { transform: none; }

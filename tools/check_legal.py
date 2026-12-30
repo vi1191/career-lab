@@ -78,7 +78,7 @@ def post(path: str, body: dict) -> tuple[int, dict]:
 def raw(path: str, cookie: str = "") -> tuple[int, dict, bytes]:
     """GET, который отдаёт байты и заголовки: для файлов выгрузки.
 
-    Текстовый get() тут не годится: Word и Excel — это ZIP, а не текст.
+    Текстовый get() тут не годится: страницы печати и Excel — не текст.
     """
     headers = {"Cookie": cookie} if cookie else {}
     req = urllib.request.Request(BASE + path, headers=headers)
@@ -308,7 +308,7 @@ def main():
         code, _, after = get("/api/profiles")
         check(code == 401, f"гость не видит список анкет (код {code})")
 
-        # Выгрузка разбора: Word и Excel вместо непонятного JSON.
+        # Выгрузка разбора: страница для печати и Excel вместо JSON.
         code, _, jar = call("/api/auth/register", {
             "email": "vygruzka@example.test", "password": "kl-Test-2026",
             "name": "Выгрузка", "birth_date": "1988-02-03",
@@ -321,8 +321,8 @@ def main():
         pid = (prof_body or {}).get("id")
         check(code == 200 and pid, f"анкета создана для выгрузки (код {code})")
         if pid:
-            for fmt, needle in (("docx", "wordprocessingml"),
-                                ("xlsx", "sheetml")):
+            for fmt, (needle, zipish) in (("full", ("text/html", False)),
+                                          ("xlsx", ("sheetml", True))):
                 code, headers, blob = raw(
                     f"/api/profiles/{pid}/export?fmt={fmt}", cookie=jar)
                 ctype = (headers.get("Content-Type") or "").lower()
@@ -330,7 +330,8 @@ def main():
                 check(code == 200, f"выгрузка {fmt} отвечает 200 (код {code})")
                 check(needle in ctype,
                       f"выгрузка {fmt} отдаёт нужный тип ({ctype or '—'})")
-                check(blob[:2] == b"PK", f"выгрузка {fmt} — это ZIP-контейнер")
+                check((blob[:2] == b"PK") is zipish,
+                      f"выгрузка {fmt}: контейнер по формату")
                 check("filename*=UTF-8" in disp,
                       f"выгрузка {fmt} отдаёт имя файла по-русски")
             code, _, _ = raw(f"/api/profiles/{pid}/export?fmt=zip", cookie=jar)

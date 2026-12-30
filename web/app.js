@@ -399,7 +399,10 @@ function renderHero(p) {
     `<span>${p.confidence}</span></div>
      <div class="gauge-cap">согласованность<br>слоёв данных</div>`;
 
-  el.append(left, gauge);
+  const main = document.createElement("div");
+  main.className = "heroMain";
+  main.append(left, gauge);
+  el.appendChild(main);
 
   // Одна строка без подписи «Вывод:»: слово дублировало заголовок рядом с
   // кружком и добавляло лишнее чтение. Чипы осей убраны: сильные черты уже
@@ -409,7 +412,16 @@ function renderHero(p) {
   v.className = "verdict";
   v.style.flexBasis = "100%";
   v.textContent = p.verdict || "";
-  el.appendChild(v);
+  main.appendChild(v);
+
+  // Солнечная система справа: анимация планет живёт только на двух местах —
+  // страница регистрации (гость) и вкладка «Профиль» после регистрации.
+  // Тот же блок, что в гостевом герое (guestSolarHtml в account.js).
+  const solar = document.createElement("div");
+  solar.className = "heroSolar";
+  solar.setAttribute("aria-hidden", "true");
+  solar.innerHTML = window.guestSolarHtml ? window.guestSolarHtml() : "";
+  el.appendChild(solar);
   return el;
 }
 
@@ -585,7 +597,7 @@ function renderMatrix(matrix, rd) {
   el.appendChild(about);
 
   // Вывод приходит с сервера (core/readings.py) — тот же текст печатается
-  // в Word, поэтому здесь его не пересказываем своими словами.
+  // в выгрузке, поэтому здесь его не пересказываем своими словами.
   if (rd) {
     const read = document.createElement("div");
     read.className = "blockRead";
@@ -630,7 +642,7 @@ function renderSky(p) {
 
   // Вывод сверху — до таблицы: человек сначала читает, что это значит для
   // него, и только потом смотрит градусы. Текст серверный (core/readings.py)
-  // — тот же, что в Word.
+  // — тот же, что в выгрузке.
   if (rd) {
     const read = document.createElement("div");
     read.className = "blockRead";
@@ -788,7 +800,7 @@ function renderName(n, rd) {
   el.appendChild(top);
 
   // Вывод по имени: что оно значит и что говорит его число. Тот же текст
-  // печатается в Word (core/readings.py), поэтому не пересказываем.
+  // печатается в выгрузке (core/readings.py), поэтому не пересказываем.
   if (rd) {
     const read = document.createElement("div");
     read.className = "blockRead";
@@ -1007,25 +1019,26 @@ function renderProfile(p, container, guest) {
 function renderDanger() {
   const sec = document.createElement("section");
   sec.className = "card dangerZone";
-  // Оставлены только Word и удаление аккаунта: Excel и «перенос» были
+  // Оставлены только выгрузка и удаление аккаунта: Excel и «перенос» были
   // служебными, а удаление анкеты дублировало удаление аккаунта и пугало.
   sec.innerHTML = `
     <h3>Данные и выгрузка</h3>
-    <p class="note">Скачайте разбор в Word — тот же текст, что на экране,
-       только его можно распечатать или показать родителям. Удаление аккаунта
+    <p class="note">Скачайте полный разбор — тот же текст, что на экране,
+       только его можно распечатать или показать родителям. Откроется
+       страницей, которая печатается через Ctrl+P. Удаление аккаунта
        убирает все анкеты сразу и гасит вход на всех устройствах.</p>
     <div class="exportBtns">
-      <button type="button" class="ghost" id="expDocx">Скачать Word</button>
+      <button type="button" class="ghost" id="expFull">Скачать полный разбор</button>
     </div>
     <div class="dangerBtns">
       <button type="button" class="danger" id="delAccountBtn">Удалить аккаунт</button>
     </div>`;
 
-  const ed = sec.querySelector("#expDocx");
+  const ed = sec.querySelector("#expFull");
   if (ed) {
     ed.onclick = () => {
       if (state.profileId) {
-        download(`/api/profiles/${state.profileId}/export?fmt=docx`);
+        download(`/api/profiles/${state.profileId}/export?fmt=full`);
       }
     };
   }
@@ -1261,13 +1274,13 @@ function renderPortrait(pt) {
     note.className = "muted";
     note.textContent = "Портрет на одной странице — короткая версия: "
       + "сильные стороны, шкалы тестов и оси; откроется страницей, которая "
-      + "печатается на одном листе A4 (Ctrl+P). Полный портрет — тот же "
-      + "текст, что выше, с разбором каждого раздела, в Word. Результаты "
-      + "тестов — отдельный файл с цифрами (оси и шкалы), если они нужны "
-      + "специалисту.";
+      + "печатается на одном листе A4 (Ctrl+P). Полный разбор — тот же "
+      + "текст, что выше, с разбором каждого раздела, тоже страницей для "
+      + "печати. Результаты тестов — отдельный файл с цифрами (оси и "
+      + "шкалы), если они нужны специалисту.";
     exp.appendChild(note);
     // Короткий портрет идёт первым: его берут чаще, и он короче. Полный
-    // портрет — рядом, но второй кнопкой, чтобы выбор был виден сразу.
+    // разбор — рядом, но второй кнопкой, чтобы выбор был виден сразу.
     const brief = document.createElement("button");
     brief.type = "button";
     brief.className = "ghost";
@@ -1279,14 +1292,13 @@ function renderPortrait(pt) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ghost";
-    btn.id = "ptExpDocx";
-    btn.textContent = "Скачать полный портрет";
+    btn.id = "ptExpFull";
+    btn.textContent = "Скачать полный разбор";
     btn.onclick = () => download(
-      `/api/profiles/${state.profileId}/export?fmt=docx`);
+      `/api/profiles/${state.profileId}/export?fmt=full`);
     exp.appendChild(btn);
-    // Цифры — отдельным файлом: портрет на одной странице и полный
-    // портрет — для чтения, а оси и шкалы нужны тому, кто показывает
-    // разбор специалисту.
+    // Цифры — отдельным файлом: короткий портрет и полный разбор — для
+    // чтения, а оси и шкалы нужны тому, кто показывает разбор специалисту.
     const testsBtn = document.createElement("button");
     testsBtn.type = "button";
     testsBtn.className = "ghost";
@@ -1938,9 +1950,9 @@ async function loadPeople() {
        </div>`;
     row.querySelector('[data-act="open"]').onclick = () => selectProfile(e.id);
     row.querySelector('[data-act="export"]').onclick = () => {
-      // По умолчанию Word: человек открывает его двойным щелчком,
-      // а не выбирает, чем открыть .json.
-      download(`/api/profiles/${e.id}/export?fmt=docx`);
+      // По умолчанию страница для печати: человек открывает её двойным
+      // щелчком в браузере и печатает, а не выбирает, чем открыть файл.
+      download(`/api/profiles/${e.id}/export?fmt=full`);
     };
     row.querySelector('[data-act="del"]').onclick = async () => {
       const ok = await askConfirm({
@@ -2345,6 +2357,9 @@ function paintView(name) {
     layout.classList.toggle("cosmos-mode", name === "cosmos");
     layout.classList.toggle("hide-sidebar", name !== "profile");
   }
+  // «Портрет» ведёт другой ИИ — его экран без звёздного фона; на остальных
+  // вкладках фон-звёзды видны (разметка .appSky во всех страницах).
+  document.body.classList.toggle("no-sky", name === "portrait");
   return true;
 }
 

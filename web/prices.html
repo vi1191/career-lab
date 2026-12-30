@@ -10,7 +10,7 @@
      адресами, иначе поисковики делят между собой рейтинг вместо того,
      чтобы его складывать. -->
 <link rel="canonical" href="__ORIGIN__prices">
-<meta name="theme-color" content="#0a0f1c">
+<meta name="theme-color" content="#070b14">
 
 <!-- Превью ссылки в Telegram, VK, WhatsApp: без этих строк мессенджер
      показывает голый адрес вместо картинки с названием. -->
@@ -72,6 +72,13 @@
 </head>
 <body>
 
+<!-- Звёздный фон: как на странице регистрации в прототипе. Фиксированный
+     оверлей позади контента (.appSky, z-index -1), виден и в подвале. -->
+<div class="appSky" aria-hidden="true"></div>
+<span class="twinkle tw1" aria-hidden="true"></span>
+<span class="twinkle tw2" aria-hidden="true"></span>
+<span class="twinkle tw3" aria-hidden="true"></span>
+
 <header class="topbar">
   <a class="brand" href="/"><span class="dot"></span> CAREER&nbsp;LAB</a>
   <nav class="tabs">
@@ -128,7 +135,7 @@
     <div class="priceSum">__PRICE_ADULT__</div>
     <div class="pricePeriod">за год</div>
     <p>Полный разбор: __PROF_COUNT__ с деревом роста, прогноз, выгрузка
-       разбора в Word и Excel, небо над местом рождения сколько угодно.
+       разбора для печати и в Excel, небо над местом рождения сколько угодно.
        Это __PERMONTH_ADULT__ в месяц.</p>
     <a class="priceBtn" href="/?plan=adult">Выбрать</a>
   </div>

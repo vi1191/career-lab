@@ -1,37 +1,26 @@
 # -*- coding: utf-8 -*-
-"""Выгрузка: Word, Excel и страницы печати A4.
+"""Выгрузка: страницы печати A4 и таблица Excel.
 
-Зачем. .docx — это ZIP с XML внутри, и его нечем проверить «на глаз»:
+Зачем. Раньше разбор уходил в .docx, и его проверяли как ZIP-пакет:
 Word не открывает файл с пропущенной связью или неподдерживаемым
-расширением, а пишет «документ повреждён» — и человек думает, что разбор
-пропал. Логотип в шапке добавляет ровно такие места, где ошибка видна
-только в Word: часть `word/media/logo.png`, пункт про `png` в
-`[Content_Types].xml`, связь `rId2` в `word/_rels/document.xml.rels` и
-`r:embed` внутри `document.xml`. Пропало любое — файл не откроется.
-
-Компактные выгрузки (портрет на одной странице и результаты тестов) —
-HTML-страницы печати: владелец утвердил макет с гладкими цветными
-полосами, а в Word полосы из символов (█) рендерятся ступенчатыми
-блоками. Их проверяют не как пакет, а как страницу: структура, данные
-из `portrait.build`, полосы и детерминизм.
+расширением, а пишет «документ повреждён». Теперь разбор — HTML-страница
+печати (решение владельца: в Word полосы из символов █ рендерятся
+ступенчатыми блоками, а утверждённый макет с гладкими полосами и двумя
+колонками воспроизводится там только таблицами с залитыми ячейками),
+поэтому проверяется страница, а не пакет. Excel остался ZIP с XML, и
+его проверка — пакетная.
 
 Проверяет:
-  1. пакет открывается, на месте все обязательные части;
-  2. каждый XML разбирается `xml.etree` (без этого Word молчит о битом
-     XML тем же «повреждено»);
-  3. каждая цель Relationship существует в пакете;
-  4. каждое расширение файла покрыто `[Content_Types].xml`;
-  5. каждый `r:embed` в `document.xml` объявлен в связях;
-  6. логотип: файл в пакете, `wp:inline` с положительными размерами и
-     уникальным `docPr id`;
-  7. текст сильных и слабых сторон берётся из `portrait.build` — свой
-     набор фраз в выгрузке держать нельзя, документ обязан говорить то
-     же, что сайт;
-  8. детерминизм: тот же профиль — тот же файл (подпись со временем
-     вырезается), иначе «тот же профиль — тот же документ» не выполняется;
-  9. кнопка «Скачать Word» есть в конце портрета;
- 10. страницы печати: полная HTML-страница с @page A4, знак и имя в
-     шапке, гладкие CSS-полосы вместо █, данные из расчёта, детерминизм.
+  1. Excel-пакет: обязательные части, разбор каждого XML, цели
+     Relationship, `[Content_Types].xml`;
+  2. страницы печати: полная HTML-страница с @page A4, знак и имя в
+     шапке, гладкие CSS-полосы вместо █, данные из `portrait.build`,
+     детерминизм;
+  3. короткий портрет короче полного минимум вдвое — иначе «одна
+     страница» на деле растянется на четыре;
+  4. полный разбор содержит все разделы портрета и приложение с цифрами
+     — свой набор фраз в выгрузке держать нельзя;
+  5. кнопки выгрузки в интерфейсе просят fmt=full/brief/tests.
 
 Запуск:
     python tools/check_export.py
@@ -58,16 +47,9 @@ from core.profile import build  # noqa: E402
 ADULT = {"name": "Сергей", "date": born_aged(41), "time": "14:30",
          "place": "Москва", "lat": 55.7558, "lon": 37.6173, "utc": 3}
 
-DOCX_PARTS = ("[Content_Types].xml", "_rels/.rels", "word/document.xml",
-              "word/_rels/document.xml.rels", "word/footer1.xml")
 XLSX_PARTS = ("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml",
               "xl/_rels/workbook.xml.rels", "xl/styles.xml",
               "xl/worksheets/sheet1.xml")
-
-# Подпись «Сформировано … 27.12.2026 14:03» — единственное, что меняется
-# от запуска к запуску намеренно.
-_STAMP_RE = re.compile(r"\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}")
-
 
 def _rels_of(z: zipfile.ZipFile, part: str) -> dict[str, str]:
     """Связи части: Id → Target (для `_rels/.rels` — корня пакета)."""
@@ -162,62 +144,88 @@ def _package(name: str, blob: bytes, parts: tuple[str, ...]) -> None:
           f"{name}: пункт про png объявлен ровно тогда, когда файл внутри")
 
 
-def check_docx(p: dict) -> None:
-    blob = exporter.to_docx(p)
-    check(len(blob) > 20000, f"docx собирается ({len(blob)} байт)")
-    _package("docx", blob, DOCX_PARTS)
+def _ru_date(iso: str) -> str:
+    """1991-04-11 -> 11 апреля 1991 (та же строка, что в шапке разбора)."""
+    months = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+              "августа", "сентября", "октября", "ноября", "декабря")
+    y, m, d = (str(iso).split("-") + ["0", "0", "0"])[:3]
+    return f"{int(d)} {months[int(m) - 1]} {int(y)}"
 
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        names = set(z.namelist())
-        doc = z.read("word/document.xml").decode("utf-8")
 
-        # Логотип: файл, связь и ссылка внутри документа.
-        check("word/media/logo.png" in names, "логотип лежит в пакете")
-        rels = _rels_of(z, "word/document.xml")
-        embeds = re.findall(r'r:embed="([^"]+)"', doc)
-        check(len(embeds) == 1, f"в документе одна картинка ({len(embeds)})")
-        check(all(e in rels for e in embeds),
-              "каждый r:embed объявлен в связях документа")
-        check(any(t == "word/media/logo.png" for t in rels.values()),
-              "связь ведёт на файл логотипа")
-        check('<wp:inline' in doc and '<a:blip' in doc,
-              "картинка собрана как wp:inline с a:blip")
-        sizes = re.findall(r'<wp:extent cx="(\d+)" cy="(\d+)"/>', doc)
-        check(bool(sizes) and all(int(a) > 0 and int(b) > 0 for a, b in sizes),
-              f"размеры логотипа заданы в EMU ({sizes})")
-        ids = re.findall(r'<wp:docPr id="(\d+)"', doc)
-        check(len(ids) == len(set(ids)),
-              f"docPr id уникальны ({ids})")
-        # Пропорции: высота фиксирована, ширина — из файла, а не из константы.
-        w_px, h_px = exporter._png_size(z.read("word/media/logo.png"))
-        check(w_px > 0, f"размер PNG читается без Pillow ({w_px}×{h_px})")
-        if sizes:
-            cx, cy = int(sizes[0][0]), int(sizes[0][1])
-            check(abs(cx / cy - w_px / h_px) < 0.01,
-                  "пропорции логотипа сохранены")
+def check_full(p: dict) -> None:
+    """Полный разбор: HTML-страница печати на нескольких листах A4.
 
-        # Текст сильных и слабых — из portrait.build, не свой.
-        pt = portrait.build(p)
-        plain = re.sub(r"<[^>]+>", "", doc)
-        for s in (pt.get("strengths") or [])[:2]:
-            check((s.get("label") or "") in plain,
-                  f"в документе есть сильная сторона «{s.get('label')}»")
-        drained = [s for s in pt["sections"]
-                   if s.get("title") == "Что забирает силы — и что помогает"]
-        check(bool(drained), "в документе есть раздел про то, что забирает силы")
-        if drained:
-            label = (pt.get("risks") or [{}])[0].get("label")
-            check(not label or label in plain,
-                  f"в документе есть «что помогает» по оси «{label}»")
+    Это тот же текст, что на вкладке «Портрет», только целиком. Поэтому
+    проверяется не вёрстка, а полнота и происхождение: все разделы
+    портрета на месте, метод в конце, приложение с цифрами есть, и ни
+    одной своей фразы — иначе выгрузка разошлась бы с сайтом.
+    """
+    blob = exporter.to_full_html(p)
+    check(len(blob) > 8000, f"полный разбор собирается ({len(blob)} байт)")
+    text = blob.decode("utf-8")
+    pt = portrait.build(p)
 
-    # Детерминизм: тот же профиль — тот же файл.
-    again = exporter.to_docx(p)
-    with zipfile.ZipFile(io.BytesIO(blob)) as a, zipfile.ZipFile(io.BytesIO(again)) as b:
-        same = (a.namelist() == b.namelist() and all(
-            _STAMP_RE.sub("", a.read(n).decode("utf-8"))
-            == _STAMP_RE.sub("", b.read(n).decode("utf-8"))
-            for n in a.namelist() if n.endswith((".xml", ".rels"))))
-    check(same, "тот же профиль — тот же документ (кроме времени в подписи)")
+    check(text.startswith("<!DOCTYPE html>"), "полный разбор — полная HTML-страница")
+    check("@page" in text and "size: A4" in text,
+          "полный разбор печатается на листе A4 (@page)")
+    check("print-color-adjust" in text,
+          "цветные полосы печатаются без галочки «фоновые изображения»")
+    check('class="badge"' in text and "<svg" in text,
+          "в шапке разбора знак сайта")
+    b = p.get("birth") or {}
+    check(bool(b.get("name")) and b["name"] in text,
+          "имя человека в шапке разбора")
+    # Дата есть: разбор — документ, его показывают тому, кто человека не
+    # видел, и через месяц файл нужно опознать.
+    check(bool(b.get("date")) and _ru_date(b["date"]) in text,
+          "дата рождения в шапке разбора (документ, а не превью)")
+
+    # Разделы портрета: заголовки и текст сильных сторон — из расчёта.
+    check("В чём ты силён" in text, "в разборе есть блок сильных сторон")
+    for s in pt.get("strengths") or []:
+        check((s.get("label") or "") in text,
+              f"в разборе есть сильная сторона «{s.get('label')}»")
+    for sec in pt.get("sections") or []:
+        title = sec.get("title") or ""
+        if not title or sec.get("kind") == "strengths":
+            continue
+        check(title in text, f"в разборе есть раздел «{title}»")
+    check("Что попробовать" in text, "в разборе есть «Что попробовать»")
+    check("Темп и сила" in text, "в разборе есть «Темп и сила»")
+    check("Подходящие профессии" in text, "в разборе есть подбор профессий")
+    check("Матрица, небо и имя" in text, "в разборе есть «Матрица, небо и имя»")
+    check("Откуда данные" in text, "в разборе есть «Откуда данные»")
+    check("Приложение: цифры профиля" in text,
+          "в разборе есть приложение с цифрами")
+    if pt.get("disclaimer"):
+        check(pt["disclaimer"] in text,
+              "предостережение из портрета напечатано дословно")
+
+    # Свой набор фраз держать нельзя: числа и полосы — из расчёта.
+    axes = ((p.get("traits") or p.get("traits_base") or {}).get("axes") or [])
+    if axes:
+        first = axes[0].get("label") or ""
+        check(bool(first) and first in text,
+              f"в приложении есть ось «{first}» из профиля")
+    check("█" not in text,
+          "в разборе нет ступенчатых полос (█) — из-за них и перешли на HTML")
+    check('class="bar"' in text and "linear-gradient" in text,
+          "в разборе гладкие CSS-полосы")
+
+    # многостраничный: листы режет браузер, поэтому числа страниц не
+    # зашиваются — неверное число было бы хуже пустого.
+    check("Стр. 1 из 1" not in text,
+          "в разборе нет зашитого числа страниц: их считает браузер")
+
+    # Тот же профиль — тот же файл: времени сборки в странице нет.
+    check(exporter.to_full_html(p) == blob,
+          "тот же профиль — тот же разбор (детерминизм)")
+    made = exporter.build(p, "full")
+    check(made and made[1] == "html" and "text/html" in made[2],
+          "полный разбор отдаётся как html (fmt=full)")
+    # Старые ссылки на fmt=docx (закладки, письма) не должны умирать.
+    check(exporter.build(p, "docx") == made,
+          "fmt=docx по-прежнему отвечает той же страницей")
 
 
 def check_xlsx(p: dict) -> None:
@@ -284,13 +292,9 @@ def check_brief(p: dict) -> None:
     plain = re.sub(r"<style>.*?</style>", " ", text, flags=re.S)
     plain = re.sub(r"<[^>]+>", " ", plain)
     chars = len(" ".join(plain.split()))
-    full = exporter.to_docx(p)
-    with zipfile.ZipFile(io.BytesIO(full)) as zf:
-        full_chars = len(" ".join(
-            t for t in re.findall(
-                r"<w:t[^>]*>(.*?)</w:t>",
-                zf.read("word/document.xml").decode("utf-8"), re.S)
-                if t.strip()))
+    full_text = re.sub(r"<style>.*?</style>", " ",
+                       exporter.to_full_html(p).decode("utf-8"), flags=re.S)
+    full_chars = len(" ".join(re.sub(r"<[^>]+>", " ", full_text).split()))
     check(chars < 4000, f"портрет короткий ({chars} знаков текста)")
     check(full_chars and chars < full_chars // 2,
           f"портрет минимум вдвое короче полного портрета "
@@ -386,32 +390,41 @@ def check_tests(p: dict) -> None:
 
 
 def check_button() -> None:
-    """Кнопка «Скачать Word» внизу портрета: человек дочитал и забирает
-    разбор с собой, а не ищет выгрузку в блоке «Данные и удаление».
+    """Кнопки выгрузки внизу портрета: человек дочитал и забирает разбор
+    с собой, а не ищет выгрузку в блоке «Данные и удаление».
 
-    Кнопок три: портрет на одной странице (его берут чаще), полный портрет
-    и отдельный файл с цифрами — результаты тестов.
+    Кнопок три: короткий портрет на одной странице (его берут чаще),
+    полный разбор и отдельный файл с цифрами — результаты тестов. Все три
+    — страницы печати, поэтому в интерфейсе нет слова «Word»: обещание
+    Word-файла, которого больше нет, было бы обманом.
     """
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    check("id = \"ptExpDocx\"" in js or 'id = "ptExpDocx"' in js
-          or "ptExpDocx" in js, "кнопка Word есть в конце портрета")
     check("ptExport" in js, "блок кнопки вынесен в отдельную карточку")
     check("fmt=brief" in js, "кнопка портрета на одной странице просит fmt=brief")
     check("ptExpBrief" in js, "у кнопки портрета на одной странице есть свой id")
+    check("fmt=full" in js, "кнопка полного разбора просит fmt=full")
+    check("ptExpFull" in js, "у кнопки полного разбора есть свой id")
     check("fmt=tests" in js, "кнопка результатов тестов просит fmt=tests")
     check("ptExpTests" in js, "у кнопки результатов тестов есть свой id")
+    # Кнопка в блоке «Данные и выгрузка» на вкладке «Профиль» — та же
+    # страница печати, а не .docx.
+    check("expFull" in js, "на вкладке «Профиль» есть кнопка полного разбора")
+    check("expDocx" not in js and "ptExpDocx" not in js,
+          "старых кнопок под fmt=docx в интерфейсе нет")
+    check("Скачать Word" not in js,
+          "обещания Word-файла в интерфейсе нет")
     css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
     check(".ptExport" in css, "у блока кнопки есть стили")
 
 
 def main() -> int:
     p = build(ADULT)
-    check_docx(p)
+    check_full(p)
     check_brief(p)
     check_tests(p)
     check_xlsx(p)
     check_button()
-    return summary("выгрузка: Word, Excel и страницы печати A4")
+    return summary("выгрузка: страницы печати A4 и таблица Excel")
 
 
 if __name__ == "__main__":
