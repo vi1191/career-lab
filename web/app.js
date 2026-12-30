@@ -1,4 +1,4 @@
-// Career Lab — profile, portrait, people. Tests live in tests.js.
+﻿// Career Lab — profile, portrait, people. Tests live in tests.js.
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -384,12 +384,14 @@ function renderHero(p) {
   const b = p.birth;
 
   const left = document.createElement("div");
+  left.className = "heroMain";
   // Время может быть пустым (человек не помнит) — тогда не показываем его,
   // вместо цифры честнее слова «время не указано».
   const timePart = b.time ? " · " + esc(b.time) : " · время не указано";
   left.innerHTML =
     `<div class="hero-name">${esc(b.name)}</div>
      <div class="hero-sub">${esc(b.date)}${timePart} · ${esc(b.place)} · UTC+${b.utc}</div>`;
+  el.appendChild(left);
 
   const gauge = document.createElement("div");
   gauge.className = "gauge";
@@ -398,11 +400,7 @@ function renderHero(p) {
     `${tip("Согласованность слоёв", g("misc", "consistency"))}>` +
     `<span>${p.confidence}</span></div>
      <div class="gauge-cap">согласованность<br>слоёв данных</div>`;
-
-  const main = document.createElement("div");
-  main.className = "heroMain";
-  main.append(left, gauge);
-  el.appendChild(main);
+  el.appendChild(gauge);
 
   // Полоска «высокая согласованность — данные подтверждают друг друга»
   // убрана по решению владельца: кружок с числом говорит это же сам.
@@ -1105,11 +1103,40 @@ let portraitCache = { key: "", data: null };
 let typologyCache = { key: "", data: null };
 let typologyLoading = "";
 
+// Тот же кэш в localStorage: при F5 вкладка рисуется мгновенно из последнего
+// снимка, а свежий ответ сверяется в фоне. Ключ внутри значения включает
+// saved_at — устаревший снимок просто не совпадёт с текущим ключом.
+const PERSIST_KEYS = {
+  portrait: "careerlab.portraitCache",
+  typology: "careerlab.typologyCache",
+};
+
+function cacheLoad(store) {
+  try {
+    const raw = localStorage.getItem(PERSIST_KEYS[store]);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return v && typeof v.key === "string" ? v : null;
+  } catch (_) { return null; }
+}
+
+function cacheSave(store, key, data) {
+  try {
+    localStorage.setItem(PERSIST_KEYS[store], JSON.stringify({ key, data }));
+  } catch (_) { /* переполнение квоты — кэш можно потерять без вреда */ }
+}
+
 // Сбросить кэш портрета/типологии (после сохранения тестов, смены анкеты).
 function invalidatePortraitCache() {
   portraitCache = { key: "", data: null };
   typologyCache = { key: "", data: null };
   typologyLoading = "";
+  // Снимки в localStorage тоже убираем: после сохранения тестов они
+  // устарели, а место занимают.
+  try {
+    localStorage.removeItem(PERSIST_KEYS.portrait);
+    localStorage.removeItem(PERSIST_KEYS.typology);
+  } catch (_) {}
 }
 
 // Высота шапки: прилипающая навигация портрета должна вставать под неё,
@@ -1626,16 +1653,33 @@ async function loadPortrait() {
   // Переключателя режима у портрета больше нет: один ответ несёт и текст
   // по дате рождения, и таблицу сравнения «без тестов / с тестами».
   const key = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
-  const cached = portraitCache.key === key ? portraitCache.data : null;
   const body = $("#portraitBody");
-  // Уже отрисованный портрет не мигает «Считаю…» при возврате на вкладку:
-  // показываем кэш сразу, а свежий ответ сверяем в фоне и перерисовываем
+  const memCached = portraitCache.key === key ? portraitCache.data : null;
+  // Уже отрисованный портрет (in-memory кэш) не мигает «Считаю…» при
+  // возврате на вкладку: свежий ответ сверяем в фоне и перерисовываем
   // только если он изменился (например, после тестов).
-  if (!cached) body.innerHTML = '<div class="empty">Считаю…</div>';
+  if (memCached) {
+    try {
+      const pt = await api.get(`/api/profiles/${state.profileId}/portrait`);
+      if (JSON.stringify(memCached) !== JSON.stringify(pt)) {
+        portraitCache = { key, data: pt };
+        cacheSave("portrait", key, pt);
+        renderPortrait(pt);
+      }
+    } catch (_) { /* портрет уже на экране — ошибку не показываем */ }
+    return;
+  }
+  // In-memory кэша нет (например, после F5): рисуем снимок из localStorage
+  // мгновенно, чтобы вкладка не схлопывалась, а свежий ответ сверяем в фоне.
+  const persisted = cacheLoad("portrait");
+  const cached = persisted && persisted.key === key ? persisted.data : null;
+  if (cached) renderPortrait(cached);
+  else body.innerHTML = '<div class="empty">Считаю…</div>';
   try {
     const pt = await api.get(`/api/profiles/${state.profileId}/portrait`);
     const fresh = !cached || JSON.stringify(cached) !== JSON.stringify(pt);
     portraitCache = { key, data: pt };
+    cacheSave("portrait", key, pt);
     if (fresh) renderPortrait(pt);
   } catch (e) {
     if (!cached) body.innerHTML = `<div class="empty">Ошибка: ${esc(e.message)}</div>`;
@@ -1649,11 +1693,19 @@ async function loadTypology() {
     renderTypology(typologyCache.data);
     return;
   }
+  // In-memory кэша нет (например, после F5) — рисуем снимок из localStorage.
+  const persisted = cacheLoad("typology");
+  if (persisted && persisted.key === key && persisted.data) {
+    typologyCache = { key, data: persisted.data };
+    renderTypology(persisted.data);
+    return;
+  }
   if (typologyLoading === key) return;
   typologyLoading = key;
   try {
     const ty = await api.get(`/api/profiles/${state.profileId}/typology`);
     typologyCache = { key, data: ty };
+    cacheSave("typology", key, ty);
     renderTypology(ty);
   } catch (e) {
     const box = $("#typologyBox");

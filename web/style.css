@@ -770,27 +770,26 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 /* -------------------------------------------------------------- hero */
 
 .hero {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px;
-  align-items: center;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 24px; align-items: center;
   background:
     radial-gradient(500px 200px at 0% 0%, rgba(56, 189, 248, .12), transparent 70%),
     var(--panel);
 }
-/* Левая часть героя: имя, подпись и кружок согласованности в одну строку.
-   Кружок — рядом с именем (без margin-left: auto): группа «имя + кружок»
-   стоит слева, как в прототипе. */
-.heroMain { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; min-width: 0; }
-/* Солнечная система в герое «Профиля»: та же, что на регистрации, но
-   уменьшенная (--os), чтобы влезала в правую колонку карточки.
-   Отрицательный margin-right уводит систему вправо — свечение планет
-   не перекрывает текст слева. */
+/* Имя и подпись — левая колонка. */
+.heroMain { min-width: 0; }
+/* Солнечная система справа: та же, что на регистрации, но уменьшенная
+   (--os), чтобы влезала в правую колонку карточки. Отрицательный
+   margin-right уводит систему вправо — свечение планет не перекрывает
+   текст слева. */
 .heroSolar { margin-right: -80px; }
 .heroSolar .guestSolar { --os: .62; min-height: 300px; }
 
 .hero-name { font-size: 29px; font-weight: 800; line-height: 1.15; }
 .hero-sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
 
-.gauge { display: flex; align-items: center; gap: 13px; }
+/* Кружок согласованности — по центру героя, между именем и системой. */
+.gauge { justify-self: center; display: flex; align-items: center; gap: 13px; }
 
 .gauge-ring {
   --p: 0; width: 88px; height: 88px; border-radius: 50%;
