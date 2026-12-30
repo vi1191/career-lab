@@ -17,15 +17,17 @@
 
 html, body {
   margin: 0; padding: 0;
-  background: var(--bg);
   color: var(--text);
   font: 14px/1.5 "Inter", "Segoe UI", system-ui, sans-serif;
 }
+/* Фон — только на html. Непрозрачный фон body рисовался бы поверх
+   звёздного неба (.appSky, z-index -1) и прятал звёзды: фон элемента в
+   потоке лежит выше отрицательных z-index, а canvas (фон html) — ниже. */
+html { background: var(--bg); }
 
 body {
   min-height: 100vh;
   /* Туманности даёт .appSky::after — один источник на все страницы. */
-  background: var(--bg);
 }
 
 code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: var(--accent); }
@@ -119,6 +121,14 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 .layout.guestMode { grid-template-columns: minmax(0, 1fr); max-width: 1120px;
                     padding: 0 24px; }
 .layout.guestMode .sidebar { display: none; }
+
+/* Зарегистрированный, вкладка «Профиль»: левая колонка пуста — данные
+   рождения уже под именем в профиле. Колонка убрана, контент — одна
+   колонка, как в прототипе. Возвращается, когда в ней есть что: ввод кода,
+   выбор тарифа, новая анкета (paintSlim в account.js). */
+.layout.slim { grid-template-columns: minmax(0, 1fr); max-width: 1120px;
+               padding: 0 24px; }
+.layout.slim .sidebar { display: none; }
 
 /* Блок удаления внизу «Профиля». Приглушён, чтобы не перетягивать внимание
    с результата, но остаётся заметным: это необратимое действие. */
@@ -723,16 +733,24 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
   border-radius: 16px; padding: 17px 19px;
 }
 
-/* Вкладка «Профиль» — в стиле страницы регистрации: карточки и боковая
-   панель лежат прямо на звёздном фоне — полупрозрачный фон и размытие,
-   как .panelCard гостевого экрана. */
-#view-profile .card, .sidebar {
+/* Боковая панель (когда она нужна: код, тарифы, новая анкета) — как
+   .panelCard прототипа: полупрозрачная, с размытием, прямо на звёздах. */
+.sidebar {
   background: rgba(17, 26, 44, .86);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   border-radius: 18px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
 }
+
+/* Вкладка «Профиль» — как прототип страницы регистрации: рамок-карточек
+   нет, контент лежит прямо на звёздном фоне, разделы отделены только
+   заголовками и воздухом. */
+#view-profile .card {
+  background: transparent; border: none; box-shadow: none;
+  border-radius: 0; padding: 0;
+}
+#view-profile { gap: 30px; }
 
 .card > h3 {
   margin: 0 0 13px; font-size: 12px; text-transform: uppercase;

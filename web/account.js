@@ -189,6 +189,8 @@ async function openPlans(prefer) {
   paintPlansPay();
   modal.hidden = false;
   modal.classList.remove("hidden");
+  // Тарифы живут в сайдбаре — колонка снова нужна.
+  paintSlim();
   // Блок тарифов живёт в левой колонке — она есть только на «Профиле».
   // Если открыта карточка «доступ закрыт», вкладку не переключаем: она
   // остаётся на месте, а тарифы встают рядом в колонке.
@@ -207,6 +209,7 @@ function closePlans() {
   if (!modal) return;
   modal.hidden = true;
   modal.classList.add("hidden");
+  paintSlim();
 }
 
 async function payChosenPlan() {
@@ -1024,6 +1027,27 @@ function paintFormPane() {
     pane.classList.remove("collapsed");
   }
   paintFormToggle();
+  paintSlim();
+}
+
+// Нужна ли левая колонка? «Данные рождения», ввод кода, выбор тарифа и
+// новая анкета живут в сайдбаре. Зарегистрированному с сохранённой
+// анкетой она не нужна: данные уже под именем в профиле, а колонка
+// занимает ширину и ломает вертикаль прототипа. Колонка возвращается,
+// когда в ней есть что показывать: анкета ещё не создана (форму видно
+// и без неё не где создать), ждут кода, выбирают тариф или добавляют
+// человека.
+function paintSlim() {
+  const layout = $(".layout");
+  if (!layout) return;
+  const note = $("#parentNote");
+  const plans = $("#plansModal");
+  const busy = !!(state.newProfile)
+    || !!(note && !note.hidden)
+    || !!(plans && !plans.classList.contains("hidden"));
+  const logged = !!(auth.multiuser && auth.user);
+  const hasProfile = !!(state.profiles && state.profiles.length);
+  layout.classList.toggle("slim", logged && hasProfile && !busy);
 }
 
 // Кнопка «Скрыть» и подпись. У свёрнутой формы кнопки нет — вместо неё
@@ -1140,6 +1164,8 @@ function renderAccount() {
     const emailBox = $("#parentEmailBox");
     if (emailBox) emailBox.hidden = !parentFlow;
   }
+  // Видимость кода известна — колонка может стать нужной или пустой.
+  paintSlim();
 
 
   // «Семья» — только семейный тариф. Владельцу и локальному режиму тоже
