@@ -85,6 +85,7 @@ function renderBlocked(state) {
   if (out) out.onclick = async () => {
     try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
     localStorage.removeItem("careerlab.profile");
+    localStorage.removeItem("careerlab.slim");
     location.reload();
   };
   // Вкладки прячем: пока доступ закрыт, каждая из них вернула бы 403.
@@ -421,7 +422,6 @@ function guestSolarHtml() {
     <div class="guestSolar" aria-hidden="true">
       <div class="sun"></div>
       ${orbits}
-      <div class="solarCaption">ВАША КАРТА НЕБА · ВАША МАТРИЦА · ВАШ ПУТЬ</div>
     </div>`;
 }
 
@@ -1040,6 +1040,16 @@ function paintFormPane() {
 function paintSlim() {
   const layout = $(".layout");
   if (!layout) return;
+  // Ранняя раскладка из early.js больше не нужна: данные пришли, .slim
+  // (или его отсутствие) решает paintSlim ниже. Снимаем класс и стиль,
+  // иначе early-slim вечно держал бы одноколоночную раскладку и ломал
+  // состояния, где сайдбар нужен (новая анкета, код родителя, тарифы).
+  const root = document.documentElement;
+  if (root.classList.contains("early-slim")) {
+    root.classList.remove("early-slim");
+    const st = document.getElementById("earlySlimStyle");
+    if (st) st.remove();
+  }
   const note = $("#parentNote");
   const plans = $("#plansModal");
   const busy = !!(state.newProfile)
@@ -1047,7 +1057,16 @@ function paintSlim() {
     || !!(plans && !plans.classList.contains("hidden"));
   const logged = !!(auth.multiuser && auth.user);
   const hasProfile = !!(state.profiles && state.profiles.length);
-  layout.classList.toggle("slim", logged && hasProfile && !busy);
+  const slim = logged && hasProfile && !busy;
+  layout.classList.toggle("slim", slim);
+  // Флаг для ранней раскладки (early.js): «в прошлый раз человек открыл
+  // страницу в slim-раскладке». По нему F5 применяет одну колонку до
+  // ответа сервера — без прыжка «две колонки → одна». Гостя с анкетой
+  // предпросмотра флаг не касается: logged сюда не входит.
+  try {
+    if (slim) localStorage.setItem("careerlab.slim", "1");
+    else localStorage.removeItem("careerlab.slim");
+  } catch (_) {}
 }
 
 // Кнопка «Скрыть» и подпись. У свёрнутой формы кнопки нет — вместо неё
@@ -1620,6 +1639,9 @@ if ($("#authForm")) {
   $("#logoutBtn").onclick = async () => {
     try { await api.post("/api/auth/logout", {}); } catch (_) { /* уже вышли */ }
     localStorage.removeItem("careerlab.profile");
+    // Флаг ранней раскладки тоже снимаем: после выхода человек — гость,
+    // сайдбар ему нужен, и early-slim спрятал бы его до ответа сервера.
+    localStorage.removeItem("careerlab.slim");
     // Забытая вкладка не нужна: после выхода человек — гость и должен
     // вернуться на исходный экран («Профиль» с окном логотипа), а не
     // остаться на последней вкладке. Иначе restoreView открыл бы, например,
