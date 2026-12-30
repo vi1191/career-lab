@@ -163,16 +163,18 @@ def main() -> int:
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page(bypass_csp=True, viewport={"width": 1400, "height": 900})
-            # 1. Открываем как гость: банк грузится полный.
+            # 1. Открываем как гость: вкладка «Тесты» удалена, прохождение
+            #    живёт в «Портрете» — проверяем, что гостю портрет закрыт.
             page.goto(BASE, wait_until="networkidle", timeout=60000)
             page.wait_for_timeout(1200)
-            guest_cards = page.evaluate(
-                "() => [...document.querySelectorAll('#testCards .testCard .t')]"
-                ".map((e) => e.textContent)")
-            print("  карточки гостя:", guest_cards)
+            guest_portrait_hidden = page.evaluate(
+                "() => { const t = document.querySelector('[data-view=portrait]');"
+                " return !t || t.hidden; }")
+            check("гостю вкладка «Портрет» скрыта", guest_portrait_hidden, "")
             # 2. Входим в аккаунт ребёнка через форму гостевого экрана —
-            #    как это делает человек. Вход перезагружает страницу, банк
-            #    тестов грузится заново уже для ребёнка.
+            #    как это делает человек. Вход перезагружает страницу.
+            #    У ребёнка анкеты нет: «Портрет» строится по анкете, поэтому
+            #    сначала создаём её через API (дата已知) и выбираем в списке.
             page.click("#guestLoginLink")
             page.wait_for_timeout(400)
             page.fill("#guestLoginEmail", EMAIL)
@@ -181,26 +183,36 @@ def main() -> int:
             page.wait_for_timeout(1500)
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(800)
-            page.evaluate("() => { const b = document.querySelector('[data-view=tests]');"
-                          " if (b) b.click(); }")
+            # Анкета уже создана выше (через API) — выбираем её в списке.
+            page.evaluate(
+                """() => { const sel = document.querySelector('#who');
+                     if (sel && sel.options.length) {
+                       sel.value = sel.options[0].value;
+                       sel.dispatchEvent(new Event('change'));
+                     } }"""
+            )
             page.wait_for_timeout(1500)
-            hdr = page.evaluate(
-                "() => { const h = document.querySelector('#testCards .testGroupHdr');"
-                " return h ? h.textContent : null; }")
-            cards = page.evaluate(
-                "() => [...document.querySelectorAll('#testCards .testCard .t')]"
+            page.reload(wait_until="networkidle")
+            page.wait_for_timeout(1200)
+            # Открываем «Портрет»: блок тестов показывает только школьные
+            # наборы (банк приходит с сервера по возрасту).
+            page.evaluate("() => { const b = document.querySelector('[data-view=portrait]');"
+                          " if (b) b.click(); }")
+            page.wait_for_timeout(2500)
+            page.wait_for_selector("#portraitBody .ptTestRow", timeout=20000)
+            names = page.evaluate(
+                "() => [...document.querySelectorAll('#portraitBody .ptTestName')]"
                 ".map((e) => e.textContent)")
-            body = page.evaluate("() => document.querySelector('#view-tests').innerText")
-            check("заголовок «Школьник»", hdr == "Школьник (10–18 лет)", str(hdr))
-            check("карточки только школьные",
-                  cards == ["Хочу пробовать · 5–8 класс", "Кем быть · 9–11 класс"], str(cards))
-            check("серой группы взрослых тестов нет",
-                  page.evaluate("() => document.querySelectorAll('#testCards .testCard.disabled').length") == 0,
-                  "")
-            check("нет недоступных карточек со взрослыми наборами",
-                  "Недоступен" not in body, "")
+            body = page.evaluate("() => document.querySelector('#portraitBody').innerText")
+            print("  наборы школьника:", names)
+            check("в блоке тестов только школьные наборы",
+                  len(names) == 2 and all("Хочу пробовать" in n or "Кем быть" in n
+                                          for n in names), str(names))
+            check("взрослых наборов в блоке нет",
+                  "Большая пятёрка" not in body and "RIASEC" not in body, "")
 
-            # Второй ребёнок: 7 лет. Заголовок и карточка — для 1–4 класса.
+            # Второй ребёнок: 7 лет (1–4 класс). По возрасту положен только
+            # младший набор — формулировки про профессии и ЕГЭ ему не по адресу.
             page.click("#logoutBtn")
             page.wait_for_timeout(1500)
             page.click("#guestLoginLink")
@@ -211,19 +223,31 @@ def main() -> int:
             page.wait_for_timeout(1500)
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(800)
-            page.evaluate("() => { const b = document.querySelector('[data-view=tests]');"
+            page.evaluate(
+                """() => window.__saveBirth = async () => {
+                     const r = await fetch('/api/profiles', {
+                       method: 'POST', headers: {'Content-Type': 'application/json'},
+                       body: JSON.stringify({name: 'Нина', date: '2019-06-01',
+                                             time: '12:00', place: 'Москва'}) });
+                     const p = await r.json();
+                     localStorage.setItem('careerlab.profile', p.id);
+                     return p.id;
+                   }"""
+            )
+            pid_jr = page.evaluate("() => window.__saveBirth()")
+            check("анкета младшего сохранена после входа", bool(pid_jr),
+                  str(pid_jr))
+            page.reload(wait_until="networkidle")
+            page.wait_for_timeout(1200)
+            page.evaluate("() => { const b = document.querySelector('[data-view=portrait]');"
                           " if (b) b.click(); }")
-            page.wait_for_timeout(1500)
-            hdr2 = page.evaluate(
-                "() => { const h = document.querySelector('#testCards .testGroupHdr');"
-                " return h ? h.textContent : null; }")
-            cards2 = page.evaluate(
-                "() => [...document.querySelectorAll('#testCards .testCard .t')]"
+            page.wait_for_timeout(2500)
+            page.wait_for_selector("#portraitBody .ptTestRow", timeout=20000)
+            names2 = page.evaluate(
+                "() => [...document.querySelectorAll('#portraitBody .ptTestName')]"
                 ".map((e) => e.textContent)")
-            check("заголовок «Школьник (1–4 класс)»",
-                  hdr2 == "Школьник (1–4 класс)", str(hdr2))
-            check("карточка младшего набора",
-                  cards2 == ["Что мне нравится · 1–4 класс"], str(cards2))
+            check("младшему набору — один школьный набор",
+                  names2 == ["Что мне нравится · 1–4 класс"], str(names2))
             page.screenshot(path=str(ROOT / "tools" / "shots" / "kid_tests.png"),
                             full_page=False)
             browser.close()

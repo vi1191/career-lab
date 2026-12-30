@@ -344,13 +344,14 @@ async function startUpgrade() {
 // ------------------------------------------------------------ гость
 
 // Гость видит только «Профиль» и «Космос»: результат расчёта по дате
-// рождения. Остальные вкладки (Портрет, Профессии, Матрица, Тесты) скрыты —
-// они открываются после регистрации (школьникам бесплатно) или оплаты
+// рождения. Остальные вкладки (Портрет, Профессии, Матрица) скрыты —
+// они открываются после регистрации (школьникам бесплатно) или оплате
 // (взрослым). Так гость не видит пустых экранов и не путается, а регистрация
 // остаётся единственным способом открыть всё остальное.
+// (Вкладки «Тесты» больше нет: прохождение переехало в «Портрет».)
 function paintGuestTabs() {
   const guest = !!auth.guest;
-  for (const name of ["portrait", "professions", "matrix", "tests"]) {
+  for (const name of ["portrait", "professions", "matrix"]) {
     const tab = $(`.tab[data-view="${name}"]`);
     if (tab) tab.hidden = guest;
   }
@@ -434,6 +435,10 @@ function renderGuest() {
   // зарегистрированного класса нет — там форма на своём месте.
   const layout = $(".layout");
   if (layout) layout.classList.add("guestMode");
+  // Ранняя раскладка (early.js) отработала: .guestMode сам ставит одну
+  // колонку и прячет сайдбар. Снимаем класс и стиль, иначе early-slim
+  // держал бы раскладку и ломал состояния, где сайдбар нужен.
+  dropEarlyLayout();
   const box = $("#view-profile");
   if (box) {
     // Первый экран повторяет прототип страницы регистрации: форма данных
@@ -471,16 +476,14 @@ function renderGuest() {
                 <input id="guestTime" type="time">
               </label>
               <label>Город рождения
-                <input id="guestCity" type="text" placeholder="Например, Москва" list="guestCities">
+                <!-- list="cityList": тот же справочник, что и у формы в
+                     сайдбаре — loadCities() наполняет его городами России и
+                     крупными городами мира (datalist_cities в core/place.py).
+                     Свой список из девяти городов был и тонул рядом с
+                     библиотекой: человек писал «Пар» и не видел Парижа. -->
+                <input id="guestCity" type="text" placeholder="Начните вводить: Москва, Paris…" list="cityList">
               </label>
             </div>
-            <datalist id="guestCities">
-              <option value="Москва"><option value="Санкт-Петербург">
-              <option value="Новосибирск"><option value="Екатеринбург">
-              <option value="Казань"><option value="Нижний Новгород">
-              <option value="Челябинск"><option value="Самара">
-              <option value="Омск"><option value="Ростов-на-Дону">
-            </datalist>
             <button class="primary" id="guestShowProfileBtn" style="width:100%">
               Показать профиль бесплатно
             </button>
@@ -500,7 +503,10 @@ function renderGuest() {
               <input id="guestLoginEmail" type="email" placeholder="you@example.com">
             </label>
             <label style="margin-top:12px">Пароль
-              <input id="guestLoginPass" type="password" placeholder="Ваш пароль">
+              <span class="pwWrap">
+                <input id="guestLoginPass" type="password" placeholder="Ваш пароль">
+                <button type="button" class="pwToggle" data-pw="guestLoginPass" title="Показать пароль" aria-label="Показать пароль">👁</button>
+              </span>
             </label>
             <button class="primary" id="guestLoginBtn" style="width:100%; margin-top:12px">Войти</button>
             <p class="guestBackLine"><a href="#" id="guestLoginBack">← Назад к анкете</a></p>
@@ -532,7 +538,10 @@ function renderGuest() {
                 <input id="guestRegEmail" type="email" placeholder="you@example.com">
               </label>
               <label style="margin-top:12px">Пароль
-                <input id="guestRegPass" type="password" placeholder="Не короче 8 символов">
+                <span class="pwWrap">
+                  <input id="guestRegPass" type="password" placeholder="Не короче 8 символов">
+                  <button type="button" class="pwToggle" data-pw="guestRegPass" title="Показать пароль" aria-label="Показать пароль">👁</button>
+                </span>
               </label>
               <label class="check">
                 <input type="checkbox" id="guestRegConsent">
@@ -984,49 +993,28 @@ function paintParentBlock() {
     "тариф бесплатный и уже открыт — ждать кода, чтобы начать, не нужно.";
 }
 
-// Плашка «Тариф активен» над профилем. После оплаты человек возвращается
-// сюда и сразу видит, что доступ открыт, — не ищет подтверждения в почте
-// и не думает, что деньги ушли впустую.
-function paintPlanBanner() {
-  const box = $("#view-profile");
-  if (!box || !auth.user || !auth.access || !auth.access.ok) return;
-  const old = $("#planActive");
-  if (old) old.remove();
-  const plan = auth.user.plan || "";
-  if (!plan) return;
-  const names = { adult: "Взрослый", family: "Семейный", school: "Школьный" };
-  const until = (auth.user.plan_until || "").slice(0, 10);
-  const el = document.createElement("div");
-  el.id = "planActive";
-  el.className = "planActive";
-  el.innerHTML = `<b>Тариф активен: ${esc(names[plan] || plan)}</b>`
-    + (plan === "school"
-      ? `<span>бесплатно до 18 лет</span>`
-      : until ? `<span>до ${esc(until.split("-").reverse().join("."))}</span>`
-              : `<span>бесплатно</span>`);
-  box.prepend(el);
-}
+// Плашки «Тариф активен» над профилем нет по решению владельца: она
+// дублировала то, что и так видно — статус тарифа живёт в шапке
+// (#planBadge, renderAccount), а после оплаты об этом говорит уведомление.
+// Полоска над профилем занимала место и повторяла очевидное.
 
-// Свёрнута ли форма данных рождения в полоску. У зарегистрированного она
-// свёрнута по умолчанию (данные уже сохранены), пока человек сам её не
-// раскрыл (dataset.keepOpen) или пока не жмёт «Добавить человека»
-// (startNewProfile снимает класс). Гостю форма открыта всегда.
+// Форма данных рождения у зарегистрированного с сохранённой анкетой не
+// нужна: данные уже под именем в профиле, а всю левую колонку прячет
+// .slim (paintSlim). Сворачивать её в полоску больше нечем и незачем —
+// старый способ прятать форму ушёл вместе с новой раскладкой. Форма
+// нужна там, где в ней есть работа: гость, новая анкета, исправление.
+// Исключение — ожидание кодов родителя: в колонке тогда только коды,
+// и восемь полей над ними лишь утяжеляют экран (.codesOnly).
 function paintFormPane() {
   const pane = $("#formPane");
-  const toggle = $("#formToggle");
-  if (!pane || !toggle) return;
-  const show = auth.multiuser && auth.user;
-  const hasProfile = show && state.profiles && state.profiles.length > 0;
-  // Кнопка-полоска нужна только тому, у кого уже есть анкета: гостю и
-  // новичку без анкет форму видно сразу, сворачивать нечего. Видимость
-  // самой кнопки («Скрыть» у раскрытой) решает paintFormToggle.
-  const adding = !!(state.newProfile);
-  if (hasProfile && pane.dataset.keepOpen !== "1" && !adding) {
-    pane.classList.add("collapsed");
-  } else if (!hasProfile || adding) {
-    pane.classList.remove("collapsed");
-  }
-  paintFormToggle();
+  if (!pane) return;
+  const note = $("#parentNote");
+  // codesOnly скрывает форму, когда в колонке только коды. При «Добавить
+  // человека» (state.newProfile) в колонке есть форма — codesOnly не нужен,
+  // иначе кнопка «Сохранить профиль» не появляется и нажатие выглядит
+  // как «ничего не произошло».
+  pane.classList.toggle("codesOnly",
+    !!(note && !note.hidden) && !state.newProfile);
   paintSlim();
 }
 
@@ -1037,19 +1025,28 @@ function paintFormPane() {
 // когда в ней есть что показывать: анкета ещё не создана (форму видно
 // и без неё не где создать), ждут кода, выбирают тариф или добавляют
 // человека.
+// Ранняя раскладка из early.js больше не нужна: данные пришли, .slim
+// (или его отсутствие) решает paintSlim ниже. Снимаем класс и стиль,
+// иначе early-slim вечно держал бы одноколоночную раскладку и ломал
+// состояния, где сайдбар нужен (новая анкета, код родителя, тарифы).
+function dropEarlyLayout() {
+  const root = document.documentElement;
+  if (!root.classList.contains("early-slim")) return;
+  root.classList.remove("early-slim");
+  const st = document.getElementById("earlySlimStyle");
+  if (st) st.remove();
+}
+
 function paintSlim() {
   const layout = $(".layout");
   if (!layout) return;
-  // Ранняя раскладка из early.js больше не нужна: данные пришли, .slim
-  // (или его отсутствие) решает paintSlim ниже. Снимаем класс и стиль,
-  // иначе early-slim вечно держал бы одноколоночную раскладку и ломал
-  // состояния, где сайдбар нужен (новая анкета, код родителя, тарифы).
-  const root = document.documentElement;
-  if (root.classList.contains("early-slim")) {
-    root.classList.remove("early-slim");
-    const st = document.getElementById("earlySlimStyle");
-    if (st) st.remove();
-  }
+  // Анкеты ещё не загружены (renderAccount зовётся до первого запроса):
+  // решать про колонку нечем — hasProfile пока пуст, и сайдбар показывался
+  // бы, а после ответа сервера снова прятался. Это и есть схлопывание при
+  // F5: окно «Данные рождения» мелькает и исчезает. До загрузки анкет
+  // ранняя раскладка держится как есть.
+  if (!Array.isArray(state.profiles)) return;
+  dropEarlyLayout();
   const note = $("#parentNote");
   const plans = $("#plansModal");
   const busy = !!(state.newProfile)
@@ -1069,29 +1066,30 @@ function paintSlim() {
   } catch (_) {}
 }
 
-// Кнопка «Скрыть» и подпись. У свёрнутой формы кнопки нет — вместо неё
-// кликабельна вся полоска «Данные рождения» (обработчик в конце файла).
-function paintFormToggle() {
-  const pane = $("#formPane");
-  const btn = $("#formToggle");
-  if (!pane || !btn) return;
-  const open = !pane.classList.contains("collapsed");
-  const hasProfile = !!(auth.multiuser && auth.user
-    && state.profiles && state.profiles.length);
-  btn.textContent = "Скрыть";
-  btn.hidden = !open || !hasProfile;
-  btn.setAttribute("aria-expanded", open ? "true" : "false");
-  // Свёрнутая полоска кликабельна и с клавиатуры; у раскрытой это просто
-  // заголовок.
-  const head = $("#formHead");
-  if (head) head.tabIndex = (!open && hasProfile) ? 0 : -1;
-}
+// Кнопка «Скрыть» убрана вместе со свёрткой: у зарегистрированного с
+// анкетой форму прячет вся левая колонка (.slim), а там, где колонка
+// нужна (новая анкета, коды), прятать форму нечего.
 
 function renderAccount() {
   const box = $("#account");
   if (!box) return;
   const show = auth.multiuser && auth.user;
   box.hidden = !show;
+  // Право владельца нужно ниже: вкладка «Семья» и кнопки консоли («Пульс»,
+  // ссылка на консоль) показываются только ему. Право берётся с сервера
+  // (auth.owner), а не из localStorage: иначе «доступ» включился бы одной
+  // строкой в консоли браузера.
+  const owner = auth.owner || (show && (auth.user.role || "user") === "owner");
+
+  // Ранняя раскладка для F5: гость живёт в одну колонку без сайдбара.
+  // Флаг говорит early.js применить это до ответа сервера — иначе при
+  // обновлении страницы мелькает сайдбар «Данные рождения» и вся раскладка
+  // схлопывается в одну колонку. Зарегистрированному флаг не нужен: его
+  // раскладку решает paintSlim (careerlab.slim).
+  try {
+    if (auth.guest) localStorage.setItem("careerlab.guest", "1");
+    else localStorage.removeItem("careerlab.guest");
+  } catch (_) {}
 
   // «У меня есть аккаунт» нужна только гостю: зарегистрированному она
   // не нужна и не должна висеть под формой.
@@ -1110,16 +1108,8 @@ function renderAccount() {
   // ли; вызывается и здесь, и из boot() — после загрузки анкет.
   paintFormPane();
 
-  // «Полный доступ» снимает возрастное разделение тестов. Это инструмент
-  // владельца, а не обычного посетителя: у остальных кнопки нет вовсе.
-  // Право берётся с сервера (auth.owner), а не из localStorage: иначе
-  // «доступ» включался бы одной строкой в консоли браузера.
-  const owner = auth.owner || (show && (auth.user.role || "user") === "owner");
-  const master = $("#masterToggle");
-  if (master) {
-    master.hidden = !(owner || !auth.multiuser);
-    paintMasterToggle();
-  }
+  // Переключателя «Полный доступ» больше нет: набор тестов подбирает
+  // сервер по возрасту, а прохождение живёт во вкладке «Портрет».
 
   // Дата рождения аккаунта задаётся один раз. Для семейного тарифа у каждого
   // человека своя дата, поэтому там поле остаётся редактируемым.
@@ -1232,7 +1222,7 @@ function renderAccount() {
   // (взрослым). Гость видит только «Профиль» и «Космос» — остальные скрыты
   // paintGuestTabs. Здесь снимаем скрытие, если доступ открыт.
   if (show && auth.access && auth.access.ok) {
-    for (const name of ["portrait", "professions", "matrix", "tests"]) {
+    for (const name of ["portrait", "professions", "matrix"]) {
       const tab = $(`.tab[data-view="${name}"]`);
       if (tab) tab.hidden = false;
     }
@@ -1425,21 +1415,6 @@ if ($("#authForm")) {
   bindCodeBoxes($("#parentCode"));
   setAuthMode("login");
   $("#authSwitch").onclick = () => setAuthMode(authMode === "login" ? "register" : "login");
-
-  // «Глазик»: показать/скрыть пароль. Кнопка[data-pw] переключает тип
-  // связанного поля и саму иконку. Слушаем клик на форме — работает и для
-  // полей, которые появляются/скрываются сменой режима.
-  $("#authForm").addEventListener("click", (ev) => {
-    const btn = ev.target.closest(".pwToggle");
-    if (!btn) return;
-    const input = document.getElementById(btn.dataset.pw);
-    if (!input) return;
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    btn.textContent = show ? "🙈" : "👁";
-    btn.title = show ? "Скрыть пароль" : "Показать пароль";
-    btn.setAttribute("aria-label", btn.title);
-  });
 
   // Крестик и Escape закрывают окно: оно открывается поверх анкеты, и
   // человек должен иметь возможность вернуться к ней, ничего не заполняя.
@@ -1955,55 +1930,39 @@ async function payPlansView() {
   } finally { pay.disabled = false; }
 }
 
+// «Глазик» показа пароля — один слушатель на весь документ. Полей пароля
+// несколько и они в разных местах: окно входа (#authForm), форма гостя
+// (#guestLoginForm и карточка регистрации, которые перерисовываются),
+// поэтому обработчик висит на документе и переживает любую перерисовку.
+// Кнопка[data-pw] указывает id связанного поля.
+document.addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".pwToggle");
+  if (!btn) return;
+  const input = document.getElementById(btn.dataset.pw);
+  if (!input) return;
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.textContent = show ? "🙈" : "👁";
+  btn.title = show ? "Скрыть пароль" : "Показать пароль";
+  btn.setAttribute("aria-label", btn.title);
+});
+
 // Запуск всего приложения — после того как объявлены и профиль, и аккаунт:
 // boot() спрашивает сервер, кто вошёл, и рисует либо анкету, либо экран
 // блокировки.
 window.Account = {
   renderAccount, renderBlocked, renderGuest, renderGuestResult,
   paintGuestTabs, paintParentBlock, paintPlansPick, paintPlansPay,
-  paintPlanBanner, paintPlansView, payPlansView,
+  paintPlansView, payPlansView,
   openPlans, closePlans, showAuth, hideAuth, setAuthMode,
   startCheckout, startUpgrade, checkPaidOrder, startLive, refreshLive,
   showGuestRegisterButton,
 };
 
-// Свёртка формы данных рождения. Кнопка «Скрыть» есть только у раскрытой
-// формы — она сворачивает. У свёрнутой кнопки нет: раскрывает клик по самой
-// полоске «Данные рождения» (и Enter/Space с клавиатуры). Раскрытие
-// запоминается (keepOpen), чтобы следующее renderAccount не сворачивало
-// форму обратно, пока человек с ней работает.
-(() => {
-  const btn = $("#formToggle");
-  const head = $("#formHead");
-  if (!btn || !head) return;
-  const setOpen = (open) => {
-    const pane = $("#formPane");
-    if (!pane) return;
-    pane.classList.toggle("collapsed", !open);
-    if (open) {
-      pane.dataset.keepOpen = "1";
-      // Развернули — показать саму форму, а не полоску над ней.
-      pane.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else {
-      delete pane.dataset.keepOpen;
-    }
-    paintFormToggle();
-  };
-  btn.onclick = () => setOpen(false);
-  const expand = () => {
-    const pane = $("#formPane");
-    if (pane && pane.classList.contains("collapsed")) setOpen(true);
-  };
-  head.onclick = (ev) => {
-    if (ev.target.closest("#formToggle")) return;
-    expand();
-  };
-  head.onkeydown = (ev) => {
-    if (ev.key !== "Enter" && ev.key !== " ") return;
-    ev.preventDefault();
-    expand();
-  };
-})();
+// Свёртки формы данных рождения больше нет: у зарегистрированного с
+// анкетой её прячет левая колонка (.slim), а там, где колонка нужна,
+// форму не прячут (paintFormPane). Обработчиков кнопки «Скрыть» и
+// клика по полоске нет — вместе с самой свёрткой.
 
 initTooltips();
 boot();

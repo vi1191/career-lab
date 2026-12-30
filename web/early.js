@@ -11,20 +11,24 @@
   var root = document.documentElement;
   var view = "";
   var slim = "";
+  var guest = "";
   try {
     view = new URLSearchParams(location.search).get("show")
       || localStorage.getItem("careerlab.view") || "";
     slim = localStorage.getItem("careerlab.slim") || "";
+    guest = localStorage.getItem("careerlab.guest") || "";
   } catch (_) { return; }
 
-  // Ранняя раскладка: у зарегистрированного с сохранённой анкетой сайдбар
-  // скрыт (paintSlim ставит .slim), но это происходит уже после ответа
-  // сервера — и при F5 страница сначала рисуется с сайдбаром (две колонки),
-  // потом перестраивается в одну: контент «схлопывается и разворачивается»
-  // на всех вкладках сразу. Флаг careerlab.slim ставит paintSlim() в
-  // account.js; здесь он применяет одноколоночную раскладку сразу, до
-  // загрузки JS. Снимает класс paintSlim(), когда данные пришли.
-  if (slim) {
+  // Ранняя раскладка: сайдбар «Данные рождения» скрыт и у зарегистрированного
+  // с сохранённой анкетой (paintSlim ставит .slim), и у гостя (renderGuest
+  // ставит .guestMode) — но обе раскладки включаются уже после ответа сервера,
+  // и при F5 страница сначала рисуется в две колонки с сайдбаром и «Загрузка…»,
+  // а потом перестраивается в одну: контент «схлопывается», окна мелькают.
+  // Флаги careerlab.slim (paintSlim в account.js) и careerlab.guest
+  // (renderAccount в account.js) ставят прошлый визит; здесь они применяют
+  // одноколоночную раскладку сразу, до загрузки JS. Снимает класс paintSlim()
+  // и renderGuest(), когда данные пришли.
+  if (slim || guest) {
     root.classList.add("early-slim");
     var stSlim = document.createElement("style");
     stSlim.id = "earlySlimStyle";
@@ -36,7 +40,8 @@
   }
 
   // «Семья» (people) может быть скрыта тарифом — её заранее не показываем.
-  var allowed = ["tests", "portrait", "professions", "plans", "matrix", "cosmos"];
+  // (Вкладки «Тесты» больше нет: прохождение переехало в «Портрет».)
+  var allowed = ["portrait", "professions", "plans", "matrix", "cosmos"];
   if (allowed.indexOf(view) < 0) return;
 
   root.classList.add("early-" + view);

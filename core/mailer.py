@@ -29,6 +29,13 @@ DATA = os.environ.get("KL_DATA_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 LOG = os.path.join(DATA, "reset.log")
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Эмблема в подписи письма. Берём web/img/logo-mark.png — тот же файл, что в
+# шапке сайта: подпись узнаётся по логотипу, а не только по слову. Файла нет
+# (например, клон без картинок) — подпись остаётся текстовой, письмо уходит.
+LOGO = os.path.join(ROOT, "web", "img", "logo-mark.png")
+LOGO_CID = "kl-logo"
+
 
 def configured() -> bool:
     """Заданы ли настройки SMTP. Без них письмо отправлять нечем."""
@@ -47,11 +54,17 @@ def _site() -> str:
 
 
 def _sign(msg) -> None:
-    """Дописать в конец письма подпись: сервис и адрес сайта.
+    """Дописать в конец письма подпись: логотип, сервис и адрес сайта.
 
     Все письма проходят через _send, поэтому подпись живёт здесь один раз.
     Тела писем заканчиваются пустой строкой — отступаем от неё и ставим
-    свой блок из трёх строк, как в обычной переписке.
+    свой блок, как в обычной переписке.
+
+    Раньше письмо было только текстовым (set_content), а картинка требует
+    multipart/alternative: текстовая часть плюс HTML. Текстовая часть
+    остаётся прежней — её видят почтовые клиенты без картинок и все
+    проверки, которые читают get_content(); логотип живёт в HTML-части
+    как встроенное вложение (cid), поэтому он открывается без интернета.
     """
     try:
         body = msg.get_content()
@@ -59,10 +72,60 @@ def _sign(msg) -> None:
         return
     if not body:
         return
-    sig = f"\n\n--\nКарьерная лаборатория · {_site()}\n"
     if "Карьерная лаборатория" in body:
         return
-    msg.set_content(body.rstrip("\n") + sig)
+    body = body.rstrip("\n")
+    site = _site()
+    text = f"\n\n--\nКарьерная лаборатория · {site}\n"
+    try:
+        with open(LOGO, "rb") as f:
+            logo = f.read()
+    except OSError:
+        logo = b""
+    if not logo:
+        msg.set_content(body + text)
+        return
+
+    # Прежнее сообщение было текстовым (set_content). Картинка требует
+    # multipart: собираем новый — текстовая часть прежняя, HTML-часть с
+    # логотипом, и само изображение как вложение с cid.
+    # make_alternative()/add_alternative() возвращают None (меняют сообщение
+    # на месте), поэтому части берём из get_payload().
+    # make_alternative()/add_alternative() возвращают None и меняют
+    # сообщение на месте; set_content на multipart-сообщении не работает,
+    # поэтому текстовую часть добавляем первой, а HTML — второй.
+    built = EmailMessage()
+    for key in ("Subject", "From", "To", "Cc", "Date", "Message-ID"):
+        if msg[key]:
+            built[key] = msg[key]
+    built.make_alternative()
+    built.add_alternative(body + text, subtype="plain")
+    built.add_alternative(
+        "<html><body style=\"font-family:Arial,Helvetica,sans-serif;"
+        "font-size:14px;color:#111\">\n"
+        "<pre style=\"font:inherit;white-space:pre-wrap;margin:0\">"
+        f"{_html_escape(body)}</pre>\n"
+        "<p style=\"margin:18px 0 4px;color:#555\">--<br>\n"
+        f"<img src=\"cid:{LOGO_CID}\" width=\"180\" height=\"80\" "
+        "alt=\"Карьерная лаборатория\" "
+        "style=\"display:block;border:0;width:180px;height:auto\"><br>\n"
+        f"<a href=\"{site}\" style=\"color:#555\">Карьерная лаборатория · "
+        f"{site}</a></p>\n</body></html>", subtype="html")
+    built.get_payload()[1].add_related(logo, maintype="image",
+                                       subtype="png", cid=LOGO_CID)
+    # Прежнее сообщение заменяем на собранное на месте: вызывающий код
+    # дальше работает только с msg (он же уходит в _send).
+    msg.__init__()
+    for key, value in built.items():
+        msg[key] = value
+    for part in built.get_payload():
+        msg.attach(part)
+
+
+def _html_escape(text: str) -> str:
+    """Экранировать тело письма для HTML-части (амперсанд, углы, кавычки)."""
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;"))
 
 
 def send_reset(to_email: str, link: str) -> bool:

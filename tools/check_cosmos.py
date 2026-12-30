@@ -248,7 +248,12 @@ def _run() -> int:
         # ---------------------------------------------------------- camera rest
         print("\n=== 1. camera must be at rest, not drifting ===")
         page.click("#czReset")
-        page.wait_for_timeout(3200)             # headless WebGL is slow
+        # Камера плавно доезжает до стартового вида (frameEarth). Под
+        # параллельной нагрузкой headless WebGL медленнее, и фиксированное
+        # ожидание не покрывает доезд — ждём, пока камера действительно
+        # остановится (wait_stable), а не считаем секунды.
+        wait_stable(page, 12000)
+        page.wait_for_timeout(400)
         a = page.evaluate(STATE)["cam"]
         page.wait_for_timeout(900)
         b = page.evaluate(STATE)["cam"]

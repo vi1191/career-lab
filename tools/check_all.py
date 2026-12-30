@@ -69,7 +69,6 @@ UI = [
     "check_pay_ui.py",
     "check_family.py",
     "check_kid_tests.py",
-"check_tests_label.py",
     "check_ux.py",
     "check_guest.py",
     "check_icons.py",

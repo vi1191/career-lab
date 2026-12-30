@@ -1,4 +1,4 @@
-﻿// Career Lab — profile, portrait, people. Tests live in tests.js.
+﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -24,8 +24,8 @@ const auth = {
   // вырос из школьного тарифа или закончился оплаченный год.
   access: null,
 };
-// tests.js — отдельный файл и должен видеть тот же объект, а не свою копию
-// флагов: иначе «полный доступ» в одном месте включался бы, а в другом нет.
+// account.js подключается после app.js и видит тот же объект, а не свою
+// копию флагов: иначе состояние входа расходилось бы между файлами.
 window.auth = auth;
 
 // 401 означает «вход истёк или его нет». Молча показываем экран входа —
@@ -386,20 +386,33 @@ function renderHero(p) {
   const left = document.createElement("div");
   left.className = "heroMain";
   // Время может быть пустым (человек не помнит) — тогда не показываем его,
-  // вместо цифры честнее слова «время не указано».
+  // вместо цифры честнее слова «время не указано». Часовой пояс (UTC+3)
+  // убран из видимой строки: он ничего не говорит человеку, но нужен
+  // расчёту — прячем его в подсказку строки.
   const timePart = b.time ? " · " + esc(b.time) : " · время не указано";
   left.innerHTML =
     `<div class="hero-name">${esc(b.name)}</div>
-     <div class="hero-sub">${esc(b.date)}${timePart} · ${esc(b.place)} · UTC+${b.utc}</div>`;
+     <div class="hero-sub" title="Часовой пояс места рождения: UTC+${b.utc}">${esc(b.date)}${timePart} · ${esc(b.place)}</div>`;
   el.appendChild(left);
 
   const gauge = document.createElement("div");
   gauge.className = "gauge";
+  // Подпись под кружком: число само по себе читается только с подсказкой.
+  // Пороги — интерпретация agreement: ≥80 слои подтверждают друг друга,
+  // 60–79 в основном согласованы, ниже — описывают по-разному.
+  const conf = p.confidence;
+  const confNote = conf >= 80 ? "данные подтверждают друг друга"
+    : conf >= 60 ? "слои в основном согласованы"
+    : "слои описывают вас по-разному";
   gauge.innerHTML =
     `<div class="gauge-ring has-tip" style="--p:${p.confidence}"` +
     `${tip("Согласованность слоёв", g("misc", "consistency"))}>` +
     `<span>${p.confidence}</span></div>
      <div class="gauge-cap">согласованность<br>слоёв данных</div>`;
+  const note = document.createElement("div");
+  note.className = "gauge-note";
+  note.textContent = confNote;
+  gauge.appendChild(note);
   el.appendChild(gauge);
 
   // Полоска «высокая согласованность — данные подтверждают друг друга»
@@ -415,6 +428,19 @@ function renderHero(p) {
   solar.setAttribute("aria-hidden", "true");
   solar.innerHTML = window.guestSolarHtml ? window.guestSolarHtml() : "";
   el.appendChild(solar);
+
+  // Анимация орбит останавливается, когда герой ушёл из вида: на длинной
+  // странице (черты, слои, прогноз) он не виден, а кадры Continue идти.
+  // Наблюдатель ставится один раз на блок; класс .paused гасит CSS-анимации.
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        solar.querySelector(".guestSolar")
+          .classList.toggle("paused", !e.isIntersecting);
+      }
+    }, { threshold: 0 });
+    io.observe(solar);
+  }
   return el;
 }
 
@@ -978,18 +1004,37 @@ function renderProfile(p, container, guest) {
   const c = container || $("#view-profile");
   c.innerHTML = "";
   const axes = (p.traits && p.traits.axes) || (p.traits_base && p.traits_base.axes) || [];
-  // Порядок: сначала вывод и черты (простыми словами), потом все слои данных —
-  // матрица, небо, прогноз, календарь, имя. Их не прячем: расшифровки
-  // читаются нормально, а подробности по каждой цифре — под стрелкой.
+  // Порядок: сначала вывод и черты (простыми словами), потом прогноз —
+  // он про сегодня, — и в конце один сворачиваемый блок «Слои данных».
+  // Раньше матрица, небо, календарь и имя шли четырьмя отдельными
+  // карточками подряд: стена из одинаковых блоков, и человек не видел,
+  // где главное. Слои — то, что было с вами до ваших ответов: их можно
+  // раскрыть, чтобы прочитать, но они не спорят с выводом выше.
   const parts = [
     renderHero(p),
     renderTraits(axes, p.tests && Object.keys(p.tests).length ? "Сводка черт · с тестами" : "Сводка черт · без тестов"),
+    renderForecast(),
+  ];
+  const layers = document.createElement("details");
+  layers.className = "card layersCard";
+  const sum = document.createElement("summary");
+  sum.className = "layersHead";
+  sum.innerHTML =
+    "<b>Слои данных</b> <span class=\"note\">матрица, небо, календарь и имя — " +
+    "что было с вами до ваших ответов</span>";
+  layers.appendChild(sum);
+  const wrap = document.createElement("div");
+  wrap.className = "layersBody";
+  for (const el of [
     renderMatrix(p.matrix, p.readings && p.readings.matrix),
     renderSky(p),
-    renderForecast(),
     renderChinese(p.chinese),
     renderName(p.name, p.readings && p.readings.name),
-  ];
+  ]) {
+    wrap.appendChild(el);
+  }
+  layers.appendChild(wrap);
+  parts.push(layers);
   // Приглашение в семью — самой первой карточкой: ребёнку не нужна
   // отдельная вкладка «Семья», он сразу видит приглашение в профиле
   // и принимает его одной кнопкой.
@@ -1148,460 +1193,522 @@ function syncTopbarHeight() {
   document.documentElement.style.setProperty("--topbar-h", bar.offsetHeight + "px");
 }
 
+// Портрет v2 — раскладка согласованного прототипа
+// (data/_tmp/portrait-prototype.html), данные — те же серверные:
+// /portrait, /typology, /tests. Первый экран: имя и три качества (каждое
+// в своей рамке), кольцо согласованности, полоса тестов. Ниже — блок тестов
+// с рабочими кнопками, 12 качеств в рамке, разделы с «осью» слева,
+// «Темп и сила» и цветные кнопки выгрузки. Тесты идут через сервер как
+// раньше: POST /api/profiles/<id>/tests, расшифровка приходит с сервера.
+
+const PT_LO = 40, PT_HI = 80;   // шкала полос: реальный коридор оценок
+const ptPct = (v) => Math.max(0, Math.min(100, ((v - PT_LO) / (PT_HI - PT_LO)) * 100));
+const ptWord = (v) => (v >= 65 ? "ярко" : v >= 55 ? "умеренно" : "слабо");
+const ptFirst = (h) => {
+  const s = String(h || "");
+  const i = s.indexOf(". ");
+  return i > 0 ? s.slice(0, i + 1) : s;
+};
+
+// Названия тестов и «что даёт» — формулировки согласованного прототипа;
+// число вопросов и минуты берутся из серверного банка.
+const PT_TESTS_META = {
+  bigfive: ["Big Five", "пять базовых черт: как ты общаешься, решаешь, успокаиваешься"],
+  riasec: ["Интересы", "три ведущих интереса и сферы, где они ценятся"],
+  learning: ["Обучаемость", "как ты учишься: точность и скорость"],
+  anchors: ["Карьерные якоря", "что удерживает тебя в работе и что заставит уйти"],
+  temperament: ["Психотип", "темп и сила: как ты переносишь нагрузку"],
+  riasec_k0: ["Что мне нравится · 1–4 класс", "24 коротких задания про игры и занятия"],
+  riasec_k1: ["Хочу пробовать · 5–8 класс", "30 заданий про дела и занятия"],
+  riasec_k2: ["Кем быть · 9–11 класс", "36 заданий про профессии и учёбу"],
+};
+
+// Банк загружается один раз на аккаунт: какие наборы положены, решает
+// сервер (/api/tests отдаёт только Age-подходящие).
+let ptBank = null;
+let ptBankFor = "";
+function ensurePtBank() {
+  const a = window.auth || {};
+  const key = !a.multiuser ? "solo" : (a.user ? "u" + a.user.id : "guest");
+  if (ptBank && ptBankFor === key) return Promise.resolve(ptBank);
+  return api.get("/api/tests")
+    .then((b) => { ptBank = b; ptBankFor = key; return b; })
+    .catch(() => ptBank);
+}
+function ptAvailable() {
+  const all = Object.keys(PT_TESTS_META);
+  if (!ptBank) return all;
+  return all.filter((k) => Object.keys(ptBank).includes(k));
+}
+function ptDone(key) {
+  return !!(((state.profile || {}).tests) || {})[key];
+}
+
 function renderPortrait(pt) {
   const c = $("#portraitBody");
-  c.innerHTML = "";
+  if (!c) return;
+  // Банк тестов грузится один раз на аккаунт: без него в строках тестов стоит
+  // «? вопросов · ~? мин» — человек видит прочерки вместо чисел. Перерисовка
+  // после прихода банка безопасна: тест ещё не начат, состояние раннера
+  // пустое (сбросить его может только нажатие «Пройти»).
+  if (!ptBank) {
+    ensurePtBank().then(() => { if (state.profile) renderPortrait(pt); });
+  }
+  c.innerHTML = ptDeck(pt) + ptTestsBlock(pt) + ptQualitySky(pt) + ptSections(pt);
 
-  // --- hero: одна главная мысль + из чего сложен профиль ---
-  const head = card("", null);
-  head.classList.add("hero", "ptHero");
-  const h = document.createElement("div");
-  h.className = "portraitHead";
-  h.textContent = pt.headline;
-  head.appendChild(h);
+  // Полосы и кольцо: два кадра подряд, иначе стартовое состояние не
+  // фиксируется и переход не проигрывается.
+  const fill = () => {
+    c.querySelectorAll(".ptBar > i[data-w]").forEach((el) => {
+      el.style.width = el.dataset.w + "%";
+    });
+    c.querySelectorAll(".ptRingArc").forEach((el) => {
+      el.style.strokeDashoffset = el.dataset.target;
+    });
+  };
+  requestAnimationFrame(() => requestAnimationFrame(fill));
 
-  const meta = document.createElement("div");
-  meta.className = "ptMeta";
-  const conf = pt.confidence || 0;
-  // Пороги те же, что в core: 70 — слои близки, 50 — заметный разброс.
-  // Слово, а не число: правило проекта — сначала вывод словами, цифры по
-  // запросу. Число согласованности осталось в «Как это посчитано».
-  // Метки режима («без тестов / с тестами») здесь больше нет: текст
-  // портрета всегда по дате рождения, а что добавили тесты — показывает
-  // блок «Что сказали тесты» ниже.
-  const confWord = conf >= 70 ? "согласны"
-    : conf >= 50 ? "есть расхождения" : "спорят";
-  meta.innerHTML =
-    `<span class="ptMetaItem" title="Насколько разные источники дают близкие значения">` +
-    `источники <b>${confWord}</b></span>`;
-  head.appendChild(meta);
+  ptWireTests();
 
-  // Короткая честная строка рядом с главным выводом: полный дисклеймер
-  // живёт в самом конце портрета, но до него доходит не каждый, а про
-  // природу слоёв человек должен знать с самого начала.
-  const honest = document.createElement("div");
-  honest.className = "ptHonest";
-  honest.textContent =
-    "Каждый источник описывает тебя по-своему: тесты — через твои ответы, " +
-    "дата и имя — через то, что было до них. " +
-    "Смотри на собственный отклик; как всё посчитано — в «Откуда это» в конце.";
-  head.appendChild(honest);
-  c.appendChild(head);
-
-  // «Темп и сила» живёт только в «Тестах и направлениях»: тот же блок под
-  // заголовком портрета был дублем и сбивал с толку — «зачем два раза?».
-  // Группа строит свою карточку и сама зовёт loadTypology (ответ кэшируется).
-
-  // --- сводка: 2 коротких абзаца, чтобы понять суть без прокрутки ---
-  if (pt.summary && pt.summary.length) {
-    const sum = document.createElement("section");
-    sum.className = "card ptSummary";
-    const sp = document.createElement("div");
-    sp.className = "portraitSummary";
-    sp.innerHTML = pt.summary.map((x) => `<p>${x}</p>`).join("");
-    sum.appendChild(sp);
-    c.appendChild(sum);
+  // «Темп и сила» грузится отдельно и кэшируется: контейнер уже в разметке,
+  // заполняем из кэша или зовём загрузку.
+  const typKey = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
+  const box = $("#typologyBox");
+  if (box) {
+    if (typologyCache.key === typKey && typologyCache.data) {
+      renderTypology(typologyCache.data);
+    } else {
+      box.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
+      loadTypology();
+    }
   }
 
-  // --- сравнение «без тестов / с тестами»: обе стороны сразу ---
-  // Заменило переключатель режима и блок «что изменили тесты»: человек
-  // видит базовый профиль и профиль с тестами рядом, а не по очереди.
-  if (pt.compare) {
-    const cmp = renderPortraitCompare(pt.compare);
-    if (cmp) c.appendChild(cmp);
+  // Появление разделов при прокрутке, со страховкой: контент не должен
+  // остаться невидимым, если наблюдатель не сработал.
+  const secs = c.querySelectorAll(".ptSec");
+  const reveal = () => secs.forEach((el) => el.classList.add("in"));
+  if (!("IntersectionObserver" in window) ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    reveal();
+  } else {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+      });
+    }, { rootMargin: "0px 0px -6% 0px" });
+    secs.forEach((el) => io.observe(el));
+    setTimeout(reveal, 1500);
   }
+}
 
-  // --- навигация по группам убрана по решению владельца ---
-  // Кнопки «Кто ты / Энергия и люди / Тесты и направления» только занимали
-  // место: поток и так идёт сверху вниз, а заголовки групп остаются внутри
-  // него. Портрет — один поток на всех экранах, без якорей и подсветки.
+// Первый экран: имя, три качества, кольцо, полоса тестов.
+function ptDeck(pt) {
+  const b = (state.profile && state.profile.birth) || {};
+  const rows = (((pt.compare || {}).rows) || []).filter((r) => r.kind === "axis");
+  const top = rows.slice().sort((a, x) => (x.tests ?? x.base) - (a.tests ?? a.base)).slice(0, 3);
+  const conf = (pt.pair && pt.pair.tests && pt.pair.tests.confidence != null)
+    ? pt.pair.tests.confidence : (pt.confidence || 0);
+  const avail = ptAvailable();
+  const doneN = avail.filter(ptDone).length;
+  const R = 64, C = 2 * Math.PI * R;
+  const on = C * Math.min(1, Math.max(0, conf / 100));
+  return `<section class="ptDeck">
+    <div class="ptDeckTop">
+      <div class="ptDeckMain">
+        <div class="ptKicker"><i></i> портрет · ${esc(b.date || "")} · ${esc(b.place || "")}</div>
+        <h1 class="ptDeckName">${esc(b.name || "Без имени")},<br><span>${esc(((top[0] || {}).label || "").toLowerCase())}</span></h1>
+        <p class="ptDeckSub">${esc(ptFirst(pt.headline))}</p>
+        <div class="ptDeckAxes">${top.map((r) => `
+          <div class="ptDeckAxis">
+            <span class="ptNum">${r.tests ?? r.base}</span>
+            <b>${esc(r.label)}</b>
+            <span class="ptWord">${ptWord(r.tests ?? r.base)}</span>
+            <div class="ptBar"><i class="glow" data-w="${ptPct(r.tests ?? r.base).toFixed(1)}"></i></div>
+          </div>`).join("")}</div>
+        <div class="ptDeckMeter">
+          <div class="ptDeckMeterHead"><b>${doneN} из ${avail.length} тестов</b>
+            <span>${doneN === avail.length
+              ? "профиль собран по всем источникам"
+              : "нажми на тест — он откроется прямо здесь"}</span></div>
+          <div class="ptDeckMeterBar">${avail.map((k) => `<i class="${ptDone(k) ? "on" : ""}" data-open="${k}" title="${esc((PT_TESTS_META[k] || [k])[0])} — ${ptDone(k) ? "пройден" : "не пройден"}"></i>`).join("")}</div>
+        </div>
+      </div>
+      <div class="ptDeckRing">
+        <div class="ptRing">
+          <svg width="150" height="150" viewBox="0 0 150 150">
+            <circle cx="75" cy="75" r="${R}" fill="none" stroke="rgba(148,163,184,.14)" stroke-width="9"/>
+            <circle class="ptRingArc" cx="75" cy="75" r="${R}" fill="none" stroke="url(#ptGrad)"
+              stroke-width="9" stroke-linecap="round"
+              stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}"
+              data-target="${on.toFixed(1)}"/>
+            <defs><linearGradient id="ptGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#38bdf8"/><stop offset="60%" stop-color="#a78bfa"/>
+              <stop offset="100%" stop-color="#ffd479"/>
+            </linearGradient></defs>
+          </svg>
+          <div class="ptRingVal"><b>${conf}</b><span>ИСТОЧНИКИ СОГЛАСНЫ</span></div>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+// Блок тестов: строки в рамке (статус, название, что даёт, кнопки) + сноска
+// «что уже добавили тесты / чего не хватает». Раннер рисуется под рамкой.
+function ptTestsBlock(pt) {
+  const avail = ptAvailable();
+  const rows = avail.map((key) => {
+    const meta = PT_TESTS_META[key] || [key, ""];
+    const spec = ptBank ? ptBank[key] : null;
+    const done = ptDone(key);
+    const n = spec && spec.items ? spec.items.length : "?";
+    return `<div class="ptTestRow ${done ? "done" : "todo"}">
+      <span class="ptTestDot">${done ? "✓" : "·"}</span>
+      <div>
+        <div class="ptTestName">${esc(meta[0])}</div>
+        <div class="ptTestGive">${esc(meta[1])}
+          <span class="ptTestMeta">· ${n} вопросов · ~${(spec && spec.est_minutes) || "?"} мин</span></div>
+      </div>
+      <span class="ptTestBtns">
+        <button type="button" class="ptTestBtn ${done ? "ghost" : "primary"}" data-open="${key}">
+          ${done ? "Результат" : "Пройти"}</button>
+        ${done ? `<button type="button" class="ptTestBtn" data-retest="${key}">Заново</button>` : ""}
+      </span>
+    </div>`;
+  }).join("");
+  const cmp = pt.compare || {};
+  const added = (cmp.rows || []).filter((r) => r.kind !== "axis" && r.state === "added");
+  const foot = (cmp.used || []).length
+    ? `<b>Что уже добавили тесты:</b> ${added.map((r) => esc(r.note)).join("; ")}.`
+      + ((cmp.missing || []).length ? `<br><b>Чего не хватает:</b> ${cmp.missing
+          .map((m) => esc(m.title) + " — " + esc(m.gives)).join("; ")}.` : "")
+    : `<b>Тестов пока нет</b> — профиль собран только по дате рождения и имени.`;
+  return `<div class="ptBlockHead">Тесты <em>пройди или открой результат</em></div>
+    <div class="ptFrame">
+      ${rows}
+      <div class="ptSkyNote" style="margin:16px 0 0">${foot}</div>
+    </div>
+    <div id="ptRunner"></div>`;
+}
+
+// 12 качеств в одной рамке: три колонки полос, засечка — значение по дате,
+// ▲▼ — на столько тесты сдвинули оценку.
+function ptQualitySky(pt) {
+  const rows = (((pt.compare || {}).rows) || []).filter((r) => r.kind === "axis");
+  if (!rows.length) return "";
+  const cols = [[], [], []];
+  rows.forEach((r, i) => cols[i % 3].push(r));
+  const colHtml = cols.map((col) => `<div class="ptQCol">${col.map((r) => {
+    const moved = r.state !== "same" && r.state !== "no_test";
+    const up = (r.delta || 0) > 0;
+    const val = r.tests ?? r.base;
+    return `<div class="ptQAxis ${moved ? (up ? "up" : "down") : ""}">
+      <span class="ptQName">${esc(r.label)}</span>
+      <span class="ptQNum">${val}${moved
+        ? ` <span class="ptQDelta">${up ? "▲" : "▼"}${Math.abs(r.delta)}</span>`
+        : ` <span class="ptQWord">${ptWord(val)}</span>`}</span>
+      <div class="ptQBar ptBar"><i class="${moved ? "" : "glow"}" data-w="${ptPct(val).toFixed(1)}"></i></div>
+      ${moved ? `<span class="ptQTick" title="по дате рождения — ${r.base}"
+        style="left:${ptPct(r.base).toFixed(1)}%"></span>` : ""}
+    </div>`;
+  }).join("")}</div>`).join("");
+  const movedCount = rows.filter((r) => r.state !== "same" && r.state !== "no_test").length;
+  return `<div class="ptBlockHead">12 качеств</div>
+    <p class="ptSkyNote">${movedCount
+      ? `<b style="color:var(--text)">Тесты сдвинули ${movedCount} качеств.</b> Белая засечка — что говорили слои по дате рождения, цвет числа — куда тесты это сдвинули.`
+      : `<b style="color:var(--text)">Тесты подтвердили дату рождения:</b> ни одно качество не ушло дальше 4 баллов — оценок по дате рождения можно верить.`}</p>
+    <div class="ptFrame">
+      <div class="ptSkyGrid">${colHtml}</div>
+    </div>
+    <div class="ptLegend">
+      <span><i></i> насколько качество выражено (шкала 40–80)</span>
+      <span><span class="tick"></span> значение по дате рождения</span>
+      <span>▲▼ — на столько тесты сдвинули оценку</span>
+    </div>`;
+}
+
+// Иконки заголовков разделов — те же, что в согласованном прототипе.
+const PT_ICONS = {
+  strengths: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.3 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>',
+  work: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  decide: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  learn: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
+  energy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h7l-1 8 10-12h-7z"/></svg>',
+  people: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9"/></svg>',
+  steps: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+};
+const PT_ICON_FOR = {
+  strengths: "strengths",
+  "Как ты работаешь": "work",
+  "Как ты принимаешь решения": "decide",
+  "Как ты учишься": "learn",
+  "Что забирает силы — и что помогает": "energy",
+  "С кем тебе легче работать": "people",
+  "С чего начать": "steps",
+};
+
+// Разделы портрета: без рамок, с «осью» слева (цвет по группе) и иконкой.
+// Текст серверный (внутри <b> и <span class='ptScore'>) — вставляется как
+// есть, как и раньше.
+function ptSections(pt) {
+  const groups = [["self", "Кто ты"], ["energy", "Энергия и люди"], ["career", "Тесты и направления"]];
   const byGroup = {};
-  for (const s of pt.sections) {
+  for (const s of (pt.sections || [])) {
     const gk = s.group || "self";
     (byGroup[gk] || (byGroup[gk] = [])).push(s);
   }
-
-  // Ключ типологии: данные от прошлой анкеты не должны попасть в новую.
-  const typKey = `${state.profileId}:${(state.profile && state.profile.saved_at) || ""}`;
-
-  // Группа «Тесты и направления» (career) остаётся всегда: в ней живёт
-  // «Темп и сила» (typologyBox), даже если разделов тестов ещё нет.
-  const groups = PT_GROUPS.filter((g) =>
-    g.id === "self" || g.id === "career" || (byGroup[g.id] || []).length);
-
-  const stream = document.createElement("div");
-  stream.className = "ptStream";
-
-  groups.forEach((grp) => {
-    const sec = document.createElement("section");
-    sec.className = "ptGrp";
-    sec.id = "ptGrp-" + grp.id;
-
-    // Подпись группы: тонкий надзаголовок с линией.
-    const cap = document.createElement("h4");
-    cap.className = "ptGroupHead";
-    cap.textContent = grp.label;
-    sec.appendChild(cap);
-
-    (byGroup[grp.id] || []).forEach((s) => sec.appendChild(renderPortraitSection(s)));
-
-    // «Темп и сила» — карьерный блок, поэтому живёт в «Тестах и направлениях».
-    if (grp.id === "career") {
-      const box = document.createElement("section");
-      box.className = "card ptSection";
-      box.id = "typologyBox";
-      sec.appendChild(box);
-      if (typologyCache.key === typKey && typologyCache.data) {
-        renderTypology(typologyCache.data);
-      } else {
-        box.innerHTML = '<div class="empty">Строю таблицу темпа и силы…</div>';
-        loadTypology();
-      }
+  let html = "";
+  for (const [gid, label] of groups) {
+    const list = byGroup[gid] || [];
+    if (!list.length && gid !== "career") continue;
+    html += `<div class="ptBlockHead">${esc(label)}</div>`;
+    for (const s of list) {
+      const cls = gid === "energy" ? " energy" : gid === "career" ? " career" : "";
+      html += `<article class="ptSec${cls}">
+        <h4 class="ptSecTitle"><span class="ptSecIcon">${PT_ICONS[PT_ICON_FOR[s.title] || "strengths"]}</span>${esc(s.title)}</h4>
+        ${(s.paragraphs || []).map((p) => `<p>${p}</p>`).join("")}
+        ${(s.bullets || []).length ? `<ul>${s.bullets.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      </article>`;
     }
-
-    // «Что попробовать» — в конце «Кто ты»: описание уже сказано выше.
-    if (grp.id === "self" && pt.actions && pt.actions.length) {
-      sec.appendChild(renderPortraitActions(pt.actions));
-    }
-
-    stream.appendChild(sec);
-  });
-  c.appendChild(stream);
-
-  // --- «Откуда это» и дисклеймер: в самом конце ---
-  // Группы «Откуда данные» больше нет: это про метод, а не про человека.
-  // Что в ней было — подробности по слоям и разбор расхождений — лежит
-  // здесь, под стрелкой. Дисклеймер стоит под ней и виден сразу.
-  const method = document.createElement("section");
-  method.className = "ptMethod";
-  method.id = "ptGrp-method";
+  }
+  if ((pt.actions || []).length) {
+    html += `<div class="ptBlockHead">Что попробовать</div>
+      <article class="ptSec actions">
+        <p class="ptSecLead">Шаги собраны из твоего профиля — по осям, которые сейчас выделяются сильнее всего. Не обязательно всё сразу: выбери один пункт.</p>
+        <ul>${pt.actions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
+      </article>`;
+  }
+  // «Темп и сила»: контейнер заполняет renderTypology (из кэша или сети).
+  html += `<div class="ptBlockHead">Темп и сила</div>
+    <article class="ptSec"><div id="typologyBox"></div></article>`;
+  // «Откуда это» и дисклеймер — в самом конце.
   const details = renderPortraitDetails(pt.details || [], byGroup["method"] || []);
-  if (details) method.appendChild(details);
-  if (pt.disclaimer) {
-    const dis = document.createElement("div");
-    dis.className = "disclaimer";
-    dis.textContent = pt.disclaimer;
-    method.appendChild(dis);
+  if (details) {
+    const wrap = document.createElement("div");
+    wrap.appendChild(details);
+    html += wrap.innerHTML;
   }
-  if (method.childNodes.length) c.appendChild(method);
-
-  // --- выгрузка документа: кнопка внизу, там, где человек дочитал ---
-  // Вкладка «Профиль» умеет то же самое, но там она спрятана в блоке
-  // «Данные и выгрузка» вместе с удалением аккаунта. Тот, кто дочитал
-  // портрет до конца, хочет забрать его с собой — и ищет кнопку здесь.
+  if (pt.disclaimer) html += `<div class="ptDisclaimer">${esc(pt.disclaimer)}</div>`;
+  // Выгрузка: три цветные кнопки (согласованный прототип), id прежние.
   if (state.profileId) {
-    const exp = document.createElement("section");
-    exp.className = "card ptExport";
-    const note = document.createElement("p");
-    note.className = "muted";
-    note.textContent = "Портрет на одной странице — короткая версия: "
-      + "сильные стороны, шкалы тестов и оси; откроется страницей, которая "
-      + "печатается на одном листе A4 (Ctrl+P). Полный разбор — тот же "
-      + "текст, что выше, с разбором каждого раздела, тоже страницей для "
-      + "печати. Результаты тестов — отдельный файл с цифрами (оси и "
-      + "шкалы), если они нужны специалисту.";
-    exp.appendChild(note);
-    // Короткий портрет идёт первым: его берут чаще, и он короче. Полный
-    // разбор — рядом, но второй кнопкой, чтобы выбор был виден сразу.
-    const brief = document.createElement("button");
-    brief.type = "button";
-    brief.className = "ghost";
-    brief.id = "ptExpBrief";
-    brief.textContent = "Скачать портрет (1 страница)";
-    brief.onclick = () => download(
-      `/api/profiles/${state.profileId}/export?fmt=brief`);
-    exp.appendChild(brief);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ghost";
-    btn.id = "ptExpFull";
-    btn.textContent = "Скачать полный разбор";
-    btn.onclick = () => download(
-      `/api/profiles/${state.profileId}/export?fmt=full`);
-    exp.appendChild(btn);
-    // Цифры — отдельным файлом: короткий портрет и полный разбор — для
-    // чтения, а оси и шкалы нужны тому, кто показывает разбор специалисту.
-    const testsBtn = document.createElement("button");
-    testsBtn.type = "button";
-    testsBtn.className = "ghost";
-    testsBtn.id = "ptExpTests";
-    testsBtn.textContent = "Скачать результаты тестов";
-    testsBtn.onclick = () => download(
-      `/api/profiles/${state.profileId}/export?fmt=tests`);
-    exp.appendChild(testsBtn);
-    c.appendChild(exp);
+    html += `<div class="ptExport">
+      <p>Портрет на одной странице — короткая версия для печати (Ctrl+P). Полный разбор — тот же текст с разбором каждого раздела. Результаты тестов — отдельный файл с цифрами.</p>
+      <button type="button" class="ptDl dlA" id="ptExpBrief">Скачать портрет (1 страница)</button>
+      <button type="button" class="ptDl dlB" id="ptExpFull">Скачать полный разбор</button>
+      <button type="button" class="ptDl dlC" id="ptExpTests">Скачать результаты тестов</button>
+    </div>`;
   }
+  return html;
 }
 
-// «Что сказали тесты» — блок, заменивший таблицу «без тестов / с тестами».
-// Владелец не понял таблицу с первого раза: 12 строк × 4 колонки, и числа
-// приходилось сравнивать в голове. Новая раскладка (прототип согласован)
-// отвечает на вопрос одной строкой: тесты подтвердили дату рождения или
-// что-то сдвинули.
-//
-// Структура:
-//   1. Заголовок — вывод: «Тесты подтвердили дату рождения» (все дельты
-//      меньше порога) или «Тесты сдвинули N качеств». Порог COMPARE_MOVED
-//      = 4 — тот же, что на сервере (core/portrait.py);
-//   2. Три карточки «что добавили тесты» — тексты из строк смысла
-//      compare.rows (directions, learning, tests_section); сервер не
-//      трогаем, клиент уже получает эти строки в JSON;
-//   3. Свёрнутый список качеств: топ-3 по силе, остальные по кнопке.
-//      Строка: название + полоса (шкала 40–80 — реальный коридор оценок)
-//      + слово («ярко» ≥ 65, «умеренно» 55–64, «слабо» < 55) + число.
-//      У строк со сдвигом ≥ 4 — зелёная/оранжевая подсветка и метка
-//      «54 → 63 · тесты подняли» вместо слова, плюс белая засечка на
-//      полосе (значение по дате);
-//   4. Подвал: какие тесты учтены + согласованность источников.
-//
-// Без тестов блок говорит об этом честно: заголовок «Тесты ещё не
-// пройдены», а вместо списка — что добавит каждый тест.
-function renderPortraitCompare(cmp) {
-  const rows = (cmp && cmp.rows) || [];
-  if (!rows.length) return null;
-  const used = cmp.used || [];
-  const missing = cmp.missing || [];
-  const axes = rows.filter((r) => r.kind === "axis");
-  const meaning = rows.filter((r) => r.kind !== "axis");
-  const hasTests = used.length > 0;
+// ------------------------------------------------------------------
+// Тесты внутри портрета: прохождение и результат — через сервер.
+// Раннер и расшифровка перенесены из удалённой вкладки «Тесты»
+// (web/tests.js): те же наборы, тот же POST /api/profiles/<id>/tests,
+// та же расшифровка decode с сервера.
+// ------------------------------------------------------------------
 
-  // Порог «тесты сдвинули»: тот же COMPARE_MOVED, что на сервере.
-  const MOVED_AT = 4;
+const PT_PAGE = 10;   // вопросов на экран — как в старом раннере
+let ptRunner = null;  // { key, answers, page, startedAt }
+let ptDecode = null;  // { key, decode } — открытый результат
 
-  // Полоса — не от 0, а от 40 до 80 (реальный коридор оценок): при 0–100
-  // все 12 строк выглядели бы одинаково и ничего не сообщали. Значения
-  // вне коридора показываются честно — полоса упирается в край.
-  const SCALE_LO = 40;
-  const SCALE_HI = 80;
-  const pct = (v) => Math.max(0, Math.min(100,
-    ((v - SCALE_LO) / (SCALE_HI - SCALE_LO)) * 100));
-
-  // Слово вместо числа: «66» само по себе ничего не говорит, а слово
-  // читается без шкалы. Пороги те же, что в согласованном прототипе.
-  const wordOf = (v) => {
-    if (v >= 65) return { w: "ярко", cls: "strong" };
-    if (v >= 55) return { w: "умеренно", cls: "mid" };
-    return { w: "слабо", cls: "low" };
-  };
-
-  // Множественное число «качество»: 1 качество, 2–4 качества, 5+ качеств.
-  const qualWord = (n) => {
-    const m10 = n % 10;
-    const m100 = n % 100;
-    if (m10 === 1 && m100 !== 11) return "качество";
-    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "качества";
-    return "качеств";
-  };
-
-  const el = document.createElement("section");
-  el.className = "card ptCompare";
-  el.id = "ptCompare";
-
-  const kicker = document.createElement("div");
-  kicker.className = "ptCmpKicker";
-  kicker.textContent = "Что сказали тесты";
-  el.appendChild(kicker);
-
-  const movedAxes = axes.filter((r) =>
-    r.state !== "same" && r.state !== "no_test");
-
-  const title = document.createElement("div");
-  title.className = "ptCmpTitle";
-  title.textContent = !hasTests
-    ? "Тесты ещё не пройдены"
-    : movedAxes.length
-      ? `Тесты сдвинули ${movedAxes.length} ${qualWord(movedAxes.length)}`
-      : "Тесты подтвердили дату рождения";
-  el.appendChild(title);
-
-  const sub = document.createElement("div");
-  sub.className = "ptCmpSub";
-  sub.textContent = !hasTests
-    ? "Пройди тесты — и здесь появится, что они изменили в оценках и что " +
-      "добавили сверх даты рождения."
-    : movedAxes.length
-      ? `Остальные ${axes.length - movedAxes.length} совпали с датой ` +
-        "рождения — им можно верить."
-      : "И добавили то, чего по дате не видно.";
-  el.appendChild(sub);
-
-  // --- карточки «что добавили тесты»
-  // Тексты — из строк смысла compare.rows (сервер не трогаем):
-  // directions → профессиональные интересы, learning → как ты учишься,
-  // tests_section → что показали тесты. Строка согласованности ушла в
-  // подвал: она про источники данных, а не про качество характера.
-  const CARD_TITLES = {
-    directions: "Профессиональные интересы",
-    learning: "Как ты учишься",
-    tests_section: "Что показали тесты",
-  };
-  const CARD_ICONS = {
-    directions: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
-    learning: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>',
-    tests_section: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="3"/><line x1="12" y1="22" x2="12" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>',
-  };
-  if (hasTests) {
-    const cards = document.createElement("div");
-    cards.className = "ptCmpCards";
-    for (const key of ["directions", "learning", "tests_section"]) {
-      const r = meaning.find((m) => m.key === key);
-      if (!r || r.state !== "added") continue;
-      const c = document.createElement("div");
-      c.className = "ptCmpCard";
-      c.innerHTML =
-        `<div class="ptCmpCardIcon">${CARD_ICONS[key]}</div>` +
-        `<div><div class="ptCmpCardTitle">${esc(CARD_TITLES[key])}</div>` +
-        `<div class="ptCmpCardText">${esc(r.note || "")}</div></div>`;
-      cards.appendChild(c);
-    }
-    if (cards.childNodes.length) el.appendChild(cards);
-  } else if (missing.length) {
-    // Без тестов сравнивать нечего: вместо списка — что добавит каждый
-    // тест. Тот же список, что и ниже при частичных тестах.
-    const miss = document.createElement("div");
-    miss.className = "ptCompareMissing";
-    miss.innerHTML = "<b>Что добавят тесты:</b><ul>" +
-      missing.map((m) => `<li><b>${esc(m.title)}</b> — ${esc(m.gives)}</li>`).join("") +
-      "</ul>";
-    el.appendChild(miss);
-    return el;
-  }
-
-  // --- список качеств: топ-3 по силе, остальные по кнопке
-  // Список отвечает на вопрос «как ты выглядишь сейчас», поэтому сортировка
-  // по силе оценки, а не по сдвигу: сдвиг подсвечен в самих строках.
-  const sorted = axes.slice().sort((a, b) => (b.tests ?? 0) - (a.tests ?? 0));
-
-  const divider = document.createElement("div");
-  divider.className = "ptCmpDivider";
-  divider.innerHTML = `<span>Твои ${axes.length} качеств</span>`;
-  el.appendChild(divider);
-
-  const list = document.createElement("div");
-  list.className = "ptCmpList";
-  const hiddenRows = [];
-  sorted.forEach((r, i) => {
-    const moved = r.state !== "same" && r.state !== "no_test";
-    const up = (r.delta || 0) > 0;
-    const w = wordOf(r.tests);
-    // У сдвинутых строк слово заменяет метка сдвига: «54 → 63 · тесты
-    // подняли» говорит и откуда, и куда, и кто виноват.
-    const right = moved
-      ? `<span class="ptCmpDelta ${up ? "up" : "down"}">${r.base} → ${r.tests}` +
-        ` · тесты ${up ? "подняли" : "понизили"}</span>`
-      : `<span class="ptCmpWord ${w.cls}">${w.w}</span>`;
-    const row = document.createElement("div");
-    row.className = "ptCmpRow" +
-      (moved ? (up ? " up" : " down") : "") + (i >= 3 ? " ptCmpFold" : "");
-    row.dataset.axis = r.key;
-    row.innerHTML =
-      `<span class="ptCmpName">${esc(r.label)}</span>` +
-      `<span class="ptCmpBarWrap"><span class="ptCmpBar" ` +
-      `title="По дате ${r.base} · с тестами ${r.tests} из 100">` +
-      `<i class="ptCmpFill" style="width:${pct(r.tests).toFixed(1)}%"></i>` +
-      // Белая засечка — значение по дате: видно, откуда тесты сдвинули.
-      (moved ? `<i class="ptCmpTick" style="left:${pct(r.base).toFixed(1)}%"></i>` : "") +
-      `</span></span>` + right +
-      `<span class="ptCmpNum">${r.tests}</span>`;
-    list.appendChild(row);
-    if (i >= 3) hiddenRows.push(row);
-  });
-  el.appendChild(list);
-
-  if (hiddenRows.length) {
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "ptCompareMore";
-    more.textContent = `Показать все ${sorted.length} качеств`;
-    more.onclick = () => {
-      const open = more.dataset.open === "1";
-      hiddenRows.forEach((row) => row.classList.toggle("ptCmpFold", open));
-      more.dataset.open = open ? "" : "1";
-      more.textContent = open
-        ? `Показать все ${sorted.length} качеств` : "Свернуть";
+function ptWireTests() {
+  const root = $("#portraitBody");
+  if (!root) return;
+  root.querySelectorAll("[data-open]").forEach((el) => {
+    el.onclick = () => {
+      const key = el.dataset.open;
+      if (ptDone(key)) ptShowDecode(key); else ptTestStart(key);
     };
-    el.appendChild(more);
-  }
-
-  // --- подвал: какие тесты учтены + согласованность источников
-  const conf = meaning.find((m) => m.key === "confidence");
-  const confVal = conf ? (conf.tests != null ? conf.tests : conf.base) : null;
-  const foot = document.createElement("div");
-  foot.className = "ptCmpFoot";
-  let footText = `Из твоих тестов учтены: <b>${
-    used.map((u) => esc(u.title)).join(", ")}</b>.`;
-  if (confVal != null) {
-    const confWord = confVal >= 70 ? "высокое согласие"
-      : confVal >= 50 ? "в основном согласие" : "есть расхождения";
-    footText += ` Согласованность источников: ${confVal} из 100 — ${confWord}.`;
-  }
-  foot.innerHTML = footText;
-  el.appendChild(foot);
-
-  // Часть тестов пройдена, часть нет — чего ещё не хватает.
-  if (missing.length) {
-    const miss = document.createElement("div");
-    miss.className = "ptCompareMissing";
-    miss.innerHTML = "<b>Чего ещё не хватает:</b><ul>" +
-      missing.map((m) => `<li><b>${esc(m.title)}</b> — ${esc(m.gives)}</li>`).join("") +
-      "</ul>";
-    el.appendChild(miss);
-  }
-
-  return el;
-}
-
-// «Что попробовать»: 4–5 конкретных шагов по ведущим осям. Портрет
-// описывает; блок действия превращает описание в маленький шаг.
-// Слов про неделю в заголовке нет намеренно: список считается из анкеты,
-// он не обновляется календарём — меняется вместе с анкетой и тестами.
-function renderPortraitActions(actions) {
-  const el = document.createElement("section");
-  el.className = "card ptSection ptActions";
-  const t = document.createElement("h4");
-  t.className = "ptSectionTitle";
-  t.textContent = "Что попробовать";
-  el.appendChild(t);
-  const lead = document.createElement("p");
-  lead.className = "muted ptActionsLead";
-  lead.textContent = "Шаги собраны из твоего профиля — по осям, которые сейчас " +
-    "выделяются сильнее всего. Не обязательно всё сразу: выбери один пункт.";
-  el.appendChild(lead);
-  const ul = document.createElement("ul");
-  actions.forEach((a) => {
-    const li = document.createElement("li");
-    li.textContent = a;
-    ul.appendChild(li);
   });
-  el.appendChild(ul);
-  return el;
+  root.querySelectorAll("[data-retest]").forEach((el) => {
+    el.onclick = (e) => { e.stopPropagation(); ptTestStart(el.dataset.retest); };
+  });
+  const brief = $("#ptExpBrief");
+  if (brief) brief.onclick = () => download(`/api/profiles/${state.profileId}/export?fmt=brief`);
+  const full = $("#ptExpFull");
+  if (full) full.onclick = () => download(`/api/profiles/${state.profileId}/export?fmt=full`);
+  const tests = $("#ptExpTests");
+  if (tests) tests.onclick = () => download(`/api/profiles/${state.profileId}/export?fmt=tests`);
+  ptRenderRunner();
 }
 
-// Один раздел портрета: заголовок + абзацы/список. Подсветки «изменено
-// тестами» здесь больше нет: сравнение живёт в таблице выше.
-function renderPortraitSection(s) {
-  const el = document.createElement("article");
-  el.className = "ptSection";
-
-  const t = document.createElement("h4");
-  t.className = "ptSectionTitle";
-  t.textContent = s.title;
-  el.appendChild(t);
-
-  const body = document.createElement("div");
-  body.className = "psec";
-  if (s.paragraphs && s.paragraphs.length) {
-    // Сервер вставляет сюда <b> и <span class='ptScore'> намеренно,
-    // поэтому текст берётся как есть: экранирование клиентски ломало
-    // вёрстку. Пользовательские поля (имя, город) сервер экранирует сам.
-    body.innerHTML += s.paragraphs.map((x) => `<p>${x}</p>`).join("");
-  }
-  if (s.bullets && s.bullets.length) {
-    body.innerHTML += `<ul>${s.bullets.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
-  }
-  el.appendChild(body);
-  return el;
+async function ptTestStart(key) {
+  if (!state.profileId) return;
+  const bank = ptBank || (await ensurePtBank());
+  const spec = bank && bank[key];
+  if (!spec) return;
+  ptRunner = {
+    key,
+    answers: new Array(spec.items.length).fill(key === "learning" ? -1 : 0),
+    page: 0,
+    startedAt: key === "learning" ? Date.now() : 0,
+  };
+  ptDecode = null;
+  ptRenderRunner();
+  const box = $("#ptRunner");
+  if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+function ptIsAnswered(key, a) {
+  return key === "learning" ? a >= 0 : a > 0;
+}
+
+function ptRenderRunner() {
+  const box = $("#ptRunner");
+  if (!box) return;
+  if (!ptRunner) { box.innerHTML = ptDecode ? ptDecodeHtml(ptDecode) : ""; return; }
+
+  const spec = ptBank[ptRunner.key];
+  const total = spec.items.length;
+  const pages = ptRunner.key === "learning" ? 1 : Math.ceil(total / PT_PAGE);
+  const from = ptRunner.key === "learning" ? 0 : ptRunner.page * PT_PAGE;
+  const to = ptRunner.key === "learning" ? total : Math.min(total, from + PT_PAGE);
+
+  let html = `<div class="ptRunner">
+    <div class="ptRunnerHead"><h3>${esc(spec.title)}</h3>
+      <span class="ptTestMeta">${from + 1}–${to} из ${total}</span></div>
+    <p class="ptRunnerIntro">${esc(spec.intro || "")}</p>
+    <div class="ptRunnerBar"><i style="width:${Math.round(
+      ptRunner.answers.filter((a) => ptIsAnswered(ptRunner.key, a)).length / total * 100)}%"></i></div>`;
+
+  for (let i = from; i < to; i++) {
+    const item = spec.items[i];
+    const val = ptRunner.answers[i];
+    html += `<div class="ptQ"><div class="ptQt"><b>${i + 1}.</b>${esc(item.text)}</div><div class="ptOpts">`;
+    if (ptRunner.key === "learning") {
+      item.options.forEach((opt, oi) => {
+        html += `<button type="button" class="ptOpt${val === oi ? " on" : ""}"
+                 data-i="${i}" data-v="${oi}">${esc(opt)}</button>`;
+      });
+    } else {
+      (spec.scale || []).forEach((s) => {
+        html += `<button type="button" class="ptOpt${val === s.value ? " on" : ""}"
+                 data-i="${i}" data-v="${s.value}">${esc(s.label)}</button>`;
+      });
+    }
+    html += `</div></div>`;
+  }
+
+  html += `<div class="ptNav">
+    <button type="button" class="ptGhost" id="ptCancel">Отмена</button>
+    <span class="ptNavSpacer"></span>
+    <span class="ptTestMeta">отвечено ${
+      ptRunner.answers.filter((a) => ptIsAnswered(ptRunner.key, a)).length} из ${total}</span>`;
+  if (ptRunner.page > 0) html += `<button type="button" class="ptGhost" id="ptPrev">Назад</button>`;
+  if (ptRunner.page < pages - 1) html += `<button type="button" class="ptPrimary" id="ptNext">Дальше</button>`;
+  else html += `<button type="button" class="ptPrimary" data-finish>Показать результат</button>`;
+  html += `</div></div>`;
+  box.innerHTML = html;
+
+  box.querySelectorAll(".ptOpt").forEach((b) => {
+    b.onclick = () => { ptRunner.answers[+b.dataset.i] = +b.dataset.v; ptRenderRunner(); };
+  });
+  const cancel = box.querySelector("#ptCancel");
+  if (cancel) cancel.onclick = () => {
+    if (confirm("Выйти без сохранения?")) { ptRunner = null; ptRenderRunner(); }
+  };
+  const prev = box.querySelector("#ptPrev");
+  if (prev) prev.onclick = () => { ptRunner.page--; ptRenderRunner(); };
+  const next = box.querySelector("#ptNext");
+  if (next) next.onclick = () => { ptRunner.page++; ptRenderRunner(); };
+  const fin = box.querySelector("[data-finish]");
+  if (fin) fin.onclick = () => ptCommit();
+  const closeDec = box.querySelector("#ptCloseDec");
+  if (closeDec) closeDec.onclick = () => { ptDecode = null; ptRenderRunner(); };
+}
+
+function ptShowDecode(key) {
+  const saved = (((state.profile || {}).tests) || {})[key];
+  ptRunner = null;
+  ptDecode = saved && saved.decode ? { key, decode: saved.decode } : null;
+  ptRenderRunner();
+  const box = $("#ptRunner");
+  if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Ответы уходят на сервер как раньше; сервер считает и сохраняет тест,
+// расшифровка (decode) приходит в ответе — она и показывается.
+async function ptCommit() {
+  const r = ptRunner;
+  if (!r) return;
+  const spec = ptBank[r.key];
+  const total = spec.items.length;
+  const missing = r.answers.filter((a) => !ptIsAnswered(r.key, a)).length;
+  if (missing && !confirm(`Без ответа осталось ${missing} из ${total}. Показать результат как есть?`)) {
+    if (r.key !== "learning") r.page = Math.floor((total - missing) / PT_PAGE);
+    ptRenderRunner();
+    return;
+  }
+  const body = {};
+  if (r.key === "learning") {
+    const seconds = Math.max(1, Math.round((Date.now() - r.startedAt) / 1000));
+    body.learning = { answers: r.answers.map((a) => (a < 0 ? -1 : a)), seconds };
+  } else {
+    body[r.key] = r.answers.map((a) => (a === 0 ? 3 : a));  // пропуск — нейтральный
+  }
+  const btn = document.querySelector("#ptRunner [data-finish]");
+  if (btn) { btn.disabled = true; btn.textContent = "Сохраняю…"; }
+  try {
+    const prof = await api.post(`/api/profiles/${state.profileId}/tests`, body);
+    state.profile = prof;
+    invalidatePortraitCache();
+    if (window.track) window.track("test");
+    const saved = (prof.tests || {})[r.key];
+    ptRunner = null;
+    ptDecode = saved && saved.decode ? { key: r.key, decode: saved.decode } : null;
+    const savedEl = $("#saved");
+    if (savedEl) savedEl.textContent = "сохранено "
+      + (prof.saved_at || "").slice(0, 19).replace("T", " ");
+    // Портрет перерисовываем на свежих данных, затем открываем результат.
+    const key = `${state.profileId}:${prof.saved_at || ""}`;
+    const pt = await api.get(`/api/profiles/${state.profileId}/portrait`);
+    portraitCache = { key, data: pt };
+    cacheSave("portrait", key, pt);
+    renderPortrait(pt);
+    ptRenderRunner();
+    const box = $("#ptRunner");
+    if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "Показать результат"; }
+    notify("Не сохранилось: " + e.message);
+  }
+}
+
+// Результат теста в рамке: вердикт, шкалы с полосами, советы, направления.
+function ptDecodeHtml(dc) {
+  const d = dc.decode || {};
+  const spec = ptBank && ptBank[dc.key];
+  const title = (spec && spec.title) || d.title || dc.key;
+  const tone = (t) => (t === "good" ? "g" : t === "warn" ? "w" : "i");
+  const rows = (d.rows || []).map((r) => {
+    const cls = r.band === "high" ? "hi" : r.band === "low" ? "lo" : "md";
+    return `<div class="ptDecRow ${cls}">
+      <div class="ptDecHead"><span class="ptDecName">${esc(r.name)}</span>
+        <span class="ptDecScore">${r.score}%</span></div>
+      <div class="ptBar"><i style="width:${r.score}%"></i></div>
+      ${r.text ? `<div class="ptDecText">${esc(r.text)}</div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="ptRunner">
+    <div class="ptBlockHead" style="margin-top:0">Результат · ${esc(title)}</div>
+    <div class="ptFrame">
+      ${d.verdict ? `<div class="ptDecVerdict ${tone(d.verdict.tone)}">${esc(d.verdict.text)}</div>` : ""}
+      <div class="ptDecGrid">${rows}</div>
+      ${(d.recs || []).length ? `<div class="ptCap">Что с этим делать</div>`
+        + d.recs.map((r) => `<div class="ptAdv ${tone(r.tone)}">${esc(r.text)}</div>`).join("") : ""}
+      ${(d.fields || []).length ? `<div class="ptCap">Подходящие направления</div>
+        <div class="ptChips">${d.fields.map((f) => `<span class="chip">${esc(f)}</span>`).join("")}</div>` : ""}
+    </div>
+    <div class="ptNav"><button type="button" class="ptGhost" id="ptCloseDec">Закрыть результат</button></div>
+  </div>`;
+}
+
+// Блок «Что сказали тесты» (renderPortraitCompare) и карточные разделы
+// (renderPortraitSection / renderPortraitActions) убраны вместе с волной
+// раскладки прототипа: их место — «12 качеств» (ptQualitySky), разделы с
+// «осью» (ptSections) и строки тестов (ptTestsBlock). Тексты серверные,
+// раскладка — прототипа.
 
 // Подробности «откуда это»: откуда взяты числа, знак, календарь и имя,
 // где источники разошлись и как всё посчитано. Умышленно спойлер, а не
@@ -1718,25 +1825,27 @@ async function loadTypology() {
 function renderTypology(t) {
   const box = $("#typologyBox");
   if (!box) return;
+  if (!t || !t.rows || !t.rows.length) {
+    box.innerHTML = `<p class="ptSecLead">Этот раздел появится после прохождения тестов.</p>`;
+    return;
+  }
   const kid = t.is_kid;
   const verdictCls = t.verdict.tone === "good" ? "g" : (t.verdict.tone === "warn" ? "w" : "i");
 
-  // Топ-3 направления — крупно и без таблиц.
-  const bar = (v, cls) => `<div class="bar"><i class="${cls}" style="width:${v}%"></i></div>`;
-  const clsOf = (s) => (s >= 80 ? "s90" : s >= 70 ? "s80" : s >= 60 ? "s70" : "s60");
+  // Топ-3 направления — рамки прототипа: имя, почему, полоса, роли.
   const top3 = t.rows.slice(0, 3).map((r) =>
-    `<div class="topType">
-       <div class="topTypeName">${esc(r.name)} <span class="muted">${esc(r.tag)}</span></div>
-       ${bar(r.score, clsOf(r.score))}
-       <div class="muted">${esc(r.why)}</div>
-       <div class="topTypeRoles">${esc(r.roles.slice(0, 3).join(" · "))}</div>
+    `<div class="ptTypeCard">
+       <div class="ptTypeName">${esc(r.name)} <em>${esc(r.tag)}</em></div>
+       <div class="ptTypeWhy">${esc(r.why)}</div>
+       <div class="ptBar"><i style="width:${r.score}%"></i></div>
+       <div class="ptTypeRoles">${esc(r.roles.slice(0, 3).join(" · "))}</div>
      </div>`).join("");
 
   // Остальные — под стрелку таблицей.
   const restRows = t.rows.slice(3).map((r) =>
     `<tr>
        <td><b>${esc(r.name)}</b> <span class="muted">${esc(r.tag)}</span></td>
-       <td style="width:90px">${bar(r.score, clsOf(r.score))}</td>
+       <td style="width:90px"><div class="ptBar"><i style="width:${r.score}%"></i></div></td>
        <td style="width:42px">${r.score}%</td>
        <td class="muted">${esc(r.roles.slice(0, 2).join(" · "))}</td>
      </tr>`).join("");
@@ -1745,7 +1854,7 @@ function renderTypology(t) {
   const sigRows = t.signals.map((s) =>
     `<tr>
        <td>${esc(s.label)}</td>
-       <td style="width:120px">${bar(s.value, s.value >= 62 ? "s80" : s.value <= 38 ? "s60" : "s70")}</td>
+       <td style="width:120px"><div class="ptBar"><i style="width:${s.value}%"></i></div></td>
        <td style="width:120px">${esc(s.word)}</td>
        <td class="muted" style="width:70px">${s.measured ? "тесты" : "оценка"}</td>
      </tr>`).join("");
@@ -1762,15 +1871,14 @@ function renderTypology(t) {
   }
 
   box.innerHTML =
-    `<h3>Темп и сила <span class="tag">${kid ? "школьная версия" : "взрослая версия"}</span></h3>
-     <div class="verdict ${verdictCls}">${esc(t.verdict.text)}</div>
-     <div class="topTypes">${top3}</div>
+    `<div class="verdict ${verdictCls}">${esc(t.verdict.text)}</div>
      ${kidBlock}
-     <details class="traitWhy" style="margin-top:10px">
+     <div class="ptTypesGrid">${top3}</div>
+     ${t.rows.length > 3 ? `<details class="ptTypMore">
        <summary>Ещё ${t.rows.length - 3} направлений</summary>
        <table class="sens" style="margin-top:6px">${restRows}</table>
-     </details>
-     <details class="traitWhy">
+     </details>` : ""}
+     <details class="ptTypMore">
        <summary>Из чего это: пять признаков и их источники</summary>
        <table class="sens" style="margin-top:6px">${sigRows}</table>
        <div class="muted" style="margin-top:8px">${esc(t.honest)}</div>
@@ -2100,10 +2208,9 @@ function startNewProfile() {
   }
   state.newProfile = true;
   state.formDirty = false;
-  // Форма могла быть свёрнута в полоску (у зарегистрированного она скрыта
-  // по умолчанию): «Добавить человека» раскрывает её — иначе нажатие
-  // выглядело бы как «ничего не произошло». paintFormPane снимает класс и
-  // обновляет подпись кнопки-полоски.
+  // Колонка с формой прячется у зарегистрированного (.slim): нажатие
+  // выглядело бы как «ничего не произошло». paintFormPane пересчитывает
+  // раскладку — newProfile входит в busy, поэтому колонка возвращается.
   if (typeof paintFormPane === "function") paintFormPane();
   switchView("profile");
   $("#saved").textContent = "новая анкета — заполните и сохраните";
@@ -2404,9 +2511,9 @@ function paintView(name) {
     layout.classList.toggle("cosmos-mode", name === "cosmos");
     layout.classList.toggle("hide-sidebar", name !== "profile");
   }
-  // «Портрет» ведёт другой ИИ — его экран без звёздного фона; на остальных
-  // вкладках фон-звёзды видны (разметка .appSky во всех страницах).
-  document.body.classList.toggle("no-sky", name === "portrait");
+  // Звёздный фон виден на всех вкладках, «Портрет» — не исключение
+  // (прямая просьба владельца: фон внедрить и здесь).
+  document.body.classList.remove("no-sky");
   return true;
 }
 
@@ -2423,7 +2530,7 @@ function switchView(name, opts) {
   // прокрученной там, где человек остановился на предыдущей.
   window.scrollTo(0, 0);
   if (name === "portrait") { loadPortrait(); }
-  if (name === "tests" && window.Tests) window.Tests.render();
+  // Вкладки «Тесты» больше нет: прохождение переехало в «Портрет».
   if (name === "professions") { initProfessions(); }
   if (name === "people") loadPeople();
   if (name === "plans" && window.Account) window.Account.paintPlansView();
@@ -2497,11 +2604,6 @@ async function selectProfile(id) {
   localStorage.setItem("careerlab.profile", id);
   fillForm(prof.birth);
   renderProfile(prof);
-  // Плашка «Тариф активен» над профилем: после оплаты человек сразу видит,
-  // что доступ открыт (account.js подключается после app.js).
-  if (window.Account && window.Account.paintPlanBanner) {
-    window.Account.paintPlanBanner();
-  }
   $("#who").value = id;
   // Миллисекунды в saved_at нужны кэшу (анкета и тест могут сохраниться в
   // одну секунду), человеку — нет: показываем до секунд.
@@ -2522,7 +2624,7 @@ async function selectProfile(id) {
   const view = shown ? shown.id.replace(/^view-/, "") : "";
   if (view === "professions") { initProfessions(); }
   if (view === "portrait") { loadPortrait(); }
-  if (view === "tests" && window.Tests) window.Tests.render();
+  // Вкладки «Тесты» больше нет: прохождение переехало в «Портрет».
   if (view === "people") loadPeople();
   updateProfileSubmit();
 }
@@ -2570,9 +2672,6 @@ async function openFamilyProfile(id) {
   state.familyView = true;
   switchView("profile");
   renderProfile(prof);
-  if (window.Account && window.Account.paintPlanBanner) {
-    window.Account.paintPlanBanner();
-  }
   paintFamilyViewBar(prof);
   if (window.Matrix) window.Matrix.onProfile();
   if (window.Cosmos) window.Cosmos.onProfile();
@@ -2777,9 +2876,12 @@ async function boot() {
 
   if (!state.profiles.length) {
     // Анкет нет: на других вкладках показывать нечего — возвращаем «Профиль»
-    // с его сообщением и забываем сохранённую вкладку.
+    // с его сообщением и забываем сохранённую вкладку. Зовём switchView, а не
+    // paintView: paintView только рисует вкладку и оставляет .hide-sidebar от
+    // прошлой вкладки, из-за чего сайдбар оставался скрытым — человек видел
+    // «Заполните форму слева», а формы на экране не было вовсе.
     try { localStorage.setItem("careerlab.view", "profile"); } catch (_) {}
-    paintView("profile");
+    switchView("profile", { silent: true });
     $("#view-profile").innerHTML = '<div class="empty">Нет профилей. Заполните форму слева.</div>';
     await loadPeople();
     if (planParam) startCheckout(planParam);
@@ -2863,30 +2965,10 @@ $$(".tab").forEach((t) => { t.onclick = () => switchView(t.dataset.view); });
 
 // ------------------------------------------------- полный доступ (ко всем тестам)
 
-// Переключатель — только вид карточек у владельца: сервер и так отдаёт ему
-// все тесты. Раньше он назывался «Полный доступ» и включал тесты через
-// localStorage — это обходилось одной строкой в консоли браузера.
-function paintMasterToggle() {
-  const b = $("#masterToggle");
-  if (!b) return;
-  const on = !!state.showAllTests;
-  b.textContent = on ? "🔓 Все тесты" : "🔒 По возрасту";
-  b.classList.toggle("on", on);
-  b.title = on
-    ? "Показаны все тесты: и взрослые, и школьные"
-    : "Показаны только тесты своей возрастной группы";
-}
-
-const masterBtn = $("#masterToggle");
-if (masterBtn) {
-  masterBtn.onclick = () => {
-    state.showAllTests = !state.showAllTests;
-    localStorage.setItem("kl-alltests", state.showAllTests ? "1" : "0");
-    paintMasterToggle();
-    if (window.Tests) window.Tests.render();
-  };
-  paintMasterToggle();
-}
+// Переключателя «все тесты» больше нет: набор подбирает сервер по возрасту
+// (GET /api/tests отдаёт допустимые ключи), а прохождение живёт во вкладке
+// «Портрет». state.showAllTests остался в состоянии для совместимости,
+// но интерфейс его не показывает.
 
 // ---------------------------------------------------------------- professions
 

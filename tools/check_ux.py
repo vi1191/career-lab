@@ -87,21 +87,25 @@ def main() -> int:
                   f"«Добавить человека» не на всю ширину "
                   f"({nb['w']:.0f} из {nb['full']})")
 
-            # --------------------------------------- вкладка «Тесты»
+            # --------------------------------------- вкладка «Тесты» удалена
+            # Прохождение переехало во вкладку «Портрет»: вкладки «Тесты»
+            # больше нет, старая ссылка ?show=tests не должна ничего ломать.
             page.goto(srv.base + "/?show=tests", wait_until="networkidle")
-            page.wait_for_selector(".testsWhy", timeout=20000)
-            items = page.locator(".testsWhy .whyItem")
-            check(items.count() == 3,
-                  f"блок «зачем» из трёх пунктов (получено {items.count()})")
-            text = page.inner_text(".testsWhy")
-            for word in ("Зачем", "Что даст", "Как проходить"):
-                check(word in text, f"в блоке есть «{word}»")
-            check(len(text) < 900, f"блок короткий, не простыня ({len(text)} зн.)")
+            page.wait_for_timeout(800)
+            check(page.locator(".tab[data-view=tests]").count() == 0,
+                  "вкладки «Тесты» нет")
+            check(page.locator("#view-tests").count() == 0,
+                  "экрана «Тесты» нет")
+            check(page.locator("#view-profile:not(.hidden)").count() == 1,
+                  "старая ссылка ?show=tests не оставляет пустой экран")
 
             # --------------------------------------- портрет: разметка
-            # На широком экране (1280px) портрет — один поток групп.
+            # На широком экране (1280px) портрет — один поток: первый экран
+            # (имя, три качества, кольцо), блок тестов, 12 качеств, разделы
+            # с «осью», «Темп и сила» и выгрузка.
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector("#portraitBody .ptSection", timeout=20000)
+            page.wait_for_selector("#portraitBody .ptDeck", timeout=20000)
+            page.wait_for_selector("#portraitBody .ptSec", timeout=20000)
             # Сервер сам вкладывает в абзацы <b> и <span class='ptScore'>.
             # Если клиент начнёт экранировать абзацы целиком, теги проступят
             # в текст — это видно по буквальному «<b>» в панели.
@@ -113,26 +117,33 @@ def main() -> int:
             # Окно «Что из этого про тебя?» убрано по решению владельца.
             check(page.locator("#portraitBody .ptCheck").count() == 0,
                   "окна «Что из этого про тебя» в портрете нет")
+            # Первый экран и блоки прототипа на месте.
+            check(page.locator("#portraitBody .ptDeckAxis").count() == 3,
+                  "три главных качества — каждая в своей рамке")
+            check(page.locator("#portraitBody .ptTestRow").count() >= 1,
+                  "блок тестов с рабочими строками на месте")
+            check(page.locator("#portraitBody .ptQAxis").count() == 12,
+                  "12 качеств в рамке")
+            check(page.locator("#portraitBody .ptSec").count() >= 4,
+                  "разделы идут «осью» без рамок")
 
             # --------------------------------------- телефон: та же раскладка
-            # Портрет идёт одним потоком на всех экранах: раньше на телефоне
-            # те же кнопки переключали контент, и одинаковая на вид навигация
-            # вела по-разному. Кнопок оглавления больше нет вовсе — они
-            # только занимали место (решение владельца), поэтому проверяется,
-            # что на телефоне все группы видны сразу и ничего не прячется.
+            # Портрет идёт одним потоком на всех экранах: кнопок оглавления
+            # нет вовсе (решение владельца), на телефоне все группы видны
+            # сразу и ничего не прячется.
             page.set_viewport_size({"width": 380, "height": 780})
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector(".ptGrp", timeout=20000)
+            page.wait_for_selector("#portraitBody .ptSec", timeout=20000)
             page.wait_for_timeout(300)
             check(page.locator("#ptPanel").count() == 0,
                   "на телефоне нет переключения контента: портрет один поток")
             check(page.locator(".ptNav").count() == 0
                   and page.locator(".ptTab").count() == 0,
                   "кнопок оглавления в портрете нет: только поток")
-            check(page.locator(".ptGrp").count() >= 2,
-                  "на телефоне все группы видны сразу")
-            check(page.locator(".ptGroupHead").count() >= 2,
-                  "группы подписаны заголовками внутри потока")
+            check(page.locator("#portraitBody .ptSec").count() >= 2,
+                  "на телефоне все разделы видны сразу")
+            check(page.locator("#portraitBody .ptBlockHead").count() >= 2,
+                  "блоки подписаны заголовками внутри потока")
             # Поток листается: прокрутка страницы к концу портрета работает
             # без кнопок — это и есть замена оглавлению.
             y0 = page.evaluate("window.scrollY")
@@ -147,34 +158,19 @@ def main() -> int:
                   "разбор расхождений перенесён под стрелку «Откуда это»")
             check("Это не медицинский диагноз" in tail,
                   "дисклеймер на месте")
-
-            # --------------------------------------- сравнение «без тестов / с тестами»
-            # Блок заменил таблицу «без тестов / с тестами»: заголовок —
-            # вывод («подтвердили» или «сдвинули N качеств»), карточки —
-            # что добавили тесты, список качеств свёрнут до топ-3. Без
-            # тестов блок честно говорит об этом и перечисляет, что
-            # добавят тесты.
-            check(page.locator("#portraitToggle").count() == 0,
-                  "переключателя режима портрета нет")
-            check(page.locator("#ptCompare .ptCmpTitle").count() == 1,
-                  "заголовок блока «что сказали тесты» на месте")
-            check(page.locator("#ptCompare .ptCmpTitle").inner_text().strip()
-                  == "Тесты ещё не пройдены",
-                  "без тестов заголовок честно говорит, что тестов нет")
-            check(page.locator("#ptCompare .ptCompareMissing li").count() == 5,
-                  "без тестов перечислено, что добавят тесты (5 тестов сравнения)")
-            check(page.locator("#ptCompare .ptCmpRow").count() == 0,
-                  "без тестов список качеств не рисуется: сравнивать нечего")
-            # На телефоне блок не должен растягивать страницу вбок.
+            # На телефоне ничего не растягивает страницу вбок.
             wide = page.evaluate(
                 "() => document.documentElement.scrollWidth"
                 " - document.documentElement.clientWidth")
             check(wide <= 1,
-                  f"на телефоне блок «что сказали тесты» не растягивает страницу ({wide} px)")
+                  f"на телефоне портрет не растягивает страницу ({wide} px)")
 
-            # С тестами: заголовок — вывод, карточки — что добавили тесты,
-            # список качеств свёрнут до топ-3. Сервер скорит сам: в POST у
-            #ходят сырые ответы, не оценки.
+            # --------------------------------------- тесты внутри портрета
+            # Без тестов блок честно говорит об этом; с тестами — кнопки
+            # «Результат» и «Заново», список качеств показывает сдвиги.
+            # Сервер скорит сам: в POST уходят сырые ответы, не оценки.
+            check(page.locator("#portraitToggle").count() == 0,
+                  "переключателя режима портрета нет")
             from core import tests as testbank
             bank = testbank.bank()
             stored = {
@@ -187,31 +183,22 @@ def main() -> int:
             check(code == 200, f"тесты сохранены (код {code})")
             page.set_viewport_size({"width": 1280, "height": 900})
             page.goto(srv.base + "/?show=portrait", wait_until="networkidle")
-            page.wait_for_selector("#ptCompare", timeout=20000)
+            page.wait_for_selector("#portraitBody .ptTestRow.done", timeout=20000)
             page.wait_for_timeout(300)
-            title = page.locator("#ptCompare .ptCmpTitle").inner_text().strip()
-            check(title.startswith("Тесты подтвердили дату рождения")
-                  or title.startswith("Тесты сдвинули"),
-                  f"заголовок с тестами — вывод (получено «{title}»)")
-            check(page.locator("#ptCompare .ptCmpCard").count() == 3,
-                  "три карточки «что добавили тесты» (интересы, обучение, "
-                  "что показали тесты)")
-            rows_total = page.locator("#ptCompare .ptCmpRow").count()
-            rows_shown = page.locator("#ptCompare .ptCmpRow:not(.ptCmpFold)").count()
-            check(rows_total == 12 and rows_shown == 3,
-                  f"список показывает топ-3 из 12 качеств "
-                  f"(получено {rows_shown} из {rows_total})")
-            page.locator("#ptCompare .ptCompareMore").click()
-            page.wait_for_timeout(200)
-            check(page.locator("#ptCompare .ptCmpRow:not(.ptCmpFold)").count()
-                  == rows_total,
-                  "кнопка «показать все 12 качеств» раскрывает список")
-            check(page.locator("#ptCompare .ptCompareMore").inner_text().strip()
-                  == "Свернуть", "после раскрытия кнопка подписана «Свернуть»")
-            foot = page.locator("#ptCompare .ptCmpFoot").inner_text()
-            check("Из твоих тестов учтены" in foot
-                  and "Согласованность источников" in foot,
-                  "подвал перечисляет учтённые тесты и согласованность источников")
+            check(page.locator("#portraitBody .ptTestRow.done").count() == 3,
+                  "пройденные тесты помечены в блоке")
+            check(page.locator("#portraitBody [data-retest]").count() >= 1,
+                  "у пройденного теста есть кнопка «Заново»")
+            # Кнопка «Результат» открывает расшифровку сервера в рамке.
+            page.locator("#portraitBody .ptTestRow.done [data-open]").first.click()
+            page.wait_for_selector("#ptRunner .ptDecVerdict", timeout=10000)
+            check(page.locator("#ptRunner .ptDecRow").count() >= 1,
+                  "расшифровка теста показывается в рамке")
+            # Кнопки выгрузки — три цветные, внизу портрета.
+            check(page.locator("#ptExpBrief").count() == 1
+                  and page.locator("#ptExpFull").count() == 1
+                  and page.locator("#ptExpTests").count() == 1,
+                  "три кнопки выгрузки на месте")
 
             # --------------------------------------- страница «как выбрать профессию»
             # Отдельная страница, а не вкладка: человек приходит из поиска с

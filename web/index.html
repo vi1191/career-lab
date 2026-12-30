@@ -87,9 +87,8 @@
     <button class="tab on" data-view="profile" data-i18n="nav.profile">Профиль</button>
     <button class="tab" data-view="portrait" data-i18n="nav.portrait">Портрет</button>
     <button class="tab" data-view="professions" data-i18n="nav.professions">Профессии</button>
-    <!-- «Тесты» после «Профессий»: результат (профиль, портрет, подбор) идёт
-         раньше теста, которым этот результат поправляют. -->
-    <button class="tab" data-view="tests" data-i18n="nav.tests">Тесты</button>
+    <!-- Вкладки «Тесты» больше нет: прохождение и результаты переехали
+         во вкладку «Портрет» (блок «Тесты» с рабочими кнопками). -->
     <!-- Вкладка «Семья» видна только тем, у кого семейный тариф (и владельцу).
          Скрыта по умолчанию: решает renderAccount() в app.js. -->
     <button class="tab" data-view="people" hidden data-i18n="nav.people">Семья</button>
@@ -119,7 +118,6 @@
             style="font-size:11px;padding:3px 8px;min-width:40px;">🌐 RU</button>
     <select id="who" title="Активный профиль"></select>
     <span id="saved" class="saved"></span>
-    <button id="masterToggle" class="ghost" hidden title="Показывать все тесты или только свою возрастную группу" style="font-size:11px;padding:3px 8px;">🔓</button>
     <span id="account" class="account" hidden>
       <button id="liveBtn" class="ghost" title="Живые показатели сайта: нагрузка, посещения, оплата" hidden
               style="font-size:11px;padding:3px 8px;" data-i18n="nav.pulse">Пульс</button>
@@ -146,11 +144,9 @@
     <div id="formPane">
     <div id="formHead">
       <h2 data-i18n="profile.title">Данные рождения</h2>
-      <!-- Кнопка «Скрыть» видна только у раскрытой формы. У свёрнутой
-           вместо кнопки работает вся полоска: клик по заголовку
-           «Данные рождения» раскрывает форму (paintFormPane в account.js). -->
-      <button type="button" id="formToggle" class="formToggle" hidden
-              aria-expanded="true" aria-controls="formBody">Скрыть</button>
+      <!-- Кнопки «Скрыть» больше нет: у зарегистрированного с анкетой всю
+           левую колонку прячет .slim (paintSlim в account.js), а там, где
+           колонка нужна (новая анкета, коды, тарифы), форму не прячут. -->
     </div>
     <div id="formBody">
     <form id="form" autocomplete="off">
@@ -419,39 +415,8 @@
     </div>
 
     <!-- ------------------------------------------------------ tests -->
-    <div id="view-tests" class="view hidden">
-      <div class="card">
-        <h3><span data-i18n="nav.tests">Тесты</span> <span class="tag" id="testsStatus"></span></h3>
-        <!-- Три коротких ответа на «зачем это мне»: состав наборов виден
-             в карточках ниже, а смысл прохождения раньше не был сказан.
-             Рамка честная: тесты — снимок состояния на сегодня, а не диагноз;
-             направление задают символы, а не ответы на вопросы. -->
-        <div class="testsWhy">
-          <div class="whyItem">
-            <b>Зачем</b>
-            <span>Дата рождения и имя задают направление, а тесты уточняют
-              формат и темп — что удобно и знакомо сегодня. Это снимок
-              состояния на сегодня, а не диагноз: настроение меняет ответы,
-              и тест можно пересдать.</span>
-          </div>
-          <div class="whyItem">
-            <b>Что даст</b>
-            <span>В портрете — «Темп и сила» и уточнённые сильные стороны,
-              в «Профессиях» — небольшая поправка к совпадениям. После
-              каждого набора — расшифровка: вердикт, шкалы и что
-              попробовать.</span>
-          </div>
-          <div class="whyItem">
-            <b>Как проходить</b>
-            <span>По одному набору в любом порядке: каждый сохраняется сразу.
-              Пересдать можно когда угодно — новый результат заменит прежний.
-              Набор подбирается по возрасту профиля.</span>
-          </div>
-        </div>
-        <div class="testCards" id="testCards"></div>
-      </div>
-      <div id="testRunner"></div>
-    </div>
+    <!-- Вкладки «Тесты» больше нет: прохождение и результаты переехали
+         во вкладку «Портрет» (блок «Тесты», web/app.js ptTestsBlock). -->
 
     <!-- --------------------------------------------------- portrait -->
     <div id="view-portrait" class="view hidden">
@@ -827,7 +792,6 @@
 <!-- Аккаунт, тарифы и оплата: подключается после app.js и сам запускает
      приложение (boot) — ему нужны и профиль, и аккаунт. -->
 <script src="account.js?v=__ASSET_V__"></script>
-<script src="tests.js?v=__ASSET_V__"></script>
 <script src="matrix.js?v=__ASSET_V__"></script>
 
 

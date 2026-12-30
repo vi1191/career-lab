@@ -61,7 +61,9 @@ BASE = f"http://127.0.0.1:{PORT}"
 SEED = {
     "careerlab.profile": "aleksey-1989-11-18",
 }
-VIEWS = ["profile", "tests", "portrait", "professions", "people", "matrix", "cosmos"]
+# Вкладки приложения. «Тесты» здесь нет: прохождение переехало в «Портрет»,
+# вкладки с таким именем больше нет — ?show=tests возвращает «Профиль».
+VIEWS = ["profile", "portrait", "professions", "people", "matrix", "cosmos"]
 
 _DATA_DIR: Path | None = None
 
