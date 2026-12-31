@@ -758,7 +758,7 @@ def check_children(headless: bool = True) -> int:
             # Уровня входа (Job Zone) в карточке нет — это не наша мера (П15).
             h.click(".profMatch")
             # Карточка грузится лениво: заголовок и «загружаю детали…»
-            # появляются сразу, дерево — после ответа /api/professions/card.
+            # появляются сразу, дерево — после ответа /api/professions/compare.
             h.page.wait_for_selector("#profModalBody .profTree", timeout=15_000)
             h.click("#profModalBody .profTree > summary")
             h.page.wait_for_selector("#profModalBody .ptreeChip", timeout=15_000)

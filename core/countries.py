@@ -282,9 +282,3 @@ def countries_list() -> list[dict]:
         for code, c in COUNTRIES.items()
     ]
     return sorted(items, key=lambda x: x["name"])
-
-
-def name_of(code: str) -> str:
-    """Русское название страны по ISO-коду (пустая строка, если нет)."""
-    c = COUNTRIES.get((code or "").upper())
-    return c.name if c else ""

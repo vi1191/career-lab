@@ -172,10 +172,6 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 
 /* Логотип целиком на первой странице: гость видит, куда пришёл. Фон
    у картинки прозрачный (tools/make_logo.py) — она вписана в цвет сайта. */
-.guestLogo {
-  display: block; width: min(340px, 78%); height: auto; margin: 2px auto 16px;
-  filter: drop-shadow(0 0 26px rgba(255, 212, 121, .10));
-}
 
 /* Кнопка «Ввести данные рождения» в приветственной карточке гостя: главное
    действие первой страницы. Она спускает к форме ввода данных. */

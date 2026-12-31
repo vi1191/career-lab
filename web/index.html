@@ -63,7 +63,8 @@
 </script>
 
 <link rel="stylesheet" href="style.css?v=__ASSET_V__">
-<link rel="stylesheet" href="cosmos.css?v=__ASSET_V__">
+<!-- cosmos.css грузится лениво через ensureCosmos() (находка П11 аудита:
+     на мобильном 3000 строк CSS без вкладки «Космос» — лишние 50 КБ). -->
 
 <!-- Ранняя вкладка: до первой отрисовки показывает сохранённую страницу,
      иначе при F5 на секунду мелькает «Профиль». Стиль и класс снимает
@@ -151,7 +152,7 @@
     <div id="formBody">
     <form id="form" autocomplete="off">
       <label><span data-i18n="profile.name">Имя</span>
-        <input name="name" type="text" placeholder="Как вас зовут" required>
+        <input name="name" type="text" placeholder="Как вас зовут" maxlength="60" required>
       </label>
       <label><span data-i18n="profile.gender">Пол</span>
         <select name="gender" id="gender">

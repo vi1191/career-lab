@@ -128,25 +128,31 @@ def _html_escape(text: str) -> str:
             .replace(">", "&gt;"))
 
 
-def send_reset(to_email: str, link: str) -> bool:
-    """Отправить письмо со ссылкой восстановления. True — отправлено."""
+def send_reset(to_email: str, token: str) -> bool:
+    """Отправить письмо с кодом восстановления. True — отправлено.
+
+    Раньше отправлялась ссылка с токеном в URL — токен попадал в access-лог
+    nginx (находка Б4 аудита). Теперь отправляется код, который пользователь
+    вводит сам — токен остаётся только в письме.
+    """
     msg = EmailMessage()
     msg["Subject"] = "Восстановление пароля — Career Lab"
     msg["From"] = formataddr(("Career Lab", _from()))
     msg["To"] = to_email
     msg.set_content(
         "Здравствуйте!\n\n"
-        "Вы запросили восстановление пароля к сервису Career Lab.\n"
-        "Чтобы задать новый пароль, откройте ссылку:\n\n"
-        f"{link}\n\n"
-        "Ссылка действует один час и одноразовая. Если вы не запрашивали\n"
+        "Вы запросили восстановление пароля к сервису Career Lab.\n\n"
+        "Ваш код для сброса пароля:\n\n"
+        f"{token}\n\n"
+        "Введите этот код на странице входа, чтобы задать новый пароль.\n"
+        "Код действует один час и одноразовый. Если вы не запрашивали\n"
         "сброс — просто проигнорируйте это письмо, пароль не изменится.\n\n"
         "")
 
     if not configured():
-        _log(to_email, link)
+        _log(to_email, token)
         return False
-    return _send(msg, link)
+    return _send(msg, token)
 
 
 def send_child_code(to_email: str, code: str, child_name: str = "") -> bool:

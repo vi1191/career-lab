@@ -208,12 +208,6 @@ def count_users() -> int:
 # Роль меняется только скриптом на сервере (tools/set_owner.py), не через
 # API. Иначе угнанная сессия владельца могла бы назначить сообщника.
 
-def role_of(user_id: int) -> str:
-    row = db._connect().execute(
-        "SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
-    return (row["role"] if row else "user") or "user"
-
-
 def is_owner(user: dict | None) -> bool:
     return bool(user) and (user.get("role") or "user") == "owner"
 
@@ -982,23 +976,6 @@ def remember_code(user_id: int, email: str, purpose: str,
          purpose[:10], (ip or "")[:45], _now()))
 
 
-def pair_confirmed(user_id: int, email: str, purpose: str) -> bool:
-    """Подтверждалась ли эта пара (аккаунт, адрес, назначение) раньше.
-
-    Нужно, чтобы повторная отправка не отправлялась: подтвердил — и код на
-    тот же адрес снова не уходит, даже если интерфейс зовёт её ещё раз.
-    """
-    addr = (email or "").strip().lower()[:120]
-    if not addr:
-        return False
-    conn = db._connect()
-    row = conn.execute(
-        "SELECT 1 FROM email_confirmations WHERE user_id=? AND email=? "
-        "AND purpose=? AND confirmed_at IS NOT NULL LIMIT 1",
-        (user_id, addr, purpose)).fetchone()
-    return bool(row)
-
-
 def confirm_pair(user_id: int, email: str, purpose: str) -> None:
     """Отметить последнюю неотмеченную отправку на эту пару как подтверждённую."""
     addr = (email or "").strip().lower()[:120]
@@ -1340,12 +1317,6 @@ def family_state(user: dict | None) -> dict:
                           "parent_name": mine["name"] or "",
                           "created_at": mine["created_at"]}
     return out
-
-
-def family_children(user: dict | None) -> list[dict]:
-    """Подтверждённые дети аккаунта: [{"id":..., "email":..., "name":...}]."""
-    return [c for c in family_state(user)["children"]
-            if c.get("status") == "confirmed"]
 
 
 def family_can_view(user: dict | None, child_id: int) -> bool:

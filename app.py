@@ -135,6 +135,10 @@ _ASSET_FILES = ("early.js", "admin_early.js", "app.js", "account.js", "tests.js"
                 "favicon.svg", "favicon.ico", "apple-touch-icon.png",
                 "icon-192.png", "icon-512.png")
 
+# Кэш версии ассетов (находка П8 аудита).
+_ASSET_VER_CACHE: str | None = None
+_ASSET_VER_MTIME: float = 0.0
+
 
 def _asset_version() -> str:
     """Отпечаток версии JS и CSS.
@@ -145,6 +149,12 @@ def _asset_version() -> str:
     приходилось отдавать с no-cache: релиз с битым скриптом дороже, чем
     лишние 304.
     """
+    global _ASSET_VER_CACHE, _ASSET_VER_MTIME
+    # Кэш на 5 секунд (находка П8 аудита: _asset_version делал stat на каждый
+    # HTML-запрос; при 1000 визитах/мин — 1000 лишних stat).
+    now = time.time()
+    if _ASSET_VER_CACHE and now - _ASSET_VER_MTIME < 5.0:
+        return _ASSET_VER_CACHE
     total = 0
     for name in _ASSET_FILES:
         try:
@@ -152,7 +162,9 @@ def _asset_version() -> str:
         except OSError:
             continue
         total = (total * 31 + int(st.st_mtime) + st.st_size) & 0xFFFFFFFF
-    return format(total, "x")
+    _ASSET_VER_CACHE = format(total, "x")
+    _ASSET_VER_MTIME = now
+    return _ASSET_VER_CACHE
 
 
 def _rub(amount: int) -> str:
@@ -493,8 +505,6 @@ PAGES = {
     "/kuda-11-klass": "/kuda-11-klass.html",
     "/professii-dlya-introvertov": "/professii-dlya-introvertov.html",
     "/smena-professii": "/smena-professii.html",
-    # Прототип страницы регистрации (для просмотра владельцем).
-    "/register-prototype": "/register-prototype.html",
 }
 
 # Публичные HTML-страницы, на которых считается визит: главная и всё из PAGES.
@@ -1128,6 +1138,16 @@ class Handler(BaseHTTPRequestHandler):
                 items = storage.list_profiles(user["id"])
             else:
                 items = storage.list_profiles()
+            # Спрятать точные координаты из публичного API (находка П13 аудита:
+            # lat/lon в ответе, хотя фронту нужны только название и время).
+            # Точные координаты нужны только для расчёта неба, который считается
+            # на сервере — наружу их отдавать не нужно.
+            for item in items:
+                birth = item.get("birth") or {}
+                if "lat" in birth:
+                    birth["lat"] = None
+                if "lon" in birth:
+                    birth["lon"] = None
             return self._json(items)
 
         if path == "/api/auth/me":
@@ -1223,7 +1243,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(bank, cache=CACHE_PRIVATE, etag=etag)
 
         if path == "/api/glossary":
-            return self._json(glossary.dump())
+            # ETag для кэширования (находка П3 аудита: no-store без ETag).
+            data = glossary.dump()
+            etag = '"glossary-' + hashlib.sha1(repr(data).encode()).hexdigest()[:12] + '"'
+            return self._json(data, etag=etag)
 
         if path == "/api/cities":
             # Для автокомплита: Россия полностью + крупные города мира.
@@ -1233,13 +1256,19 @@ class Handler(BaseHTTPRequestHandler):
             # «страна -> её города» в анкете).
             code = str(query.get("country", [""])[0]).strip().upper()
             if code:
-                return self._json(cities_by_country(code))
-            return self._json(datalist_cities())
+                data = cities_by_country(code)
+                etag = f'"cities-{code}-' + hashlib.sha1(repr(data).encode()).hexdigest()[:12] + '"'
+                return self._json(data, etag=etag)
+            data = datalist_cities()
+            etag = '"cities-all-' + hashlib.sha1(repr(data).encode()).hexdigest()[:12] + '"'
+            return self._json(data, etag=etag)
 
         if path == "/api/countries":
             # Справочник стран для поля «Страна»: ISO-код, русское название,
             # центроид (чтобы сразу предложить крупнейший город страны).
-            return self._json(countries.countries_list())
+            data = countries.countries_list()
+            etag = '"countries-' + hashlib.sha1(repr(data).encode()).hexdigest()[:12] + '"'
+            return self._json(data, etag=etag)
 
         if path == "/api/plans":
             # Тарифы для окна выбора в приложении. Цены подставляются из
@@ -1255,9 +1284,6 @@ class Handler(BaseHTTPRequestHandler):
                            "adults": v.get("adults", 1)}
                           for k, v in billing.PLANS.items()],
             }, cache="private, max-age=300")
-
-        if path == "/api/default":
-            return self._json(_default_profile())
 
         # Static star catalogue for the Космос tab — no profile needed,
         # no computation, so the browser may cache it aggressively.
@@ -1329,12 +1355,23 @@ class Handler(BaseHTTPRequestHandler):
                     raw = (query.get(name) or [""])[0]
                     return raw or default
 
+                # Валидация диапазонов (находка Б3 аудита: /api/cosmos без анкеты
+                # парсил lat/lon/utc без проверки — lat=1e9 проходил).
                 try:
                     lat = float(_q("lat", "55.7558"))
                     lon = float(_q("lon", "37.6173"))
                     utc = float(_q("utc", "3"))
                 except ValueError:
                     lat, lon, utc = 55.7558, 37.6173, 3.0
+                if not (-90.0 <= lat <= 90.0):
+                    lat = 55.7558
+                if not (-180.0 <= lon <= 180.0):
+                    lon = 37.6173
+                if not (-12.0 <= utc <= 14.0):
+                    utc = 3.0
+                # Обрезаем строки до разумной длины (защита от мегабайтных запросов).
+                name = _q("name", "")[:60]
+                place = _q("place", "")[:200]
                 today = date.today().isoformat()
                 # birth=1 — анкета гостя (предпросмотр): это его день и место
                 # рождения, просто ещё не сохранённые. Без него — «небо
@@ -1343,10 +1380,10 @@ class Handler(BaseHTTPRequestHandler):
                 # умолчанию).
                 is_birth = _q("birth", "") in ("1", "true", "yes")
                 prof = {"birth": {
-                    "name": _q("name", "") or ("Предпросмотр" if is_birth else "Небо сегодня"),
+                    "name": name or ("Предпросмотр" if is_birth else "Небо сегодня"),
                     "date": _q("date", today),
                     "time": _q("time", time.strftime("%H:%M")),
-                    "place": _q("place", "") or "Москва",
+                    "place": place or "Москва",
                     "lat": lat, "lon": lon, "utc": utc,
                 }}
                 if not is_birth:
@@ -1399,6 +1436,14 @@ class Handler(BaseHTTPRequestHandler):
             # профессий с duties и разбивками весили 1.16 МБ, лёгкая строка
             # — 200 КБ). Детали приходят из /api/professions/compare.
             slim = query.get("slim", ["0"])[0] == "1"
+            # ETag для кэширования (находка П1 аудита: no-store без ETag).
+            # Ключ из pid, updated_at, параметров — повторный запрос с теми же
+            # данными отдаёт 304.
+            updated_at = prof.get("updated_at") or ""
+            cache_key = f"{pid}:{updated_at}:{direction_id}:{limit}:{with_tests}:{slim}"
+            etag = '"match-' + hashlib.sha1(cache_key.encode()).hexdigest()[:16] + '"'
+            if self.headers.get("If-None-Match") == etag:
+                return self._not_modified(etag, CACHE_PRIVATE)
             pick = professions.match_response(prof, direction_id, limit,
                                               with_tests, slim)
             agreement = pick["agreement"]
@@ -1431,24 +1476,12 @@ class Handler(BaseHTTPRequestHandler):
                 "count": len(results),
                 "total": len(professions.PROFESSIONS),
                 "directions": professions.get_directions(),
-                # Оценка направлений — по типовому профилю (DIRECTION_AXES),
-                # а не максимум по профессиям: максимум растёт с размером
-                # направления и перекашивал меню.
                 "directions_match": professions.directions_match(prof, with_tests),
-                # Расхождение «дата против ответов» (П8): None, если
-                # тестов нет или топ-3 направлений совпали.
                 "directions_divergence": professions.directions_divergence(prof),
                 "tests": 1 if with_tests else 0,
-                # П10: по этим двум полям интерфейс решает, показывать ли
-                # оговорку «слои расходятся» и ждать ли короткого списка.
                 "agreement": agreement,
                 "agreement_low": 1 if agreement_low else 0,
-            })
-
-        if path == "/api/professions/axes":
-            return self._json({"axes": professions.AXES,
-                               "axes_ru": professions.AXES_RU,
-                               "riasec": professions.RIASEC_NAMES})
+            }, etag=etag)
 
         if path == "/api/professions/compare":
             pid = query.get("profile", [None])[0]

@@ -53,8 +53,11 @@ def validate(data: dict) -> list[str]:
     """
     problems: list[str] = []
 
-    if not (data.get("name") or "").strip():
+    name = (data.get("name") or "").strip()
+    if not name:
         problems.append("не указано имя")
+    elif len(name) > 60:
+        problems.append("имя длиннее 60 символов")
 
     raw_date = (data.get("date") or "").strip()
     if not raw_date:
@@ -73,9 +76,11 @@ def validate(data: dict) -> list[str]:
     except ValueError as exc:
         problems.append(f"время рождения: {exc}")
 
-    if not (data.get("place") or "").strip() and not (
-            data.get("lat") and data.get("lon")):
+    place = (data.get("place") or "").strip()
+    if not place and not (data.get("lat") and data.get("lon")):
         problems.append("не указано место рождения")
+    elif len(place) > 200:
+        problems.append("место рождения длиннее 200 символов")
 
     for key, lo, hi in (("lat", -90.0, 90.0), ("lon", -180.0, 180.0)):
         if data.get(key) not in (None, ""):
@@ -227,83 +232,3 @@ def build(data: dict) -> dict:
     # — второго набора фраз у проекта нет.
     prof["readings"] = readings.build(prof)
     return prof
-
-
-def recompute_traits(prof: dict) -> dict:
-    """Пересчитать traits по текущим весам слоёв, не трогая остальную анкету.
-
-    Нужен миграции: анкеты, сохранённые до смены весов, хранят старые traits
-    (их видно в портрете и сводке черт). Небо, матрицу, китайский календарь и
-    имя пересчитывать не нужно — они от весов не зависят; меняется только
-    сводка слоёв и производные от неё поля (confidence, verdict, top_axes).
-    """
-    mat = (prof.get("matrix") or {}).get("raw") or {}
-    sky = prof.get("sky") or {}
-    ch = prof.get("chinese") or {}
-    nm = prof.get("name") or {}
-    tests = prof.get("tests") or {}
-
-    # Анкеты до версии 4 хранили небо из четырёх точек и китайский год без
-    # сезона. Формулы от даты не зависят от весов, поэтому недостающие поля
-    # добираем по дате рождения — иначе после миграции старые анкеты
-    # считались бы по неполной карте, а новые по полной.
-    # Китайский год пересчитываем всегда: он теперь зависит от времени и
-    # пояса (дата по Пекину), а старые анкеты хранят год «по календарной
-    # дате» — для родившихся в начале года это другой год.
-    b = prof.get("birth") or {}
-    if b.get("date"):
-        try:
-            d = date.fromisoformat(b["date"])
-            hh, mm = _parse_time(b.get("time") or "")
-            utc = float(b.get("utc") or 0)
-            if "mercury" not in sky:
-                sky = celestial(d, hh, mm, utc,
-                                float(b.get("lat") or 55.7558),
-                                float(b.get("lon") or 37.6173))
-            ch = chinese(d, hh, mm, utc)
-        except (ValueError, TypeError):
-            pass
-
-    traits_base = build_traits(mat, sky, ch, nm)
-    traits = build_traits(mat, sky, ch, nm, tests=tests) if tests else None
-    traits = traits or traits_base
-
-    confidence = traits.get("confidence", traits_base["confidence"]) \
-        if traits else traits_base["confidence"]
-    if confidence >= 70:
-        verdict = "высокая согласованность — данные подтверждают друг друга"
-    elif confidence >= 50:
-        verdict = "средняя согласованность — есть зоны неопределённости"
-    else:
-        verdict = "низкая согласованность — слои расходятся, данные противоречат"
-
-    axes_for_top = traits["axes"] if traits else traits_base["axes"]
-    top = [{"axis": a["axis"], "label": a["label"], "value": a["mean"],
-            "agreement": a["agreement"]} for a in axes_for_top[:5]]
-
-    out = dict(prof)
-    out["traits_base"] = traits_base
-    out["traits"] = traits
-    out["traits_v"] = TRAITS_VERSION
-    out["confidence"] = confidence
-    out["verdict"] = verdict
-    out["top_axes"] = top
-    return out
-
-
-def save(prof: dict):
-    os.makedirs(DATA_DIR, exist_ok=True)
-    with open(PROFILE_PATH, "w", encoding="utf-8") as f:
-        json.dump(prof, f, ensure_ascii=False, indent=2)
-
-
-def load() -> dict:
-    if os.path.isfile(PROFILE_PATH):
-        with open(PROFILE_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return build(_default_profile())
-
-
-def save_default():
-    """Save the built-in default so the app always has a starting point."""
-    save(build(_default_profile()))

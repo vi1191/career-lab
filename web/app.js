@@ -1,4 +1,4 @@
-﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
+﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -261,11 +261,6 @@ const state = {
 function tip(title, text) {
   if (!text) return "";
   return ` tabindex="0" data-tip-h="${esc(title || "")}" data-tip="${esc(text)}"`;
-}
-
-// Wrap any inline text into a hoverable span.
-function tipSpan(text, title, body, cls) {
-  return `<span class="has-tip${cls ? " " + cls : ""}"${tip(title, body)}>${esc(text)}</span>`;
 }
 
 function g(...path) {
@@ -2423,7 +2418,12 @@ async function submitForm(ev) {
   ev.preventDefault();
   const f = $("#form").elements;
   const auto = $("#utcAuto").checked;
-  const place = f.place.value.trim() || "Москва";
+  const placeInput = f.place.value.trim();
+  // Пустой город: явно предупреждаем, что считаем по Москве, вместо молчаливой подмены.
+  const place = placeInput || "Москва";
+  if (!placeInput) {
+    notify("Город не указан — считаю по Москве. Укажите город для точного расчёта.", true);
+  }
   const body = {
     name: f.name.value.trim() || "Без имени",
     date: f.date.value,
@@ -2503,7 +2503,19 @@ function ensureCosmos() {
     s.onerror = () => reject(new Error("не удалось загрузить " + src));
     document.body.append(s);
   });
+  // Загрузить CSS (находка П11 аудита: cosmos.css убран из index.html,
+  // грузится лениво вместе с cosmos.js — на мобильном 3000 строк CSS без
+  // вкладки «Космос» — лишние 50 КБ).
+  const loadCss = (href) => new Promise((resolve) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    link.onload = resolve;
+    link.onerror = resolve; // не блокируем, если CSS не загрузился
+    document.head.append(link);
+  });
   cosmosLoad = load("vendor/three.min.js")
+    .then(() => loadCss("cosmos.css?v=" + (window.__ASSET_V__ || Date.now())))
     .then(() => load("cosmos.js"))
     .then(() => {
       if (!window.Cosmos) throw new Error("сцена не инициализировалась");
@@ -2712,7 +2724,7 @@ function shareApp() {
   const url = location.origin + "/?utm_source=share&utm_medium=button&ref=share";
   const data = {
     title: "Профориентация онлайн — тесты и выбор профессии | Career Lab",
-    text: "Профориентация онлайн: тесты, портрет по дате рождения, 1129 профессий с процентом совпадения и матрица судьбы. Бесплатно и без регистрации.",
+    text: "Профориентация онлайн: тесты, портрет по дате рождения, 1134 профессии с процентом совпадения и матрица судьбы. Бесплатно и без регистрации.",
     url,
   };
   const copy = () => {

@@ -366,7 +366,7 @@ function guestShowcaseHtml() {
       <p class="note">Не обещания, а снимки настоящих экранов. Пример показан на демо-профиле.</p>
       <div class="showcaseGrid">
         <div class="showcaseCard">
-          <img src="/img/demo-portrait.jpg" alt="Пример портрета: сильные стороны, темп и сила">
+          <img src="/img/demo-portrait.jpg" alt="Пример портрета: сильные стороны, темп и сила" loading="lazy">
           <div class="cap">
             <h3>Портрет личности</h3>
             <p>Сильные стороны, как вы решаете задачи и учитесь, темп и сила —
@@ -374,7 +374,7 @@ function guestShowcaseHtml() {
           </div>
         </div>
         <div class="showcaseCard">
-          <img src="/img/demo-professions.jpg" alt="Пример подбора профессий из 1134">
+          <img src="/img/demo-professions.jpg" alt="Пример подбора профессий из 1134" loading="lazy">
           <div class="cap">
             <h3>Подбор из 1134 профессий</h3>
             <p>Профессии с процентом похожести на ваш профиль — из классификаторов
@@ -596,6 +596,10 @@ function renderGuest() {
           $("#guestCtxText").textContent = parts.length
             ? parts.join(" · ")
             : "Данные рождения сохранены";
+          // Пустой город: явно предупреждаем, что считаем по Москве.
+          if (!city) {
+            notify("Город не указан — считаю по Москве. Укажите город для точного расчёта.", true);
+          }
           // Отправляем на сервер для расчёта профиля.
           const body = {
             name: name || "Без имени",
@@ -1399,15 +1403,6 @@ function codeValue(boxId) {
   if (!box) return "";
   return Array.from(box.querySelectorAll(".codeDigit"))
     .map((c) => c.value).join("");
-}
-
-// Очистить клетки и поставить курсор в первую.
-function clearCode(boxId) {
-  const box = $(boxId);
-  if (!box) return;
-  const cells = Array.from(box.querySelectorAll(".codeDigit"));
-  cells.forEach((c) => { c.value = ""; });
-  if (cells[0]) cells[0].focus();
 }
 
 if ($("#authForm")) {

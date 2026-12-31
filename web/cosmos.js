@@ -18,8 +18,9 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+              "'": "&#39;" }[c]));
 
   const TAU = Math.PI * 2;
   const D2R = Math.PI / 180;
@@ -1479,23 +1480,6 @@
     return _birthDotTex;
   }
 
-  let _fireTex = null;
-  function fireTexture() {
-    if (_fireTex) return _fireTex;
-    const c = document.createElement("canvas");
-    c.width = c.height = 128;
-    const ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.15, "rgba(255,235,160,0.95)");
-    g.addColorStop(0.4, "rgba(255,150,40,0.55)");
-    g.addColorStop(1, "rgba(255,80,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-    _fireTex = new THREE.CanvasTexture(c);
-    return _fireTex;
-  }
-
   // ------------------------------------------------------- camera & input
   //
   // Free camera.  Left drag orbits around the current look-at point, right
@@ -1506,13 +1490,6 @@
   const cam = S.cam;
   const skyView = { yaw: Math.PI / 2, pitch: 0.42, fov: 68 };
   const keys = new Set();
-
-  function focusPoint(out) {
-    // The point the camera looks at: a locked body, or the free target.
-    if (S.focus && S.objs[S.focus]) S.objs[S.focus].group.getWorldPosition(out);
-    else out.copy(cam.target);
-    return out;
-  }
 
   function releaseFocus() {
     if (!S.focus) return;
