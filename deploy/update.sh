@@ -15,11 +15,16 @@
 set -euo pipefail
 
 DOMAIN="${1:-kariernayalab.ru}"
-# Б6: почту не хардкодим — передаётся вторым аргументом (deploy.py берёт
-# её из KL_OWNER_EMAIL). Без неё сертификат не выпустить.
+# Б6: почту не хардкодим. Источник — второй аргумент запуска (deploy.py
+# берёт её из KL_OWNER_EMAIL); если не передан, читаем из /etc/careerlab.env,
+# где она уже лежит на установленном сервере. Нет ни там, ни там — ошибка.
 CERT_EMAIL="${2:-}"
+if [ -z "$CERT_EMAIL" ] && [ -f /etc/careerlab.env ]; then
+  CERT_EMAIL="$(sed -n 's/^KL_OWNER_EMAIL=//p' /etc/careerlab.env | head -1)"
+fi
 if [ -z "$CERT_EMAIL" ]; then
   echo "Нужна почта для сертификата: sudo bash deploy/update.sh домен ПочтаВладельца"
+  echo "(или задайте KL_OWNER_EMAIL=почта в /etc/careerlab.env)"
   exit 1
 fi
 APP=/opt/careerlab
