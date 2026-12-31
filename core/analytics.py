@@ -54,6 +54,10 @@ TABS = {"profile", "tests", "portrait", "professions", "people",
 
 _LOCK = threading.Lock()
 
+# Потолок одного месячного журнала (Б9): ~100 тысяч строк в день — это
+# очень много; если файл больше — запись прекращается, диск не заполняем.
+MAX_MONTH_BYTES = 64 * 1024 * 1024
+
 RE_CID = re.compile(r"^[a-f0-9]{16}$")
 
 
@@ -74,11 +78,21 @@ def _month_path(when: datetime | None = None) -> str:
 
 
 def _append(line: str, when: datetime | None = None):
-    """Дописать строку в журнал. Безопасно при параллельных запросах."""
+    """Дописать строку в журнал. Безопасно при параллельных запросах.
+
+    Защита диска (Б9): журнал append-only и растёт бесконечно, при этом
+    cid может подделываться. Если месячный файл разросся сверх предела —
+    пиши не будем: потеря хвоста статистики лучше заполнения диска.
+    """
     os.makedirs(ANALYTICS, exist_ok=True)
     path = _month_path(when)
     data = (line + "\n").encode("utf-8")
     with _LOCK:
+        try:
+            if os.path.getsize(path) > MAX_MONTH_BYTES:
+                return
+        except OSError:
+            pass
         # os.open + O_APPEND: ядро само ставит запись в конец файла, поэтому
         # два потока не перезапишут друг друга даже без нашего лока.
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND

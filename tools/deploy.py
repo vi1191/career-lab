@@ -29,7 +29,9 @@ sys.path.insert(0, HERE)
 import server_run  # noqa: E402
 
 DOMAIN = os.environ.get("KL_DOMAIN", "kariernayalab.ru")
-OWNER = os.environ.get("KL_OWNER_EMAIL", "vi1191@bk.ru")
+# Б6: почта владельца не хардкодим — без переменной KL_OWNER_EMAIL деплой
+# не запускается (иначе реальная почта владельца лежит в git).
+OWNER = os.environ.get("KL_OWNER_EMAIL", "")
 
 
 def git(*args: str) -> int:
@@ -54,6 +56,10 @@ def prepare() -> bool:
 
 
 def main() -> int:
+    if not OWNER:
+        print("Задайте почту владельца: KL_OWNER_EMAIL=you@example.com")
+        print("(в shell: $env:KL_OWNER_EMAIL=\"you@example.com\" в PowerShell)")
+        return 1
     if "--commit" in sys.argv:
         if git("add", "-A") != 0:
             return 1

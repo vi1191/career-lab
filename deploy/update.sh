@@ -15,7 +15,13 @@
 set -euo pipefail
 
 DOMAIN="${1:-kariernayalab.ru}"
-CERT_EMAIL="${2:-vi1191@bk.ru}"
+# Б6: почту не хардкодим — передаётся вторым аргументом (deploy.py берёт
+# её из KL_OWNER_EMAIL). Без неё сертификат не выпустить.
+CERT_EMAIL="${2:-}"
+if [ -z "$CERT_EMAIL" ]; then
+  echo "Нужна почта для сертификата: sudo bash deploy/update.sh домен ПочтаВладельца"
+  exit 1
+fi
 APP=/opt/careerlab
 DATA=/var/lib/careerlab
 SVCUSER=careerlab

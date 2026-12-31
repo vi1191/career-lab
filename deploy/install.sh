@@ -103,23 +103,29 @@ if [ ! -f /etc/careerlab.env ]; then
 # Почта владельца: этот аккаунт получает роль owner и доступ к консоли
 # независимо от того, кто зарегистрировался первым. Если аккаунта с этой
 # почтой ещё нет — зарегистрируйтесь на сайте под ней, роль придёт сама.
-KL_OWNER_EMAIL=vi1191@bk.ru
+# Б6: не хардкодим — берём из аргумента запуска, иначе впишите вручную.
+KL_OWNER_EMAIL=${CERTBOT_EMAIL:-}
 ENVEOF
   echo "  создан /etc/careerlab.env — впишите туда пароль почты и ключи оплаты"
 fi
 chmod 600 /etc/careerlab.env
-# Почта владельца должна быть задана всегда: без неё owner становится
-# первый зарегистрированный. Файл при первом запуске создаётся с этой
-# строкой, а на уже установленном сервере её могло не быть — дописываем.
+# Почта владельца должна быть задана: без неё owner становится первый
+# зарегистрированный. Заполняем из аргумента запуска; если почты нет —
+# просим вписать вручную (Б6: в репозитории её не держим).
 if ! grep -q '^KL_OWNER_EMAIL=.' /etc/careerlab.env; then
-  # Строка может быть и пустой («KL_OWNER_EMAIL=»): тогда заменяем, а не
-  # добавляем вторую — иначе действует первая и новая игнорируется.
-  if grep -q '^KL_OWNER_EMAIL=' /etc/careerlab.env; then
-    sed -i 's|^KL_OWNER_EMAIL=.*|KL_OWNER_EMAIL=vi1191@bk.ru|' /etc/careerlab.env
+  if [ -n "${CERTBOT_EMAIL:-}" ]; then
+    # Строка может быть и пустой («KL_OWNER_EMAIL=»): тогда заменяем, а не
+    # добавляем вторую — иначе действует первая и новая игнорируется.
+    if grep -q '^KL_OWNER_EMAIL=' /etc/careerlab.env; then
+      sed -i "s|^KL_OWNER_EMAIL=.*|KL_OWNER_EMAIL=${CERTBOT_EMAIL}|" /etc/careerlab.env
+    else
+      echo "KL_OWNER_EMAIL=${CERTBOT_EMAIL}" >> /etc/careerlab.env
+    fi
+    echo "  в /etc/careerlab.env задан KL_OWNER_EMAIL=${CERTBOT_EMAIL}"
   else
-    echo 'KL_OWNER_EMAIL=vi1191@bk.ru' >> /etc/careerlab.env
+    echo "  ВНИМАНИЕ: впишите KL_OWNER_EMAIL=ваша_почта в /etc/careerlab.env"
+    echo "  (без неё владельцем станет первый зарегистрированный аккаунт)"
   fi
-  echo "  в /etc/careerlab.env задан KL_OWNER_EMAIL=vi1191@bk.ru"
 fi
 install -m 644 "$APP/deploy/careerlab.service" /etc/systemd/system/careerlab.service
 systemctl daemon-reload

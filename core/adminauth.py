@@ -23,6 +23,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("KL_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
 ADMIN_FILE = os.path.join(DATA, "admin.json")
 SECRET_FILE = os.path.join(DATA, "admin_secret")
+# Первый пароль кладём сюда с правами 0600, а не печатаем в stdout:
+# на сервере stdout уходит в systemd-journal, и пароль остаётся в логе.
+PLAIN_FILE = os.path.join(DATA, "admin_password_first_run.txt")
 
 ITERATIONS = 200_000
 SESSION_DAYS = 7
@@ -111,11 +114,22 @@ def note_attempt(key: str, failed: bool):
 
 
 def ensure_password() -> str | None:
-    """Первый запуск: создать пароль и вернуть его для показа в консоли."""
+    """Первый запуск: создать пароль, записать в файл 0600 и вернуть его.
+
+    Возвращаемое значение вызывающий НЕ печатает в stdout (на сервере он
+    уходит в journal) — только пишет в PLAIN_FILE с правами 0600.
+    """
     if has_password():
         return None
     pw = secrets.token_urlsafe(9)          # 12 символов, легко переписать
     set_password(pw)
+    os.makedirs(DATA, exist_ok=True)
+    try:
+        fd = os.open(PLAIN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(pw + "\n")
+    except OSError:
+        pass
     return pw
 
 

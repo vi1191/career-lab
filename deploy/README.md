@@ -130,10 +130,11 @@ journalctl -u careerlab -n 50       # последние 50 строк журн�
 systemctl restart careerlab         # перезапустить
 ```
 
-Пароль от консоли владельца (`/admin`) печатается один раз при первом запуске:
+Пароль от консоли владельца (`/admin`) при первом запуске записывается в файл
+с правами 0600 (в журнал он не печатается):
 
 ```bash
-journalctl -u careerlab | grep 'пароль от консоли'
+sudo cat /var/lib/careerlab/admin_password_first_run.txt
 ```
 
 ---
@@ -255,5 +256,5 @@ ssl-блок туда дописывал certbot. Без шага с certbot с�
 | Сайт не открывается по домену | DNS ещё не обновился. Проверьте на `2ip.ru/dns/` |
 | `502 Bad Gateway` | Приложение упало: `journalctl -u careerlab -n 50` покажет причину |
 | `certbot` не выпускает сертификат | Домен ещё не указывает на сервер. Проверьте DNS и повторите |
-| Забыли пароль от консоли | `sudo rm /var/lib/careerlab/admin.json && systemctl restart careerlab` — новый пароль появится в журнале |
+| Забыли пароль от консоли | `sudo rm /var/lib/careerlab/admin.json && systemctl restart careerlab` — новый пароль появится в файле `admin_password_first_run.txt` |
 | Порты закрыты | `sudo ufw status` — должны быть разрешены OpenSSH и Nginx Full |
