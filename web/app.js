@@ -1015,14 +1015,16 @@ function renderProfile(p, container, guest) {
     renderTraits(axes, p.tests && Object.keys(p.tests).length ? "Сводка черт · с тестами" : "Сводка черт · без тестов"),
     renderForecast(),
   ];
-  const layers = document.createElement("details");
+  // Слои данных — обычная карточка, а не сворачиваемый спойлер: по решению
+  // владельца они должны быть видны сразу, без клика «Слои данных».
+  const layers = document.createElement("div");
   layers.className = "card layersCard";
-  const sum = document.createElement("summary");
-  sum.className = "layersHead";
-  sum.innerHTML =
+  const head = document.createElement("div");
+  head.className = "layersHead";
+  head.innerHTML =
     "<b>Слои данных</b> <span class=\"note\">матрица, небо, календарь и имя — " +
     "что было с вами до ваших ответов</span>";
-  layers.appendChild(sum);
+  layers.appendChild(head);
   const wrap = document.createElement("div");
   wrap.className = "layersBody";
   for (const el of [
@@ -1252,7 +1254,11 @@ function renderPortrait(pt) {
   // после прихода банка безопасна: тест ещё не начат, состояние раннера
   // пустое (сбросить его может только нажатие «Пройти»).
   if (!ptBank) {
-    ensurePtBank().then(() => { if (state.profile) renderPortrait(pt); });
+    // Перерисовываем только пока тест не начат и результат не открыт: иначе
+    // приход банка стёр бы открытую рамку теста под человеком.
+    ensurePtBank().then(() => {
+      if (state.profile && !ptRunner && !ptDecode) renderPortrait(pt);
+    });
   }
   c.innerHTML = ptDeck(pt) + ptTestsBlock(pt) + ptQualitySky(pt) + ptSections(pt);
 
@@ -1311,7 +1317,10 @@ function ptDeck(pt) {
   const avail = ptAvailable();
   const doneN = avail.filter(ptDone).length;
   const R = 64, C = 2 * Math.PI * R;
-  const on = C * Math.min(1, Math.max(0, conf / 100));
+  // stroke-dashoffset — это длина НЕзаполненной дуги, поэтому из полного
+  // круга вычитается доля значения: раньше туда шло само значение, и кольцо
+  // при 83 показывало 17 % (то есть ровно наоборот).
+  const on = C - C * Math.min(1, Math.max(0, conf / 100));
   return `<section class="ptDeck">
     <div class="ptDeckTop">
       <div class="ptDeckMain">
@@ -1557,7 +1566,18 @@ function ptIsAnswered(key, a) {
 function ptRenderRunner() {
   const box = $("#ptRunner");
   if (!box) return;
-  if (!ptRunner) { box.innerHTML = ptDecode ? ptDecodeHtml(ptDecode) : ""; return; }
+  // Обработчик «Закрыть результат» включается в обеих ветках: раньше он стоял
+  // в конце функции, а показ результата выходил из неё раньше — кнопка была
+  // на экране, но нажатия не ловила.
+  const closeDec = () => {
+    const btn = box.querySelector("#ptCloseDec");
+    if (btn) btn.onclick = () => { ptDecode = null; ptRenderRunner(); };
+  };
+  if (!ptRunner) {
+    box.innerHTML = ptDecode ? ptDecodeHtml(ptDecode) : "";
+    closeDec();
+    return;
+  }
 
   const spec = ptBank[ptRunner.key];
   const total = spec.items.length;
@@ -1614,8 +1634,7 @@ function ptRenderRunner() {
   if (next) next.onclick = () => { ptRunner.page++; ptRenderRunner(); };
   const fin = box.querySelector("[data-finish]");
   if (fin) fin.onclick = () => ptCommit();
-  const closeDec = box.querySelector("#ptCloseDec");
-  if (closeDec) closeDec.onclick = () => { ptDecode = null; ptRenderRunner(); };
+  closeDec();
 }
 
 function ptShowDecode(key) {
@@ -1690,17 +1709,22 @@ function ptDecodeHtml(dc) {
       ${r.text ? `<div class="ptDecText">${esc(r.text)}</div>` : ""}
     </div>`;
   }).join("");
+  // Кнопка живёт внутри рамки теста, в её правом нижнем углу: раньше она
+  // стояла под рамкой в строке навигации, и «Закрыть результат» читалось как
+  // кнопка всей вкладки, а не этого теста.
   return `<div class="ptRunner">
     <div class="ptBlockHead" style="margin-top:0">Результат · ${esc(title)}</div>
-    <div class="ptFrame">
+    <div class="ptFrame ptFrameDec">
       ${d.verdict ? `<div class="ptDecVerdict ${tone(d.verdict.tone)}">${esc(d.verdict.text)}</div>` : ""}
       <div class="ptDecGrid">${rows}</div>
       ${(d.recs || []).length ? `<div class="ptCap">Что с этим делать</div>`
         + d.recs.map((r) => `<div class="ptAdv ${tone(r.tone)}">${esc(r.text)}</div>`).join("") : ""}
       ${(d.fields || []).length ? `<div class="ptCap">Подходящие направления</div>
         <div class="ptChips">${d.fields.map((f) => `<span class="chip">${esc(f)}</span>`).join("")}</div>` : ""}
+      <div class="ptDecFoot">
+        <button type="button" class="ptGhost" id="ptCloseDec">Закрыть результат</button>
+      </div>
     </div>
-    <div class="ptNav"><button type="button" class="ptGhost" id="ptCloseDec">Закрыть результат</button></div>
   </div>`;
 }
 

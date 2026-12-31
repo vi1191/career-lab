@@ -961,24 +961,17 @@ table.sens td:first-child { color: inherit; width: auto; }
    чтобы при приходе ответа не прыгал весь профиль. */
 .fcBody { font-size: 13px; min-height: 150px; }
 
-/* ---------- слои данных: один сворачиваемый блок ----------
+/* ---------- слои данных: одна карточка ----------
    Матрица, небо, календарь и имя были четырьмя отдельными карточками —
-   стена из одинаковых блоков. Теперь это одна свёрнутая карточка:
-   человек видит, что главное выше, а слои раскрывает по желанию. */
+   стена из одинаковых блоков. Теперь это одна карточка с общим заголовком:
+   она открыта всегда, по решению владельца сворачивать её не нужно. */
 .layersCard { padding: 0; overflow: hidden; }
 .layersCard .layersHead {
-  list-style: none; cursor: pointer; padding: 14px 18px;
+  list-style: none; padding: 14px 18px;
   display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
 }
-.layersCard .layersHead::-webkit-details-marker { display: none; }
-.layersCard .layersHead::before {
-  content: "▸"; color: var(--muted); font-size: 12px;
-  transition: transform .15s;
-}
-.layersCard[open] .layersHead::before { transform: rotate(90deg); }
 .layersCard .layersHead b { font-size: 15px; }
 .layersCard .layersHead .note { margin: 0; }
-.layersCard .layersHead:hover b { color: var(--accent); }
 .layersCard .layersBody { display: flex; flex-direction: column; gap: 14px;
                            padding: 0 18px 18px; }
 .layersCard .layersBody > .card { margin: 0; }
@@ -3498,6 +3491,9 @@ label.check input[type="checkbox"] {
 .ptFrame { border: 1px solid var(--line); border-radius: 14px;
   background: rgba(17, 26, 44, .55); padding: 18px 20px; transition: border-color .2s; }
 .ptFrame:hover { border-color: rgba(56, 189, 248, .35); }
+/* Кнопка «Закрыть результат» — в правом нижнем углу рамки теста. */
+.ptFrameDec { position: relative; padding-bottom: 58px; }
+.ptDecFoot { position: absolute; right: 18px; bottom: 16px; display: flex; gap: 8px; }
 
 /* ---------- тесты: строки в рамке ---------- */
 .ptTestRow { display: grid; grid-template-columns: 26px 1fr auto; gap: 14px;
