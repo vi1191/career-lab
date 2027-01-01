@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1251,19 +1251,20 @@ function wireTimeMachine(p, solar) {
   const capBirth = capEl ? capEl.textContent : "";
   const place = b.place || "местом рождения";
   let raf = 0, playing = false, lastT = 0;
-  // Скорость: ×1 — полный прогон 200 с; ×2 = 150 с, ×3 = 100 с. Выбор
-  // хранится в localStorage — человек один раз выбрал, дальше как привык.
-  const BASE_MS = 200000;
+  // Скорость: ×1 — полный прогон 200 с, ×2 — 150 с, ×3 — 100 с. Значения
+  // явные (не деление базы): владелец задал именно эти три длительности.
+  // Выбор хранится в localStorage — человек один раз выбрал, дальше как привык.
+  const SPEED_MS = [200000, 150000, 100000];
   let speed = 1;
   try { speed = Math.min(3, Math.max(1, +localStorage.getItem("careerlab.skySpeed") || 1)); } catch (_) {}
-  let playMs = BASE_MS / speed;
+  let playMs = SPEED_MS[speed - 1];
   const spBtns = [...box.querySelectorAll(".bwSp")];
   const paintSpeed = () => spBtns.forEach((btn) =>
     btn.classList.toggle("on", +btn.dataset.sp === speed));
   paintSpeed();
   spBtns.forEach((btn) => btn.addEventListener("click", () => {
     speed = +btn.dataset.sp;
-    playMs = BASE_MS / speed;
+    playMs = SPEED_MS[speed - 1];
     try { localStorage.setItem("careerlab.skySpeed", String(speed)); } catch (_) {}
     paintSpeed();
     lastT = 0;   // tempo смены не ломает: следующий кадр пересчитает dt
