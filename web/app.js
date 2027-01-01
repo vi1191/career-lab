@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -685,18 +685,49 @@ function birthWheelHtml(p) {
   // Маркеры точек: Солнце и Луна — крупные кружки с подписью, ASC и MC —
   // ромбы с вынесенной подписью, планеты — кружки с glyph (подробности в
   // подсказке: знак, градус, ретроградность).
+  //
+  // Слияние: когда планеты стоят в одном знаке почти в одной долготе
+  // (стеллиум), их маркеры накладываются и колесо выглядит пустым.
+  // Соседние по долготе маркеры, ближе MIN_SEP° друг от друга, разводятся
+  // по радиусу («стопка») — каждая планета видна отдельно. Долгота при
+  // этом не меняется: радиус — только способ показать несколько точек.
+  const MIN_SEP = 6;
+  const sorted = SKY_ORDER
+    .map((k, i) => ({ k, i, lon: lonOf(k) }))
+    .filter((o) => o.lon !== null)
+    .sort((a, b) => a.lon - b.lon);
+  const radii = {};
+  sorted.forEach((o, idx) => {
+    const prev = idx > 0 ? sorted[idx - 1] : null;
+    const sep = prev ? (o.lon - prev.lon + 360) % 360 : 360;
+    radii[o.k] = (prev && sep < MIN_SEP) ? radii[prev.k] + 1 : 0;
+  });
+  // Есть ли у точки сосед в стопке (другая планета на том же секторе)?
+  // Нужно, чтобы подпись крупной точки уходила вбок, когда рядом в стопке
+  // стоят другие планеты (иначе подпись накрывает их).
+  const hasStackNeighbor = (k) => {
+    const idx = sorted.findIndex((o) => o.k === k);
+    if (idx < 0) return false;
+    const prev = idx > 0 ? sorted[idx - 1] : null;
+    const next = idx < sorted.length - 1 ? sorted[idx + 1] : null;
+    const sepPrev = prev ? (sorted[idx].lon - prev.lon + 360) % 360 : 360;
+    const sepNext = next ? (next.lon - sorted[idx].lon + 360) % 360 : 360;
+    return sepPrev < MIN_SEP || sepNext < MIN_SEP;
+  };
+
   let marks = "";
   SKY_ORDER.forEach((k, i) => {
     const lon = lonOf(k);
     if (lon === null) return;
     const meta = SKY_POINTS[k];
     const s = sky[k] || {};
-    const [x, y] = pos(lon, RP);
+    const r = RP + radii[k] * 13;
+    const [x, y] = pos(lon, r);
     const delay = (0.35 + i * 0.07).toFixed(2);
     const title = `${meta.ru} — ${esc(String(s.sign || ""))},` +
       ` ${s.degree || 0}°` + (s.retro ? " · ретроградная" : "");
     if (k === "asc" || k === "mc") {
-      const [lx, ly] = pos(lon, RP + 21);
+      const [lx, ly] = pos(lon, r + 21);
       marks += `<g class="bw-pt" data-key="${k}" style="animation-delay:${delay}s">` +
         `<title>${title}</title>` +
         `<rect x="${(x - 6).toFixed(1)}" y="${(y - 6).toFixed(1)}"` +
@@ -709,7 +740,11 @@ function birthWheelHtml(p) {
       return;
     }
     const big = meta.r >= 12;
-    const [lx, ly] = pos(lon, RP + (big ? 24 : 0));
+    // Подпись крупной точки (Солнце, Луна): если точка в стопке (рядом
+    // стоят другие планеты на радиусах RP+13, RP+26…), подпись уходит
+    // вбок, а не наружу по радиусу — иначе она накрывает планеты стопки.
+    const side = big && (radii[k] > 0 || hasStackNeighbor(k));
+    const [lx, ly] = side ? [x + 26, y] : pos(lon, r + (big ? 24 : 0));
     marks += `<g class="bw-pt" data-key="${k}" style="animation-delay:${delay}s">` +
       `<title>${title}</title>` +
       (big
@@ -728,7 +763,8 @@ function birthWheelHtml(p) {
         ` opacity="${s.retro ? 1 : 0}">℞</tspan></text>` +
       (big
         ? `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}"` +
-          ` text-anchor="middle" font-size="10" font-weight="700"` +
+          ` text-anchor="${side ? "start" : "middle"}"` +
+          ` dominant-baseline="central" font-size="10" font-weight="700"` +
           ` fill="${meta.color}">${meta.ru}</text>`
         : "") +
       `</g>`;
@@ -1085,6 +1121,8 @@ function phaseOf(pose) {
 // Переставить все точки карты на новые долготы: кружки, ромбы ASC/MC,
 // подписи, знак ретро, линию горизонта и фазу Луны в центре. Геометрия —
 // та же, что у birthWheelHtml (BW_C / BW_RP / BW_RIN).
+// Слияние пересчитывается по текущим долготе: если планеты снова разошлись,
+// стопка схлопывается, если снова слиплись — разводится по радиусу.
 function applySkyPose(solar, pose) {
   const wheel = solar.querySelector(".birthWheel");
   if (!wheel) return;
@@ -1092,13 +1130,37 @@ function applySkyPose(solar, pose) {
     const a = (lon - 90) * Math.PI / 180;
     return [BW_C + r * Math.cos(a), BW_C + r * Math.sin(a)];
   };
+  // Стопка: соседние по долготе точки ближе MIN_SEP° разводятся по радиусу.
+  const MIN_SEP = 6;
+  const sorted = SKY_ORDER
+    .map((k) => ({ k, lon: pose.lons[k] }))
+    .filter((o) => o.lon !== undefined && o.lon !== null)
+    .sort((a, b) => a.lon - b.lon);
+  const radii = {};
+  sorted.forEach((o, idx) => {
+    const prev = idx > 0 ? sorted[idx - 1] : null;
+    const sep = prev ? (o.lon - prev.lon + 360) % 360 : 360;
+    radii[o.k] = (prev && sep < MIN_SEP) ? radii[prev.k] + 1 : 0;
+  });
+  // Сосед в стопке — та же логика, что в birthWheelHtml: подпись крупной
+  // точки уходит вбок, когда рядом стоят другие планеты.
+  const hasStackNeighbor = (k) => {
+    const idx = sorted.findIndex((o) => o.k === k);
+    if (idx < 0) return false;
+    const prev = idx > 0 ? sorted[idx - 1] : null;
+    const next = idx < sorted.length - 1 ? sorted[idx + 1] : null;
+    const sepPrev = prev ? (sorted[idx].lon - prev.lon + 360) % 360 : 360;
+    const sepNext = next ? (next.lon - sorted[idx].lon + 360) % 360 : 360;
+    return sepPrev < MIN_SEP || sepNext < MIN_SEP;
+  };
   SKY_ORDER.forEach((k) => {
     const lon = pose.lons[k];
     if (lon === undefined || lon === null) return;
     const g = wheel.querySelector('.bw-pt[data-key="' + k + '"]');
     if (!g) return;
     const meta = SKY_POINTS[k] || {};
-    const [x, y] = pos(lon, BW_RP);
+    const r = BW_RP + (radii[k] || 0) * 13;
+    const [x, y] = pos(lon, r);
     g.querySelectorAll("circle").forEach((c) => {
       c.setAttribute("cx", x.toFixed(1));
       c.setAttribute("cy", y.toFixed(1));
@@ -1112,7 +1174,7 @@ function applySkyPose(solar, pose) {
     }
     if (k === "asc" || k === "mc") {
       // ромб на точке, подпись вынесена наружу
-      const [lx, ly] = pos(lon, BW_RP + 21);
+      const [lx, ly] = pos(lon, r + 21);
       const t = g.querySelector("text");
       if (t) {
         t.setAttribute("x", lx.toFixed(1));
@@ -1130,9 +1192,13 @@ function applySkyPose(solar, pose) {
       retro.setAttribute("opacity", pose.retro && pose.retro[k] ? "1" : "0");
     }
     if (texts[1]) {
-      const [lx, ly] = pos(lon, BW_RP + (meta.r >= 12 ? 24 : 0));
+      // Подпись крупной точки в стопке — вбок (как в birthWheelHtml),
+      // иначе она накрывает другие планеты стопки.
+      const side = (meta.r >= 12) && ((radii[k] || 0) > 0 || hasStackNeighbor(k));
+      const [lx, ly] = side ? [x + 26, y] : pos(lon, r + (meta.r >= 12 ? 24 : 0));
       texts[1].setAttribute("x", lx.toFixed(1));
       texts[1].setAttribute("y", ly.toFixed(1));
+      texts[1].setAttribute("text-anchor", side ? "start" : "middle");
     }
   });
   const hz = wheel.querySelector(".bw-horizon");
