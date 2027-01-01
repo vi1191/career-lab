@@ -1200,9 +1200,12 @@ function renderAccount() {
     const family = show && auth.user.plan === "family";
     familyTab.hidden = !(family || owner || !auth.multiuser);
     // Если вкладка открыта по старой закладке у того, кому она не положена,
-    // уводим на «Профиль», а не оставляем пустой экран.
-    if (familyTab.hidden && familyTab.classList.contains("on")
-        && typeof switchView === "function") {
+    // уводим на «Профиль», а не оставляем пустой экран. Снимаем и ранний
+    // показ: early.js ставит класс early-people до ответа сервера, поэтому
+    // проверяем его — иначе у устаревшей закладки «Семья» осталась бы пустой.
+    const peopleShown = familyTab.classList.contains("on")
+      || document.documentElement.classList.contains("early-people");
+    if (familyTab.hidden && peopleShown && typeof switchView === "function") {
       switchView("profile");
     }
   }

@@ -39,9 +39,14 @@
     document.head.appendChild(stSlim);
   }
 
-  // «Семья» (people) может быть скрыта тарифом — её заранее не показываем.
+  // «Семья» (people) показываем заранее, как и остальные: иначе при F5
+  // человек с семейной вкладки мелькает «Профиль», а потом прыгает на «Семью».
+  // Ранний показ — не утечка: careerlab.view="people" сохраняется, только
+  // когда вкладка была открыта, а она видна лишь семейному тарифу и владельцу.
+  // Если закладка устарела (тариф сменился), renderAccount (account.js) уводит
+  // на «Профиль» и снимает этот ранний показ.
   // (Вкладки «Тесты» больше нет: прохождение переехало в «Портрет».)
-  var allowed = ["portrait", "professions", "plans", "matrix", "cosmos"];
+  var allowed = ["portrait", "professions", "plans", "matrix", "cosmos", "people"];
   if (allowed.indexOf(view) < 0) return;
 
   root.classList.add("early-" + view);

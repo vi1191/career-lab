@@ -91,6 +91,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Лёгкий список профессий (П11): в списке — строка, детали — по запросу на карточку | `core/professions.py` (`LIST_FIELDS`, `match` с `slim=True`); параметр `slim=1` у `/api/professions/match`; карточка — `web/app.js` (loadProfCard, clearProfCardCache); проверка — `tools/check_payload.py` |
 | Согласованность слоёв в выдаче (П10): при расхождении слоёв список короче и с оговоркой | `core/professions.py` (`match_response`, `agreement_of`); endpoint — `/api/professions/match` (поля agreement, agreement_low); плашка — `web/app.js` (profAgreementLow), стили — `web/style.css` (`.profAgreement`); проверка — `tools/check_payload.py` |
 | Подача списка (П3 + П9): метка вместо процента, первый экран за кнопкой | `web/app.js` (`scoreLabel`, `PROF_PAGE`, `profShowAll`, `scoreSource`), стили — `web/style.css` (`.profLabel`, `.profMore`, `.profSource`); основание — замер `tools/check_match_stability.py`; проверка — `tools/check_list_ui.py` |
+| Витрина вкладки «Профессии»: герой-карточка первого совпадения (кольцо-шкала, 3D-наклон, обязанность из карточки), эмодзи направлений (список, карточки «Твои направления», меню), волна появления строк, тост | `web/app.js` (`profHeroHtml`, `profFillHeroDuty`, `ringSvg`, `scoreColor`, `dirEmoji`/`DIR_EMOJI`, `scoreLv`, `tiltHero`, `profToast`); стили — `web/style.css` (`.profHero*`, `.profMatchEmoji`, `.profDirEmoji`, `.profToast`) |
 | Парсинг O*NET Database 29.1 (Work Values, Context, Styles, Interests) | `tools/parse_onet.py`, `tools/map_onet_to_professions.py` |
 | Соседние профессии и навыки из O*NET (Related Occupations, Skills/Abilities/Knowledge/Work Activities) | генератор — `tools/add_onet_extras.py` (пишет `data/onet_extras.json`); чтение — `core/professions.py`, функции onet_extras и tree_for; карточка — `web/app.js` (соседние и навыки в дереве роста). Уровень входа (Job Zone) в карточку не отдаём (П15) — чужая мера, к расчёту не относится |
 | Перевод элементов O*NET в карточке (деятельность и навыки, 72 названия) | `core/professions.py` (`onet_ru_label`, `_load_onet_ru`) — подпись «рус (англ)», нет перевода отдаём как есть; словарь — `data/onet_ru.json` (ручной, генератора нет); заголовки блоков — `web/app.js`, «Из чего состоит работа» и «Что нужно уметь»; проверка — `tools/check_payload.py` |
@@ -125,7 +126,7 @@ run.bat                  # то же через pythonw (без окна кон�
 | Кэш расчётов (портрет, типология) | `core/cache.py` |
 | Экспорт (HTML-страницы печати и Excel) | `core/exporter.py`; три кнопки внизу портрета — «Скачать портрет (1 страница)», «Скачать полный разбор» и «Скачать результаты тестов» (все три — HTML-страницы печати) (`#ptExpBrief`, `#ptExpFull`, `#ptExpTests`) — `web/app.js`, кнопка «Скачать полный разбор» в блоке «Данные и выгрузка» — там же (`#expFull`); стили — `web/style.css`; проверка — `tools/check_export.py` |
 | Резервные копии | `core/backup.py` |
-| Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html`; ранняя вкладка до первой отрисовки — `web/early.js` (в `<head>`, снимается в `paintView`) |
+| Логика вкладок, профили, экспорт/импорт | `web/app.js`, разметка — `web/index.html`; ранняя вкладка до первой отрисовки — `web/early.js` (в `<head>`, снимается в `paintView`); проверка обновления страницы — `tools/check_refresh.py` |
 | Глобальный звёздный фон (все страницы и подвал; «Портрет» — исключение) | разметка `.appSky` + `.twinkle` — `web/index.html` и статические страницы (prices/about/contacts/faq/offer/privacy/matrica-professii/kuda-*/professii-dlya-introvertov/smena-professii/landing); стили — `web/style.css`; скрытие на «Портрете» — `web/app.js` (paintView, body.no-sky) |
 | Аккаунт, тарифы, оплата (блок входа и тарифы в левой колонке) | `web/account.js` (`window.Account`) |
 | CLI-расчёт без сервера | `calc.py` |
@@ -342,6 +343,7 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
 .venv\Scripts\python.exe tools\check_pay_ui.py         # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py         # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_ux.py             # понятность: подсказка цифры, «зачем» на тестах, стрелка «ещё», страница /kuda
+.venv\Scripts\python.exe tools\check_refresh.py        # обновление страницы (F5): состояния × вкладки без вспышек и прыжков
 .venv\Scripts\python.exe tools\check_arcana_link.py    # связка «Матрица ↔ Профессии»: словари направлений = таблица, карточка и блок видят аркан
 .venv\Scripts\python.exe tools\check_algorithm.py      # ALGORITHM.md не разошёлся с кодом: числа, веса, версия черт, символы, тесты, пути
 .venv\Scripts\python.exe tools\check_directions.py     # направление — по типовому вектору (не максимум по профессиям), условия вне процента
@@ -892,6 +894,15 @@ python tools\smoke.py --ui tabs                    # быстрые + все в�
   поднимается к шапке, а стоит у нижнего края. Селектор `:has()` ограничивает
   эффект страницей приложения — 12 статических страниц делят `style.css`, но
   `.layout` не имеют и не затрагиваются.
+  **Список `allowed` в `web/early.js` обязан включать все вкладки, которые
+  человек может оставить открытыми** — иначе при F5 он видит «Профиль» и
+  только потом прыгает на свою вкладку. Так и было с «Семьёй» (`people`):
+  её намеренно не показывали заранее «чтобы не утечь», но `careerlab.view`
+  пишется только когда вкладка открыта, а открыта она лишь семейному тарифу
+  и владельцу, — утечки не возникает. Вкладку, которая стала недоступна
+  (тариф сменился), уводит на «Профиль» `renderAccount` в `web/account.js`;
+  он проверяет и класс `early-people`, иначе у устаревшей закладки оставался
+  бы ранний показ. Проверка — `tools/check_refresh.py`.
   После оплаты сохранённая вкладка стирается (`checkPaidOrder`):
   возврат — в профиль с плашкой «Тариф активен». При выходе (`#logoutBtn`)
   вкладка тоже стирается: гость возвращается на исходный экран «Профиль», а не

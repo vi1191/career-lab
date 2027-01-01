@@ -2207,6 +2207,7 @@ DOM-дамп о canvas не говорит ничего: пустой холст
 .venv\Scripts\python.exe tools\check_pay_ui.py      # путь оплаты в браузере: профиль с плашкой, отмена без ожидания
 .venv\Scripts\python.exe tools\check_family.py      # связь аккаунтов семьи, вкладка «Тарифы»
 .venv\Scripts\python.exe tools\check_ux.py          # понятность: подсказка цифры, «зачем» на тестах, стрелка «ещё», страницы /kuda, /matrica-professii и четыре поисковых
+.venv\Scripts\python.exe tools\check_refresh.py     # обновление страницы (F5): состояния × вкладки, без вспышек и прыжков
 .venv\Scripts\python.exe tools\check_algorithm.py   # ALGORITHM.md не разошёлся с кодом: числа каталога, веса слоёв, версия черт, символы, тесты, пути
 .venv\Scripts\python.exe tools\check_directions.py  # направление — по типовому вектору (не максимум по профессиям), условия вне процента
 .venv\Scripts\python.exe tools\check_match_stability.py # рейтинг при шуме ответов теста: набор держится, порядок плывёт

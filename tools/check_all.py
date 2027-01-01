@@ -71,6 +71,7 @@ UI = [
     "check_kid_tests.py",
     "check_ux.py",
     "check_guest.py",
+    "check_refresh.py",
     "check_icons.py",
     "check_cosmos_day.py",
     "check_cosmos_fix.py",
