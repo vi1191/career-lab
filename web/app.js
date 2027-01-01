@@ -2146,7 +2146,14 @@ let typologyLoading = "";
 const PERSIST_KEYS = {
   portrait: "careerlab.portraitCache",
   typology: "careerlab.typologyCache",
+  // Снимок анкеты: при F5 вкладка «Профиль» рисуется из него мгновенно,
+  // а свежий ответ сверяется в фоне (тот же приём, что у портрета).
+  profile: "careerlab.profileCache",
 };
+
+// Какой анкета уже нарисована из снимка (id) — selectProfile по нему
+// решает, не перерисовывать ли страницу, если данные не изменились.
+let snapshotRendered = "";
 
 function cacheLoad(store) {
   try {
@@ -2161,6 +2168,29 @@ function cacheSave(store, key, data) {
   try {
     localStorage.setItem(PERSIST_KEYS[store], JSON.stringify({ key, data }));
   } catch (_) { /* переполнение квоты — кэш можно потерять без вреда */ }
+}
+
+// Мгновенная отрисовка анкеты из снимка прошлого визита (localStorage).
+// Вызывается в boot() до первых запросов: при F5 человек сразу видит
+// профиль, а не пустое «Загрузка…» на полторы секунды. Свежие данные
+// доезжают ниже (selectProfile) и перерисовывают, если они изменились.
+function paintProfileSnapshot() {
+  if (!state.profileId) return;
+  const snap = cacheLoad("profile");
+  if (!snap || snap.key !== state.profileId || !snap.data) return;
+  try {
+    state.profile = snap.data;
+    renderProfile(snap.data);
+    snapshotRendered = state.profileId;
+    const saved = $("#saved");
+    if (saved && snap.data.saved_at) {
+      saved.textContent = "Профиль "
+        + String(snap.data.saved_at).slice(0, 19).replace("T", " ");
+    }
+  } catch (_) {
+    // Снимок битый (старая версия данных) — молча остаёмся на «Загрузка…».
+    snapshotRendered = "";
+  }
 }
 
 // Сбросить кэш портрета/типологии (после сохранения тестов, смены анкеты).
@@ -3135,6 +3165,9 @@ async function loadPeople() {
       if (state.profileId === e.id) {
         state.profileId = null;
         localStorage.removeItem("careerlab.profile");
+        // Снимок удалённой анкеты больше не рисуем при следующем F5.
+        try { localStorage.removeItem(PERSIST_KEYS.profile); } catch (_) {}
+        snapshotRendered = "";
       }
       await boot();
     };
@@ -3462,6 +3495,8 @@ async function submitForm(ev) {
     localStorage.setItem("careerlab.profile", prof.id);
     await loadPeople();
     renderProfile(prof);
+    cacheSave("profile", prof.id, prof);
+    snapshotRendered = "";
     const note = prof.birth.utc_note ? " · " + prof.birth.utc_note : "";
     $("#saved").textContent = "сохранено" + note;
     if (window.Matrix) window.Matrix.onProfile();
@@ -3626,7 +3661,21 @@ async function selectProfile(id) {
   if (!id) return;
   const prof = await api.get(`/api/profiles/${id}`);
   state.profileId = id;
+  // Снимок уже нарисован (paintProfileSnapshot) и данные не изменились
+  // (saved_at тот же) — страницу не перерисовываем: двойная отрисовка
+  // при F5 и есть та вспышка, от которой уходим.
+  if (snapshotRendered === id && state.profile && state.profile.saved_at === prof.saved_at) {
+    // Страницу не перерисовываем, но форму и селект заполняем: они нужны
+    // там, где сайдбар виден (тарифы, коды родителя, «новый человек»).
+    fillForm(prof.birth);
+    $("#who").value = id;
+    updateProfileSubmit();
+    if (window.Matrix) window.Matrix.onProfile();
+    if (window.Cosmos) window.Cosmos.onProfile();
+    return;
+  }
   state.profile = prof;
+  snapshotRendered = "";
   // Это своя анкета: режим просмотра семьи снят, плашка убрана.
   state.familyView = false;
   state.newProfile = false;
@@ -3635,6 +3684,7 @@ async function selectProfile(id) {
   localStorage.setItem("careerlab.profile", id);
   fillForm(prof.birth);
   renderProfile(prof);
+  cacheSave("profile", id, prof);
   $("#who").value = id;
   // Миллисекунды в saved_at нужны кэшу (анкета и тест могут сохраниться в
   // одну секунду), человеку — нет: показываем до секунд.
@@ -3700,6 +3750,9 @@ async function openFamilyProfile(id) {
   state.ownProfileId = state.ownProfileId || state.profileId;
   state.profileId = id;
   state.profile = prof;
+  // На экране чужая анкета: снимок своей больше не «текущий» — при возврате
+  // selectProfile нарисует её заново, а не сочтёт уже отрисованной.
+  snapshotRendered = "";
   state.familyView = true;
   switchView("profile");
   renderProfile(prof);
@@ -3858,11 +3911,22 @@ async function boot() {
     return;
   }
 
-  if (!state.glossary) {
-    try { state.glossary = await api.get("/api/glossary"); } catch (e) { state.glossary = {}; }
-  }
-  await loadCities();
-  state.profiles = await api.get("/api/profiles");
+  // Мгновенная отрисовка: снимок анкеты из прошлого визита рисуется до
+  // ответа сервера — человек не видит пустое «Загрузка…» при F5. Свежие
+  // данные доезжают в selectProfile и перерисовывают, если изменились.
+  paintProfileSnapshot();
+
+  // Параллельно: glossary и список анкет — два независимых запроса,
+  // которые раньше шли последовательно (итог ~0.5–1 с ожидания).
+  // loadCities (города + страны) не ждём: он наполняет datalist формы
+  // в сайдбаре, а при F5 сайдбар скрыт (slim/guest) — данные догоняют.
+  const [glossaryRes, profilesRes] = await Promise.all([
+    (!state.glossary ? api.get("/api/glossary").catch(() => ({})) : Promise.resolve(state.glossary)),
+    api.get("/api/profiles").catch(() => []),
+  ]);
+  if (!state.glossary) state.glossary = glossaryRes || {};
+  state.profiles = profilesRes || [];
+  loadCities(); // не ждём: данные для формы догоняют в фоне
 
   // Ребёнок <14 ждёт коды: анкета уже лежит в localStorage, но после
   // перезагрузки форма оставалась пустой — выглядело так, будто введённые
