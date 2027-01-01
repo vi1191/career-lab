@@ -30,6 +30,17 @@ body {
   /* Туманности даёт .appSky::after — один источник на все страницы. */
 }
 
+/* Липкий подвал — только на странице приложения (есть .layout). При F5
+   контент пустеет на ~1.5 с, и без растяжения подвал (.siteFoot) поднимался
+   почти к шапке — страница выглядела «исчезнувшей», подвал всплывал наверх.
+   body — колонка, .layout растягивается на свободную высоту (flex: 1 ниже),
+   подвал стоит у нижнего края экрана. Статические страницы (/prices, /kuda
+   и другие, у них нет .layout) не затрагиваются: селектор :has() их пропускает. */
+body:has(.layout) {
+  display: flex;
+  flex-direction: column;
+}
+
 code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: var(--accent); }
 
 /* ------------------------------------------------------------ topbar */
@@ -108,6 +119,12 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   grid-template-columns: 320px minmax(0, 1fr);
   gap: 20px; max-width: 1520px; margin: 0 auto;
   padding: 20px; align-items: start;
+  /* Липкий подвал: растягиваем .layout на свободную высоту экрана, чтобы
+     подвал (.siteFoot) оставался у нижнего края, а не всплывал к верху,
+     пока контент короток (при F5 — пока грузится профиль). align-content:
+     start держит строки сетки у верха, свободное место уходит вниз. */
+  flex: 1 0 auto;
+  align-content: start;
 }
 
 /* Панель «Данные рождения» нужна только на вкладке «Профиль». На остальных
