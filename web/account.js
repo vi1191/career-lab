@@ -94,6 +94,13 @@ function renderBlocked(state) {
   if (tabs) tabs.hidden = true;
   const layout = $(".layout");
   if (layout) layout.classList.remove("hide-sidebar", "cosmos-mode");
+  // Ранняя раскладка (early.js) прячет левую колонку, а здесь она нужна:
+  // при неподтверждённой почте код вводится как раз в ней, при закрытом
+  // тарифе он открывается под анкетой. boot() выходит на этом экране раньше
+  // загрузки анкет, поэтому paintSlim с загруженными данными не зовётся —
+  // раннюю раскладку снимаем здесь, иначе блок кодов остаётся спрятанным
+  // (регрессия после state.profiles = null: защита paintSlim его держала).
+  dropEarlyLayout();
   $$(".view").forEach((v) => v.classList.add("hidden"));
   screen.hidden = false;
   // При неподтверждённой почте нужен код — он в блоке кодов слева.
