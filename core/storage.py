@@ -161,7 +161,13 @@ def migrate_traits() -> int:
                     tests["learning"] = fixed
                     prof["tests"] = tests
                     changed = True
-            if prof.get("traits_v") != TRAITS_VERSION:
+            # Пересчёт нужен и при смене формулы черт, и когда в анкете
+            # неполное небо: анкеты до версии 4 хранили только Солнце, Луну,
+            # ASC и MC, и без планет оставалось колесо неба во вкладке
+            # «Профиль». traits_v при этом уже совпадал с TRAITS_VERSION,
+            # поэтому одной метки версии недостаточно — проверяем небо явно.
+            sky = prof.get("sky") or {}
+            if prof.get("traits_v") != TRAITS_VERSION or "mercury" not in sky:
                 prof = recompute_traits(prof)
                 changed = True
             if changed:

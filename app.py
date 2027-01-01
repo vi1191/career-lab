@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 from core import storage, portrait, tests as testbank, glossary, professions   # noqa: E402
 from core import typology                                              # noqa: E402
 from core import cache as memo                                        # noqa: E402
-from core.profile import build, CITIES, _default_profile, validate   # noqa: E402
+from core.profile import build, CITIES, _default_profile, validate, ensure_sky   # noqa: E402
 from core.place import datalist_cities, cities_by_country            # noqa: E402
 from core import countries                                          # noqa: E402
 from core import space, forecast, cosmos                          # noqa: E402
@@ -634,6 +634,10 @@ class Handler(BaseHTTPRequestHandler):
         prof = storage.load_profile(pid)
         if not prof:
             return None
+        # Небо старых анкет (сохранённых до появления 8 планет в celestial)
+        # досчитываем на лету: иначе звёздная карта остаётся без планет.
+        # Делается до readings/aspects — они строятся уже от полного неба.
+        prof["sky"] = ensure_sky(prof)
         # Выводы по слоям (матрица, небо, имя) досчитываются на лету: у анкет,
         # сохранённых до этого поля, их нет, а формулировки текста могут
         # поменяться. Расчёт детерминированный и дешёвый, зато одна дверь

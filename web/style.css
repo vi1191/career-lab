@@ -745,6 +745,15 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 }
 #view-profile { gap: 30px; }
 
+/* Вкладка «Профессии» — та же схема: общей рамки-карточки нет, контент
+   лежит прямо на звёздном фоне. Единственная «панель» — липкая строка
+   фильтров (.profSticky), она плавающая и стеклянная. */
+#view-professions .card {
+  background: transparent; border: none; box-shadow: none;
+  border-radius: 0; padding: 0;
+}
+#view-professions { gap: 26px; }
+
 .card > h3 {
   margin: 0 0 13px; font-size: 12px; text-transform: uppercase;
   letter-spacing: .1em; color: var(--muted);
@@ -1967,15 +1976,19 @@ label.check input[type="checkbox"] {
 
 /* Липкая панель поиска и выбора направления: список профессий длинный,
    и при прокрутке фильтры остаются под шапкой — не нужно возвращаться
-   наверх, чтобы сменить направление или вписать другое слово. Фон
-   карточки непрозрачный, чтобы строки списка уходили под панель, а не
-   просвечивали сквозь неё. Отрицательные поля растягивают панель на всю
-   ширину карточки (padding .card — 19px, на телефоне 14px). */
+   наверх, чтобы сменить направление или вписать другое слово. Вкладки
+   «Профессии» нет общей рамки, поэтому панель — плавающая и стеклянная:
+   полупрозрачный фон с размытием, строки списка уходят под неё и слегка
+   просвечивают, как под стеклом. */
 .profSticky {
   position: sticky; top: var(--topbar-h, 66px); z-index: 20;
-  margin: 12px -19px 0; padding: 10px 19px 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  margin: 12px 0 0; padding: 10px 14px 12px;
+  background: rgba(17, 26, 44, .82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .35);
 }
 .profSticky .profFilters { margin-top: 0; }
 .profSticky .profFamPick { margin-top: 8px; }
@@ -3288,8 +3301,8 @@ label.check input[type="checkbox"] {
   .helpTerm { width: 86px; }
   .modal { padding: 12px; }
   .card { padding: 14px; border-radius: 14px; }
-  /* У карточки на телефоне поля 14px — липкая панель тянется по ним. */
-  .profSticky { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
+  /* Липкая панель фильтров больше не тянулась по полям карточки: у
+     вкладки «Профессии» общей рамки нет, панель — плавающая (см. выше). */
 
   /* Панель владельца на телефоне — на всю ширину, иначе 340 px не влезают
      между краем экрана и шапкой. */

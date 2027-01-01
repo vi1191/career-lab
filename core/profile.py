@@ -123,6 +123,34 @@ def _default_profile() -> dict:
     }
 
 
+def ensure_sky(prof: dict) -> dict:
+    """Небо старой анкеты: если в нём нет планет — пересчитать из данных рождения.
+
+    Анкеты, сохранённые до того, как в ``celestial`` появились 8 планет
+    (коммит от 22.12.2026), имеют небо только с Солнцем, Луной, ASC и MC —
+    звёздная карта во вкладке «Профиль» остаётся без планет, и человек видит
+    «пропавшие» светила. Пересчёт детерминированный: результат тот же, что
+    если бы анкета была создана сейчас, поэтому его безопасно сделать на
+    лету, не трогая сохранённые данные. Если небо уже полное или анкеты
+    не хватает для расчёта — возвращаем его как есть.
+    """
+    sky = prof.get("sky") or {}
+    if "mercury" in sky and "pluto" in sky:
+        return sky
+    b = prof.get("birth") or {}
+    try:
+        d = date.fromisoformat(b.get("date") or "")
+        hh, mm = _parse_time(b.get("time") or "")
+        return celestial(d, hh, mm,
+                         float(b.get("utc") or 0),
+                         float(b.get("lat") or 0),
+                         float(b.get("lon") or 0))
+    except (ValueError, TypeError, KeyError):
+        # Кривая дата/время/координаты в старой анкете — небо не трогаем,
+        # лучше показать частичную карту, чем уронить выдачу профиля.
+        return sky
+
+
 def build(data: dict) -> dict:
     """Build a full profile card from raw input data.
 
@@ -292,6 +320,13 @@ def recompute_traits(prof: dict) -> dict:
             "agreement": a["agreement"]} for a in axes_for_top[:5]]
 
     out = dict(prof)
+    # Починенное небо обязательно записывается обратно. Раньше здесь его не
+    # было: анкеты до версии 4 хранили небо из четырёх точек, пересчёт ниже
+    # собирал полную карту (12 точек) и считал по ней черты, но в анкету
+    # уходило старое поле sky. Черты были верными, а колесо неба во вкладке
+    # «Профиль» читает p.sky и оставалось без планет — и потому что traits_v
+    # уже совпадал с TRAITS_VERSION, повторная миграция это поле не чинила.
+    out["sky"] = sky
     out["traits_base"] = traits_base
     out["traits"] = traits
     out["traits_v"] = TRAITS_VERSION
