@@ -5,7 +5,7 @@ import json
 import os
 from datetime import date, datetime
 
-from core.birth import matrix_of_destiny, celestial, ascendant_sensitivity, chinese, arcana
+from core.birth import matrix_of_destiny, celestial, ascendant_sensitivity, chinese, arcana, aspects
 from core.name import build as name_build, detect_gender
 from core.traits import build_traits, TRAITS_VERSION
 from core.place import CITIES, resolve, historical_utc
@@ -213,6 +213,10 @@ def build(data: dict) -> dict:
         },
         "matrix": {"raw": mat, "labels": mat_labels},
         "sky": sky,
+        # Аспекты между точками карты (Солнце, Луна, ASC, MC + 8 планет):
+        # их рисует звёздная карта неба рождения во вкладке «Профиль».
+        # Считаются той же функцией, что и оси с условиями работы.
+        "aspects": aspects(sky),
         "sky_sensitivity": sky_sens,
         "chinese": ch,
         "name": nm,

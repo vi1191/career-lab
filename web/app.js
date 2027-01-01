@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -373,6 +373,416 @@ const LAYER_GROUP = {
   "bigfive": "Big Five", "riasec": "RIASEC", "learning": "обучаемость",
 };
 
+// ------------------------------------------------- звёздная карта рождения
+//
+// Вместо абстрактной солнечной системы герой «Профиля» показывает собственное
+// небо человека: положения Солнца, Луны, ASC, MC и восьми планет в момент
+// рождения (p.sky — та же натальная карта, что и в расчёте). Кольцо зодиака
+// поделено на 12 знаков, планеты стоят по эклиптической долготе (знак +
+// градус), линии аспектов соединяют точки карты (p.aspects — считает
+// core.birth.aspects, второй таблицы углов у фронта нет), тонкая линия
+// горизонта — ASC и точку «я восхожу». Разметки домов на кольце нет: карта
+// должна читаться за секунду, смыслы домов даёт карточка планеты. Ниже карты
+// — машина времени (ensureSkyFrames и wireTimeMachine): ползунок ведёт небо
+// от рождения до сегодня. Звёздный фон детерминированный: сид — дата и место
+// рождения, один человек всегда видит одно и то же небо.
+
+// Геометрия карты (viewBox 380×380): центр, внешнее кольцо зодиака, внутреннее
+// кольцо домов и радиус орбиты планет. Общая у birthWheelHtml (рисование) и
+// applySkyPose (машина времени неба переставляет точки на той же геометрии).
+const BW_C = 190, BW_R = 176, BW_RIN = 148, BW_RP = 108;
+
+// Знаки зодиака: имя, glyph, цвет — декоративная таблица (смысл знаков живёт
+// в core/symbols.py и глоссарии, здесь только рисование).
+const ZODIAC_WHEEL = [
+  ["Овен", "♈", "#ff8a5c"], ["Телец", "♉", "#7dd3a0"], ["Близнецы", "♊", "#7dd3fc"],
+  ["Рак", "♋", "#60a5fa"], ["Лев", "♌", "#fb923c"], ["Дева", "♍", "#86efac"],
+  ["Весы", "♎", "#a5b4fc"], ["Скорпион", "♏", "#818cf8"], ["Стрелец", "♐", "#fbbf24"],
+  ["Козерог", "♑", "#94a3b8"], ["Водолей", "♒", "#67e8f9"], ["Рыбы", "♓", "#93c5fd"],
+];
+
+// Точки карты: подпись, glyph, цвет, радиус маркера. У ASC и MC маркер —
+// ромб без glyph, подпись выносится наружу.
+const SKY_POINTS = {
+  sun: { ru: "Солнце", glyph: "☉", color: "#fbbf24", r: 12 },
+  moon: { ru: "Луна", glyph: "☽", color: "#e2e8f0", r: 12 },
+  asc: { ru: "Асцендент", glyph: "ASC", color: "#34d399", r: 0 },
+  mc: { ru: "Середина неба", glyph: "MC", color: "#a78bfa", r: 0 },
+  mercury: { ru: "Меркурий", glyph: "☿", color: "#cbd5e1", r: 8.5 },
+  venus: { ru: "Венера", glyph: "♀", color: "#fde68a", r: 8.5 },
+  mars: { ru: "Марс", glyph: "♂", color: "#f87171", r: 8.5 },
+  jupiter: { ru: "Юпитер", glyph: "♃", color: "#fdba74", r: 9.5 },
+  saturn: { ru: "Сатурн", glyph: "♄", color: "#fde047", r: 9.5 },
+  uranus: { ru: "Уран", glyph: "♅", color: "#a78bfa", r: 8.5 },
+  neptune: { ru: "Нептун", glyph: "♆", color: "#67e8f9", r: 8.5 },
+  pluto: { ru: "Плутон", glyph: "♇", color: "#94a3b8", r: 8 },
+};
+
+// Символы планет шрифтом рисуются по-разному (☽ и ♄ в некоторых шрифтах
+// выглядят как «кружок» и «стрелка»): в SVG каждый glyph заворачиваем в
+// <text> с шрифтовым стеком, где glyph-символы гарантированы (Segoe UI
+// Symbol на Windows, Noto Sans Symbols на Linux/Android).
+const GLYPH_FONT = "'Segoe UI Symbol','Noto Sans Symbols','Noto Sans Symbols 2',sans-serif";
+
+// Порядок рисования: сначала Солнце и Луна (они главные), потом ASC и MC,
+// затем планеты — «сборка неба» идёт от главного к частному.
+const SKY_ORDER = ["sun", "moon", "asc", "mc", "mercury", "venus", "mars",
+  "jupiter", "saturn", "uranus", "neptune", "pluto"];
+
+// Фаза Луны → glyph в центре карты. Имена приходят из core.birth.moon_phase_name,
+// glyph — только украшение.
+const PHASE_GLYPHS = {
+  "Новолуние": "🌑", "Молодая растущая": "🌒", "Первая четверть": "🌓",
+  "Растущая": "🌔", "Полнолуние": "🌕", "Убывающая": "🌖",
+  "Последняя четверть": "🌗", "Старая убывающая": "🌘",
+};
+
+// Короткие подписи домов — украшение карты и карточки; веса и смысл домов
+// для расчёта живут в core/work_conditions.py (HOUSE_WEIGHTS), здесь своего
+// набора смыслов расчёта нет.
+const HOUSE_LABELS = {
+  1: "образ", 2: "деньги", 3: "общение", 4: "дом", 5: "творчество",
+  6: "работа", 7: "партнёры", 8: "кризисы", 9: "обучение", 10: "карьера",
+  11: "команды", 12: "уединение",
+};
+
+// Что значит дом, где стоит планета: одна строка для карточки. Формулировки
+// те же, что у HOUSE_WEIGHTS в core/work_conditions.py (там это числа для
+// расчёта, здесь — слова для чтения).
+const HOUSE_MEANINGS = {
+  1: "как тебя видят другие: образ и темп",
+  2: "деньги и свои ресурсы: что ты умеешь зарабатывать",
+  3: "общение и короткие поездки: слово и учёба",
+  4: "дом и корни: тыл, семья, внутренняя опора",
+  5: "творчество и игра: то, что делаешь ради удовольствия",
+  6: "работа и режим: ежедневное дело и порядок",
+  7: "партнёры и клиенты: договоры и отношения",
+  8: "кризисы и чужие ресурсы: риск и большие перемены",
+  9: "обучение и смысл: дальние страны, другие культуры и картина мира",
+  10: "карьера и статус: позиция, которую видят другие",
+  11: "команды и планы: сообщество, друзья, проекты",
+  12: "уединение: закрытая работа и восстановление",
+};
+
+// Номер whole-sign дома точки карты: ((долгота − долгота ASC) // 30) + 1 —
+// то же правило, что в core/work_conditions._house_of.
+function houseOf(p, key) {
+  const sky = p.sky || {};
+  const s = sky[key], asc = sky.asc;
+  if (!s || !asc) return null;
+  const idx = {};
+  ZODIAC_WHEEL.forEach(([n], i) => { idx[n] = i; });
+  if (idx[s.sign] === undefined || idx[asc.sign] === undefined) return null;
+  const lon = idx[s.sign] * 30 + (s.degree || 0);
+  return Math.floor(((lon - idx[asc.sign] * 30) % 360) / 30) + 1;
+}
+
+// Паспорт смысла (планеты, фазы Луны) грузится один раз на страницу:
+// источник один — core/symbols.py, endpoint /api/symbols.
+async function ensureSymbols() {
+  if (!state.symbols) {
+    try { state.symbols = await api.get("/api/symbols"); }
+    catch (e) { state.symbols = {}; }
+  }
+  return state.symbols;
+}
+
+// Карточка точки карты: что за планета, в каком знаке и доме, какие аспекты
+// строит. Смыслы берутся из /api/symbols и глоссария — второго набора фраз
+// у фронта нет.
+async function showWheelCard(p, key, card) {
+  if (!card) return;
+  const sky = p.sky || {};
+  const s = sky[key] || {};
+  const meta = SKY_POINTS[key] || { ru: key, color: "#94a3b8" };
+  const h = houseOf(p, key);
+  const sym = await ensureSymbols();
+  const pl = (sym.planets || {})[key];
+  const gl = (state.glossary || {}).sky || {};
+  const meaning = pl ? pl.meaning : gl[key];
+  const asps = (p.aspects || [])
+    .filter((a) => a.a === key || a.b === key)
+    .map((a) => {
+      const other = SKY_POINTS[a.a === key ? a.b : a.a] || { ru: a.b };
+      const col = a.kind === "tension" ? "#f87171" : "#38bdf8";
+      const word = a.kind === "tension" ? "напряжение" : "гармония";
+      return `<span style="color:${col}">${esc(a.name)} ` +
+        `${esc(other.ru)} · ${word}</span>`;
+    }).join(", ");
+  card.innerHTML =
+    `<button type="button" class="bwClose" aria-label="Закрыть"` +
+    ` title="Закрыть (или клик по той же планетой ещё раз)">×</button>` +
+    `<h4 style="color:${meta.color}">${esc(meta.ru)}` +
+    `${s.retro ? " · ретроградная" : ""} — ${esc(String(s.sign || ""))}` +
+    ` ${s.degree || 0}°</h4>` +
+    (h ? `<div class="muted">Дом ${h} · ${esc(HOUSE_MEANINGS[h] || "")}` +
+      `${key === "asc" ? " · с этого дома начинается карта" : ""}</div>` : "") +
+    (meaning ? `<div style="margin-top:4px">${esc(meaning)}</div>` : "") +
+    (pl && pl.why
+      ? `<div class="muted" style="margin-top:2px">Почему: ${esc(pl.why)}</div>`
+      : "") +
+    (asps ? `<div style="margin-top:6px">${asps}</div>` : "");
+  card.hidden = false;
+}
+
+// Переход к небу героя из других блоков страницы («Небо» в слоях, клики по
+// планетам в прогнозе): плавно прокрутить к герою и вспышкой показать, о чём
+// речь. Флейш перезапускается принудительным reflow, иначе повторный клик
+// во время анимации её не перезапустит.
+function gotoWheel() {
+  const hero = document.querySelector(".hero");
+  if (hero) hero.scrollIntoView({ behavior: "smooth", block: "start" });
+  const wheel = document.querySelector(".heroWheel .birthWheel");
+  if (!wheel) return;
+  wheel.classList.remove("flash");
+  void wheel.getBoundingClientRect();
+  wheel.classList.add("flash");
+  setTimeout(() => wheel.classList.remove("flash"), 1800);
+}
+
+// Формы названий планет в тексте прогноза (именительный и творительный падеж
+// — core/forecast.py вставляет их в шаблоны в обеих формах). Кликабельная
+// ссылка ведёт к карте рождения: планета в прогнозе и планета на карте —
+// одно и то же тело, человек должен мочь перейти от одного к другому.
+// Границы слова прописаны явно: \b в JS работает только по ASCII, и для
+// кириллицы он не сработал бы ни с пробелом, ни с дефисом.
+const PLANET_FORMS = [
+  ["sun", "солнц(?:е|а|у|ем)"],
+  ["moon", "лун(?:а|ы|у|е|ой)"],
+  ["mercury", "меркури(?:й|я|ю|ем)"],
+  ["venus", "венер(?:а|ы|е|ой)"],
+  ["mars", "марс(?:а|у|ом)?"],
+  ["jupiter", "юпитер(?:а|у|ом)?"],
+  ["saturn", "сатурн(?:а|у|ом)?"],
+  ["uranus", "уран(?:а|у|ом)?"],
+  ["neptune", "нептун(?:а|у|ом)?"],
+  ["pluto", "плутон(?:а|у|ом)?"],
+];
+
+// Текст (уже экранированный) -> текст с кликабельными планетами. Ссылки
+// не вкладываем внутрь уже размеченных span'ов: применяем один раз к
+// каждому полю прогноза, поэтому пересечений разметки не возникает.
+function planetLink(escaped) {
+  let out = escaped;
+  for (const [key, body] of PLANET_FORMS) {
+    const re = new RegExp(
+      "(^|[^А-Яа-яЁёA-Za-z])(" + body + ")(?=[^А-Яа-яЁёA-Za-z]|$)", "gi");
+    out = out.replace(re, (_m, pre, word) =>
+      pre + `<span class="fcPlanet" data-key="${key}"` +
+      ` title="Показать на карте рождения">${word}</span>`);
+  }
+  return out;
+}
+
+function birthWheelHtml(p) {
+  const sky = p.sky || {};
+  const b = p.birth || {};
+  const C = BW_C, R = BW_R, RIN = BW_RIN, RP = BW_RP;
+  const signIdx = {};
+  ZODIAC_WHEEL.forEach(([name], i) => { signIdx[name] = i; });
+  // 0° Овна — сверху, долгота растёт по часовой стрелке.
+  const pos = (lon, r) => {
+    const a = (lon - 90) * Math.PI / 180;
+    return [C + r * Math.cos(a), C + r * Math.sin(a)];
+  };
+  const lonOf = (k) => {
+    const s = sky[k];
+    if (!s) return null;
+    const i = signIdx[s.sign];
+    if (i === undefined) return null;
+    return i * 30 + (s.degree || 0);
+  };
+
+  // Детерминированный звёздный фон: сид — дата и место рождения.
+  let seed = 0;
+  const seedStr = (b.date || "") + "|" + (b.place || "");
+  for (let i = 0; i < seedStr.length; i++) {
+    seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+  }
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let stars = "";
+  for (let i = 0; i < 42; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const rad = 24 + Math.sqrt(rnd()) * 118;
+    const x = C + rad * Math.cos(ang), y = C + rad * Math.sin(ang);
+    const tw = i % 4 === 0
+      ? ` class="tw" style="animation-delay:${(rnd() * 4).toFixed(1)}s"` : "";
+    stars += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"` +
+      ` r="${(0.5 + rnd() * 1.1).toFixed(1)}" fill="#cbd5e1"` +
+      ` opacity="${(0.12 + rnd() * 0.4).toFixed(2)}"${tw}/>`;
+  }
+
+  // Горизонт: одна линия через центр от ASC до противоположной точки —
+  // плоскость «восходящего». Вместо двенадцати делений домов и номеров
+  // карта тише и понятнее; смыслы домов, где стоят планеты, даёт карточка
+  // планеты (HOUSE_MEANINGS), а не разметка на кольце.
+  let horizon = "";
+  const ascLon = lonOf("asc");
+  if (ascLon !== null) {
+    const [hx1, hy1] = pos(ascLon, RIN);
+    const [hx2, hy2] = pos(ascLon + 180, RIN);
+    horizon = `<line class="bw-horizon" x1="${hx1.toFixed(1)}" y1="${hy1.toFixed(1)}"` +
+      ` x2="${hx2.toFixed(1)}" y2="${hy2.toFixed(1)}"` +
+      ` stroke="rgba(148,163,184,.2)" stroke-width="1">` +
+      `<title>Линия горизонта: ASC — точка «я восхожу»</title></line>`;
+  }
+
+  // Кольцо зодиака: деления на знаки, glyph каждого знака его цветом.
+  // Поверх кольца — невидимый сектор на каждый знак (.bw-zodHit): наведение
+  // подсвечивает glyph знака (проводка в renderHero), кольцо отзывается на
+  // курсор, не требуя точного попадания в маленький glyph.
+  let zod = "";
+  ZODIAC_WHEEL.forEach(([name, sym, color], i) => {
+    const a0 = (i * 30 - 90) * Math.PI / 180;
+    zod += `<line x1="${(C + RIN * Math.cos(a0)).toFixed(1)}"` +
+      ` y1="${(C + RIN * Math.sin(a0)).toFixed(1)}"` +
+      ` x2="${(C + R * Math.cos(a0)).toFixed(1)}"` +
+      ` y2="${(C + R * Math.sin(a0)).toFixed(1)}"` +
+      ` stroke="rgba(148,163,184,.3)" stroke-width="1"/>`;
+    const am = ((i * 30 + 15) - 90) * Math.PI / 180;
+    const rm = (RIN + R) / 2;
+    zod += `<text class="bw-zodSign" data-sign="${esc(name)}"` +
+      ` x="${(C + rm * Math.cos(am)).toFixed(1)}"` +
+      ` y="${(C + rm * Math.sin(am)).toFixed(1)}" text-anchor="middle"` +
+      ` dominant-baseline="central" font-size="15" font-family="${GLYPH_FONT}"` +
+      ` fill="${color}" style="--sign-color: ${color}">${sym}<title>${esc(name)}</title></text>`;
+    const a1 = ((i + 1) * 30 - 90) * Math.PI / 180;
+    zod += `<path class="bw-zodHit" data-sign="${esc(name)}" fill="transparent"` +
+      ` pointer-events="all"` +
+      ` d="M${(C + RIN * Math.cos(a0)).toFixed(1)},${(C + RIN * Math.sin(a0)).toFixed(1)}` +
+      ` L${(C + R * Math.cos(a0)).toFixed(1)},${(C + R * Math.sin(a0)).toFixed(1)}` +
+      ` A${R},${R} 0 0 1 ${(C + R * Math.cos(a1)).toFixed(1)},${(C + R * Math.sin(a1)).toFixed(1)}` +
+      ` L${(C + RIN * Math.cos(a1)).toFixed(1)},${(C + RIN * Math.sin(a1)).toFixed(1)}` +
+      ` A${RIN},${RIN} 0 0 0 ${(C + RIN * Math.cos(a0)).toFixed(1)},${(C + RIN * Math.sin(a0)).toFixed(1)} Z">` +
+      `<title>${esc(name)}</title></path>`;
+  });
+
+  // Линии аспектов: напряжение — тёплым, гармония — холодным. Соединения
+  // (blend) не рисуем: точки стоят в одном месте, линия была бы нулевой.
+  const pts = {};
+  SKY_ORDER.forEach((k) => { const lon = lonOf(k); if (lon !== null) pts[k] = lon; });
+  let asp = "";
+  (p.aspects || []).forEach((a, i) => {
+    if (a.kind === "blend") return;
+    const la = pts[a.a], lb = pts[a.b];
+    if (la === undefined || lb === undefined) return;
+    const [x1, y1] = pos(la, RP), [x2, y2] = pos(lb, RP);
+    const col = a.kind === "tension" ? "rgba(248,113,113,.4)"
+      : "rgba(56,189,248,.4)";
+    const ma = SKY_POINTS[a.a], mb = SKY_POINTS[a.b];
+    asp += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}"` +
+      ` x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}"` +
+      ` stroke-width="1" pathLength="1"` +
+      ` data-a="${esc(a.a)}" data-b="${esc(a.b)}"` +
+      ` style="animation-delay:${(0.5 + i * 0.06).toFixed(2)}s"` +
+      `><title>${esc((ma && ma.ru) || a.a)} — ${esc((mb && mb.ru) || a.b)}:` +
+      ` ${esc(a.name)}</title></line>`;
+  });
+
+  // Маркеры точек: Солнце и Луна — крупные кружки с подписью, ASC и MC —
+  // ромбы с вынесенной подписью, планеты — кружки с glyph (подробности в
+  // подсказке: знак, градус, ретроградность).
+  let marks = "";
+  SKY_ORDER.forEach((k, i) => {
+    const lon = lonOf(k);
+    if (lon === null) return;
+    const meta = SKY_POINTS[k];
+    const s = sky[k] || {};
+    const [x, y] = pos(lon, RP);
+    const delay = (0.35 + i * 0.07).toFixed(2);
+    const title = `${meta.ru} — ${esc(String(s.sign || ""))},` +
+      ` ${s.degree || 0}°` + (s.retro ? " · ретроградная" : "");
+    if (k === "asc" || k === "mc") {
+      const [lx, ly] = pos(lon, RP + 21);
+      marks += `<g class="bw-pt" data-key="${k}" style="animation-delay:${delay}s">` +
+        `<title>${title}</title>` +
+        `<rect x="${(x - 6).toFixed(1)}" y="${(y - 6).toFixed(1)}"` +
+        ` width="12" height="12" rx="2"` +
+        ` transform="rotate(45 ${x.toFixed(1)} ${y.toFixed(1)})"` +
+        ` fill="#0b1220" stroke="${meta.color}" stroke-width="1.5"/>` +
+        `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle"` +
+        ` dominant-baseline="central" font-size="10" font-weight="700"` +
+        ` fill="${meta.color}">${meta.glyph}</text></g>`;
+      return;
+    }
+    const big = meta.r >= 12;
+    const [lx, ly] = pos(lon, RP + (big ? 24 : 0));
+    marks += `<g class="bw-pt" data-key="${k}" style="animation-delay:${delay}s">` +
+      `<title>${title}</title>` +
+      (big
+        ? `<circle class="bw-halo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"` +
+          ` r="${meta.r + 5}" fill="none" stroke="${meta.color}" stroke-width="1.5"/>`
+        : "") +
+      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${meta.r}"` +
+      ` fill="#0b1220" stroke="${meta.color}" stroke-width="1.5"/>` +
+      `<text class="bw-glyph" x="${x.toFixed(1)}" y="${y.toFixed(1)}"` +
+        ` text-anchor="middle"` +
+        ` dominant-baseline="central" font-size="${meta.r + 1}"` +
+        ` font-family="${GLYPH_FONT}" fill="${meta.color}">${meta.glyph}` +
+        // ℞ есть у каждой планеты, но виден только у ретроградной:
+        // машина времени неба перерисовывает положение, не пересоздавая разметку.
+        `<tspan class="bw-retro" font-size="7" dy="-4"` +
+        ` opacity="${s.retro ? 1 : 0}">℞</tspan></text>` +
+      (big
+        ? `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}"` +
+          ` text-anchor="middle" font-size="10" font-weight="700"` +
+          ` fill="${meta.color}">${meta.ru}</text>`
+        : "") +
+      `</g>`;
+  });
+
+  // Центр: свечение и фаза Луны — личная деталь неба, которую видно сразу.
+  // Подпись «фаза Луны» нужна: без неё центр читается как ещё одна планета
+  // и путается с точкой Луны на кольце.
+  const phase = sky.phase || "";
+  const pg = PHASE_GLYPHS[phase] || "🌙";
+  const center =
+    `<circle cx="${C}" cy="${C}" r="86" fill="url(#bwGlow)"/>` +
+    `<g class="bw-center">` +
+    `<text x="${C}" y="${C - 36}" text-anchor="middle"` +
+    ` font-size="8" letter-spacing="1.5" fill="#64748b">ФАЗА ЛУНЫ</text>` +
+    `<text class="bw-phase-glyph" x="${C}" y="${C - 8}" text-anchor="middle"` +
+    ` dominant-baseline="central"` +
+    ` font-size="30">${pg}<title>Фаза Луны: ${esc(phase)}</title></text>` +
+    `<text class="bw-phase-name" x="${C}" y="${C + 20}" text-anchor="middle"` +
+    ` font-size="9.5" fill="#94a3b8">${esc(phase)}</text>` +
+    `</g>`;
+
+  const cap = `Небо над ${esc(b.place || "местом рождения")}` +
+    ` в момент рождения — знак и градус каждой точки`;
+  // Метеоры: редкие вспышки по небу, позиции фиксированы (детерминизм).
+  // Внешний g задаёт точку старта, внутренний — летит (CSS-анимация).
+  const meteors =
+    `<g transform="translate(74,54)"><g class="bw-meteor m1">` +
+    `<line x1="0" y1="0" x2="-16" y2="-12"` +
+    ` stroke="rgba(226,232,240,.6)" stroke-width="1"/>` +
+    `<circle r="1.4" fill="#fff"/></g></g>` +
+    `<g transform="translate(268,238)"><g class="bw-meteor m2">` +
+    `<line x1="0" y1="0" x2="-14" y2="-11"` +
+    ` stroke="rgba(226,232,240,.5)" stroke-width="1"/>` +
+    `<circle r="1.2" fill="#fff"/></g></g>`;
+  return `<svg class="birthWheel" viewBox="0 0 380 380">` +
+    `<defs><radialGradient id="bwGlow">` +
+    `<stop offset="0%" stop-color="rgba(56,189,248,.16)"/>` +
+    `<stop offset="60%" stop-color="rgba(56,189,248,.05)"/>` +
+    `<stop offset="100%" stop-color="rgba(56,189,248,0)"/>` +
+    `</radialGradient></defs>` +
+    `<circle cx="${C}" cy="${C}" r="${R}" fill="rgba(8,13,26,.55)"` +
+    ` stroke="rgba(148,163,184,.28)" stroke-width="1"/>` +
+    `<g class="bw-stars">${stars}</g>` +
+    horizon +
+    center +
+    `<g class="bw-aspects">${asp}</g>` +
+    `<g class="bw-zod">${zod}</g>` +
+    `<g class="bw-marks">${marks}</g>` +
+    `<g class="bw-meteors">${meteors}</g>` +
+    `</svg><div class="bw-cap">${cap}</div>` +
+    `<div class="bw-card" hidden></div>`;
+}
+
 function renderHero(p) {
   const el = card("", null);
   el.classList.add("hero");
@@ -393,21 +803,13 @@ function renderHero(p) {
   const gauge = document.createElement("div");
   gauge.className = "gauge";
   // Подпись под кружком: число само по себе читается только с подсказкой.
-  // Пороги — интерпретация agreement: ≥80 слои подтверждают друг друга,
-  // 60–79 в основном согласованы, ниже — описывают по-разному.
-  const conf = p.confidence;
-  const confNote = conf >= 80 ? "данные подтверждают друг друга"
-    : conf >= 60 ? "слои в основном согласованы"
-    : "слои описывают вас по-разному";
+  // Фраза «данные подтверждают друг друга» убрана по решению владельца —
+  // кружок с числом и подсказка при наведении говорят этого достаточно.
   gauge.innerHTML =
     `<div class="gauge-ring has-tip" style="--p:${p.confidence}"` +
     `${tip("Согласованность слоёв", g("misc", "consistency"))}>` +
     `<span>${p.confidence}</span></div>
      <div class="gauge-cap">согласованность<br>слоёв данных</div>`;
-  const note = document.createElement("div");
-  note.className = "gauge-note";
-  note.textContent = confNote;
-  gauge.appendChild(note);
   el.appendChild(gauge);
 
   // Полоска «высокая согласованность — данные подтверждают друг друга»
@@ -415,28 +817,486 @@ function renderHero(p) {
   // Чипы осей убраны раньше: сильные черты уже показаны блоком
   // «Что у тебя сильнее всего» ниже.
 
-  // Солнечная система справа: анимация планет живёт только на двух местах —
-  // страница регистрации (гость) и вкладка «Профиль» после регистрации.
-  // Тот же блок, что в гостевом герое (guestSolarHtml в account.js).
+  // Справа — звёздная карта неба в момент рождения: не абстрактная
+  // солнечная система, а собственное небо человека — положения Солнца, Луны,
+  // ASC, MC и восьми планет (p.sky). Общая солнечная система осталась только
+  // на странице регистрации (гость). Ниже карты — машина времени: ползунок
+  // «от рождения до сегодня» (wireTimeMachine).
   const solar = document.createElement("div");
-  solar.className = "heroSolar";
-  solar.setAttribute("aria-hidden", "true");
-  solar.innerHTML = window.guestSolarHtml ? window.guestSolarHtml() : "";
+  solar.className = "heroWheel";
+  solar.innerHTML = birthWheelHtml(p) + timeMachineHtml(p);
   el.appendChild(solar);
 
-  // Анимация орбит останавливается, когда герой ушёл из вида: на длинной
-  // странице (черты, слои, прогноз) он не виден, а кадры Continue идти.
-  // Наблюдатель ставится один раз на блок; класс .paused гасит CSS-анимации.
+  // Анимация собирается и живёт, пока герой в виде: на длинной странице
+  // (черты, слои, прогноз) он не виден, а кадры Continue идти. Наблюдатель
+  // ставится один раз на блок; класс .paused гасит CSS-анимации.
   if ("IntersectionObserver" in window) {
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        solar.querySelector(".guestSolar")
+        solar.querySelector(".birthWheel")
           .classList.toggle("paused", !e.isIntersecting);
       }
     }, { threshold: 0 });
     io.observe(solar);
   }
+
+  // Карта живая: наклон следует за курсором (глубина без 3D-движка),
+  // наведение на планету подсвечивает её аспекты, клик открывает карточку
+  // смысла. Кнопки перехода в 3D-сцену на карте нет: она уводила человека
+  // от главного — собственное небо рождения — ко второму экрану.
+  const wheel = solar.querySelector(".birthWheel");
+  const reduce = window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduce) {
+    solar.addEventListener("mousemove", (e) => {
+      const r = solar.getBoundingClientRect();
+      const dx = (e.clientX - r.left) / r.width - 0.5;
+      const dy = (e.clientY - r.top) / r.height - 0.5;
+      wheel.style.setProperty("--ry", (dx * 7).toFixed(2) + "deg");
+      wheel.style.setProperty("--rx", (-dy * 7).toFixed(2) + "deg");
+    });
+    solar.addEventListener("mouseleave", () => {
+      wheel.style.setProperty("--rx", "0deg");
+      wheel.style.setProperty("--ry", "0deg");
+    });
+  }
+  // Кольцо зодиака отзывается на курсор: сектор под курсором подсвечивает
+  // свой glyph знака (класс .hot), точного попадания в маленький glyph не нужно.
+  const zodHot = (sign, on) => {
+    const t = solar.querySelector('.bw-zodSign[data-sign="' + sign + '"]');
+    if (t) t.classList.toggle("hot", on);
+  };
+  solar.addEventListener("mouseover", (e) => {
+    const g = e.target.closest && e.target.closest(".bw-pt");
+    if (g) {
+      wheel.classList.add("focus");
+      solar.querySelectorAll(
+        '.bw-aspects line[data-a="' + g.dataset.key + '"],' +
+        '.bw-aspects line[data-b="' + g.dataset.key + '"]')
+        .forEach((l) => l.classList.add("hot"));
+      return;
+    }
+    const hit = e.target.closest && e.target.closest(".bw-zodHit");
+    if (hit) zodHot(hit.dataset.sign, true);
+  });
+  solar.addEventListener("mouseout", (e) => {
+    const g = e.target.closest && e.target.closest(".bw-pt");
+    if (g) {
+      wheel.classList.remove("focus");
+      solar.querySelectorAll(".bw-aspects line.hot")
+        .forEach((l) => l.classList.remove("hot"));
+    }
+    const hit = e.target.closest && e.target.closest(".bw-zodHit");
+    if (hit) zodHot(hit.dataset.sign, false);
+  });
+  // Карточка смысла: клик по планете открывает её, повторный клик по той же
+  // планете и крестик — закрывают. Карточка живёт внутри solar, поэтому
+  // клики по .bwClose ловятся здесь же.
+  const cardEl = solar.querySelector(".bw-card");
+  solar.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".bwClose")) {
+      cardEl.hidden = true;
+      cardEl.dataset.key = "";
+      return;
+    }
+    const g = e.target.closest && e.target.closest(".bw-pt");
+    if (!g) return;
+    const key = g.dataset.key;
+    if (!cardEl.hidden && cardEl.dataset.key === key) {
+      cardEl.hidden = true;
+      cardEl.dataset.key = "";
+      return;
+    }
+    showWheelCard(p, key, cardEl);
+    cardEl.dataset.key = key;
+  });
+  wireTimeMachine(p, solar);
   return el;
+}
+
+// ------------------------------------------------- машина времени неба
+//
+// «Вау» без усложнения первого экрана: один ползунок под картой ведёт небо
+// от рождения до сегодня. Кадры берутся из /api/profiles/<id>/space (те же
+// настоящие эфемериды, что и у вкладки «Космос»), кадр 0 — натальное небо
+// само (p.sky, запрос не нужен). Положения между кадрами интерполируются
+// вдоль движения, фаза Луны в центре течёт плавно. Аспекты принадлежат
+// карте рождения, поэтому при движении они гаснут.
+
+// Названия фаз Луны по секторам элонгации (по 45°) — те же границы и имена,
+// что в core.birth.moon_phase_name. Нужны, потому что при тащении ползунка
+// фаза интерполируется, а имя берётся из сектора.
+const PHASE_SECTORS = [
+  "Новолуние", "Молодая растущая", "Первая четверть", "Растущая",
+  "Полнолуние", "Убывающая", "Последняя четверть", "Старая убывающая",
+];
+
+const MONTHS_RU = [
+  "января", "февраля", "марта", "апреля", "мая", "июня",
+  "июля", "августа", "сентября", "октября", "ноября", "декабря",
+];
+
+const isoOfDate = (d) => d.getFullYear() + "-" +
+  String(d.getMonth() + 1).padStart(2, "0") + "-" +
+  String(d.getDate()).padStart(2, "0");
+
+function isoAddDays(iso, days) {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() + days);
+  return isoOfDate(d);
+}
+
+function ruDate(iso) {
+  const d = new Date(iso + "T00:00:00");
+  return d.getDate() + " " + MONTHS_RU[d.getMonth()] + " " + d.getFullYear();
+}
+
+// Натальное небо как поза: долготы всех 12 точек из p.sky (знак + градус).
+function birthPose(p) {
+  const signIdx = {};
+  ZODIAC_WHEEL.forEach(([n], i) => { signIdx[n] = i; });
+  const lons = {};
+  SKY_ORDER.forEach((k) => {
+    const s = (p.sky || {})[k];
+    if (!s || signIdx[s.sign] === undefined) return;
+    lons[k] = signIdx[s.sign] * 30 + (s.degree || 0);
+  });
+  return { lons, retro: {} };
+}
+
+// Ответ /api/profiles/<id>/space → поза: долготы планет и точек, признаки
+// ретро и скорости (°/сут, со знаком — ретро отрицательная). Фазу Луны
+// отсюда не берём: она считается из элонгации (Луна − Солнце), чтобы при
+// тащении ползунка фаза менялась плавно, а не прыгала.
+function scenePose(sc) {
+  const lons = {};
+  const retro = {};
+  const speed = {};
+  if (sc.sun && sc.sun.lon !== undefined) lons.sun = sc.sun.lon;
+  if (sc.moon && sc.moon.lon !== undefined) lons.moon = sc.moon.lon;
+  (sc.planets || []).forEach((pl) => {
+    lons[pl.key] = pl.lon;
+    retro[pl.key] = !!pl.retro;
+    if (pl.speed !== undefined && pl.speed !== null) speed[pl.key] = pl.speed;
+  });
+  const ang = sc.angles || {};
+  if (ang.asc) lons.asc = ang.asc.lon;
+  if (ang.mc) lons.mc = ang.mc.lon;
+  return { lons, retro, speed };
+}
+
+// Кэш ключевых кадров на профиль: кадр 0 — натальный (локальный), кадры
+// 1..n−1 — /space на равномерно расставленные даты до сегодня (~25 кадров).
+// Грузятся в фоне после отрисовки героя: ползунок готов сразу, положения
+// интерполируются по тем кадрам, что успели прийти.
+function ensureSkyFrames(p) {
+  const id = p.id || state.profileId;
+  if (!id) return Promise.resolve(null);
+  state.skyFrames = state.skyFrames || {};
+  let cache = state.skyFrames[id];
+  if (cache) return cache.promise || Promise.resolve(cache);
+  const b = p.birth || {};
+  const span = b.date
+    ? Math.round((Date.parse(isoOfDate(new Date())) - Date.parse(b.date)) / 86400000)
+    : 0;
+  cache = state.skyFrames[id] = {
+    span: span >= 7 ? span : 0,   // меньше недели вести нечего
+    dayOffsets: [0], poses: [birthPose(p)], ready: false,
+  };
+  if (!cache.span) return Promise.resolve(cache);
+  const step = Math.max(3, Math.round(span / 24));
+  const n = Math.min(25, Math.floor(span / step) + 1);
+  const offs = [];
+  for (let j = 1; j < n; j++) offs.push(Math.min(j * step, span));
+  offs[offs.length - 1] = span;   // последний кадр — сегодня
+  cache.promise = Promise.all(offs.map((off, j) => {
+    const idx = cache.poses.length;
+    cache.dayOffsets.push(off);
+    cache.poses.push(null);
+    return api.get("/api/profiles/" + id + "/space?date=" + isoAddDays(b.date, off))
+      .then((sc) => { cache.poses[idx] = scenePose(sc); })
+      .catch(() => {});   // кадр не пришёл — интерполяция его обойдёт
+  })).then(() => { cache.ready = true; return cache; });
+  return cache.promise;
+}
+
+// Средние скорости °/сут для тел, у которых сервер не отдаёт speed:
+// Солнце и Луна движутся почти равномерно, константы точны на порядок
+// лучше, чем нужно для плавной картинки. ASC и MC скорости не имеют —
+// для них остаётся дуга вперёд (они не бывает ретроградными).
+const AVG_SPEED = { sun: 0.9856, moon: 13.176 };
+
+// Положение неба на `days` дней от рождения: интерполяция между ближайшими
+// загруженными кадрами. Кадры стоят редко (шаг ~300 дней), а Луна за такой
+// шаг обегает небо 10 раз: без разбора «какую дугу прошли» планета либо
+// рисовала бы короткую дугу (Луна прилипала бы к Солнцу), либо — если
+// направление брать из флага ретро стартового кадра — перебегала бы
+// длинную дугу назад, когда за интервал сменила направление (симптом
+// «планета стоит, потом прыгает»). Дуга выбирается по скорости сервера:
+// из кандидатов, сравнимых с (b−a) по модулю 360, берётся ближайшая к
+// speed × интервал.
+function skyPoseAt(p, days) {
+  const base = birthPose(p);
+  const cache = (state.skyFrames || {})[p.id || state.profileId];
+  if (!cache || !cache.span || days <= 0) return base;
+  const offs = cache.dayOffsets, poses = cache.poses;
+  // Ищем два ближайших загруженных кадра вокруг `days` (не только «до» и
+  // «после» по индексам: кадры приходят вразнобой, и если lo/hi не нашлись,
+  // планета «зависала» на последнем загруженном кадре до прихода следующего).
+  let lo = -1, hi = -1;
+  for (let i = 0; i < poses.length; i++) {
+    if (!poses[i]) continue;
+    if (offs[i] <= days) lo = i;
+    if (offs[i] >= days && hi < 0) hi = i;
+  }
+  const A = poses[lo] || base;
+  if (hi < 0 || hi === lo) return A;
+  const B = poses[hi];
+  const span = Math.max(1, offs[hi] - offs[lo]);
+  const t = (days - offs[lo]) / span;
+  const lons = {};
+  const keys = new Set(Object.keys(A.lons).concat(Object.keys(B.lons)));
+  keys.forEach((k) => {
+    const a = A.lons[k], b = B.lons[k];
+    if (a === undefined || b === undefined) {
+      lons[k] = a !== undefined ? a : b;
+      return;
+    }
+    let d = (b - a + 360) % 360;   // дуга вперёд от a к b
+    const sp = (A.speed && A.speed[k] !== undefined) ? A.speed[k]
+      : (B.speed && B.speed[k] !== undefined) ? B.speed[k]
+      : AVG_SPEED[k];
+    if (sp !== undefined) {
+      // разворот дуги на целое число оборотов в сторону настоящей скорости
+      d += 360 * Math.round((sp * span - d) / 360);
+    }
+    lons[k] = (a + d * t + 720) % 360;
+  });
+  return { lons, retro: A.retro };
+}
+
+// Фаза Луны из позы: элонгация Луна − Солнце → сектор (имя + glyph).
+function phaseOf(pose) {
+  const e = (((pose.lons.moon - pose.lons.sun) % 360) + 360) % 360;
+  const name = PHASE_SECTORS[Math.floor(((e + 22.5) % 360) / 45)];
+  return { name, glyph: PHASE_GLYPHS[name] || "🌙" };
+}
+
+// Переставить все точки карты на новые долготы: кружки, ромбы ASC/MC,
+// подписи, знак ретро, линию горизонта и фазу Луны в центре. Геометрия —
+// та же, что у birthWheelHtml (BW_C / BW_RP / BW_RIN).
+function applySkyPose(solar, pose) {
+  const wheel = solar.querySelector(".birthWheel");
+  if (!wheel) return;
+  const pos = (lon, r) => {
+    const a = (lon - 90) * Math.PI / 180;
+    return [BW_C + r * Math.cos(a), BW_C + r * Math.sin(a)];
+  };
+  SKY_ORDER.forEach((k) => {
+    const lon = pose.lons[k];
+    if (lon === undefined || lon === null) return;
+    const g = wheel.querySelector('.bw-pt[data-key="' + k + '"]');
+    if (!g) return;
+    const meta = SKY_POINTS[k] || {};
+    const [x, y] = pos(lon, BW_RP);
+    g.querySelectorAll("circle").forEach((c) => {
+      c.setAttribute("cx", x.toFixed(1));
+      c.setAttribute("cy", y.toFixed(1));
+    });
+    const rect = g.querySelector("rect");
+    if (rect) {
+      rect.setAttribute("x", (x - 6).toFixed(1));
+      rect.setAttribute("y", (y - 6).toFixed(1));
+      rect.setAttribute("transform",
+        "rotate(45 " + x.toFixed(1) + " " + y.toFixed(1) + ")");
+    }
+    if (k === "asc" || k === "mc") {
+      // ромб на точке, подпись вынесена наружу
+      const [lx, ly] = pos(lon, BW_RP + 21);
+      const t = g.querySelector("text");
+      if (t) {
+        t.setAttribute("x", lx.toFixed(1));
+        t.setAttribute("y", ly.toFixed(1));
+      }
+      return;
+    }
+    const texts = g.querySelectorAll("text");
+    if (texts[0]) {
+      texts[0].setAttribute("x", x.toFixed(1));
+      texts[0].setAttribute("y", y.toFixed(1));
+    }
+    const retro = g.querySelector(".bw-retro");
+    if (retro) {
+      retro.setAttribute("opacity", pose.retro && pose.retro[k] ? "1" : "0");
+    }
+    if (texts[1]) {
+      const [lx, ly] = pos(lon, BW_RP + (meta.r >= 12 ? 24 : 0));
+      texts[1].setAttribute("x", lx.toFixed(1));
+      texts[1].setAttribute("y", ly.toFixed(1));
+    }
+  });
+  const hz = wheel.querySelector(".bw-horizon");
+  if (hz && pose.lons.asc !== undefined) {
+    const [x1, y1] = pos(pose.lons.asc, BW_RIN);
+    const [x2, y2] = pos(pose.lons.asc + 180, BW_RIN);
+    hz.setAttribute("x1", x1.toFixed(1));
+    hz.setAttribute("y1", y1.toFixed(1));
+    hz.setAttribute("x2", x2.toFixed(1));
+    hz.setAttribute("y2", y2.toFixed(1));
+  }
+  const ph = phaseOf(pose);
+  const glyph = wheel.querySelector(".bw-phase-glyph");
+  if (glyph && glyph.firstChild) glyph.firstChild.nodeValue = ph.glyph;
+  const nameEl = wheel.querySelector(".bw-phase-name");
+  if (nameEl) nameEl.textContent = ph.name;
+}
+
+// Разметка машины времени: проигрывание, ползунок, возврат к рождению,
+// переключатель скорости. Дата показывается в подписи карты (.bw-cap) —
+// её обновляет wireTimeMachine.
+function timeMachineHtml(p) {
+  return `<div class="bwTime" hidden>
+    <div class="bwTimeRow">
+      <button type="button" class="bwPlay" title="Проиграть небо от рождения до сегодня" aria-label="Проиграть">▶</button>
+      <input type="range" class="bwSlider" min="0" max="100" value="0" step="1" aria-label="Дата неба">
+      <button type="button" class="bwReset" title="Вернуться к моменту рождения" aria-label="К рождению" hidden>↺</button>
+      <span class="bwSpeed" role="group" aria-label="Скорость прогона">
+        <button type="button" class="bwSp" data-sp="1" title="Медленно">×1</button>
+        <button type="button" class="bwSp" data-sp="2" title="Быстрее">×2</button>
+        <button type="button" class="bwSp" data-sp="3" title="Самая быстрая">×3</button>
+      </span>
+    </div>
+    <div class="bwHint">Ползунок — небо живёт. Планета — что она о тебе значит.</div>
+  </div>`;
+}
+
+// Проводка машины времени: ползунок — положение неба, ▶ — полный прогон от
+// рождения до сегодня (×1 ~200 с, ×2 ~150 с, ×3 ~100 с), ↺ — возврат. Аспекты
+// при движении гаснут (они про карту рождения), подпись показывает дату.
+function wireTimeMachine(p, solar) {
+  const box = solar.querySelector(".bwTime");
+  if (!box) return;
+  const slider = box.querySelector(".bwSlider");
+  const playBtn = box.querySelector(".bwPlay");
+  const resetBtn = box.querySelector(".bwReset");
+  const capEl = solar.querySelector(".bw-cap");
+  const wheel = solar.querySelector(".birthWheel");
+  const b = p.birth || {};
+  const capBirth = capEl ? capEl.textContent : "";
+  const place = b.place || "местом рождения";
+  let raf = 0, playing = false, lastT = 0;
+  // Скорость: ×1 — полный прогон 200 с; ×2 = 150 с, ×3 = 100 с. Выбор
+  // хранится в localStorage — человек один раз выбрал, дальше как привык.
+  const BASE_MS = 200000;
+  let speed = 1;
+  try { speed = Math.min(3, Math.max(1, +localStorage.getItem("careerlab.skySpeed") || 1)); } catch (_) {}
+  let playMs = BASE_MS / speed;
+  const spBtns = [...box.querySelectorAll(".bwSp")];
+  const paintSpeed = () => spBtns.forEach((btn) =>
+    btn.classList.toggle("on", +btn.dataset.sp === speed));
+  paintSpeed();
+  spBtns.forEach((btn) => btn.addEventListener("click", () => {
+    speed = +btn.dataset.sp;
+    playMs = BASE_MS / speed;
+    try { localStorage.setItem("careerlab.skySpeed", String(speed)); } catch (_) {}
+    paintSpeed();
+    lastT = 0;   // tempo смены не ломает: следующий кадр пересчитает dt
+  }));
+
+  function update(days) {
+    applySkyPose(solar, skyPoseAt(p, days));
+    // Аспекты гаснут только во время движения; на паузе и в конце прогона
+    // они возвращаются — это история карты рождения, её нельзя терять.
+    if (wheel) wheel.classList.toggle("travel", days > 0 && playing);
+    if (capEl) {
+      capEl.textContent = days > 0
+        ? "Небо над " + place + " · " + ruDate(isoAddDays(b.date || "", days))
+        : capBirth;
+    }
+    if (resetBtn) resetBtn.hidden = days <= 0;
+  }
+  ensureSkyFrames(p).then((cache) => {
+    if (!cache || !cache.span) return;   // вести некуда — блок остаётся скрыт
+    box.hidden = false;
+    slider.max = cache.span;
+    // пока кадры грузились, человек мог уже сдвинуть ползунок
+    if (+slider.value > 0) update(+slider.value);
+  });
+
+  function stopPlay() {
+    playing = false;
+    playBtn.textContent = "▶";
+    playBtn.title = "Проиграть небо от рождения до сегодня";
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    // на паузе и в конце прогона аспекты возвращаются: класс .travel
+    // снимается, update перерисовывает карту (аспекты — история рождения)
+    update(+slider.value);
+  }
+  function tick(t) {
+    if (!playing) return;
+    const cache = (state.skyFrames || {})[p.id || state.profileId];
+    if (!cache || !cache.span) { stopPlay(); return; }
+    if (!lastT) lastT = t;
+    const dt = t - lastT;
+    lastT = t;
+    const days = +slider.value + cache.span * dt / playMs;
+    if (days >= cache.span) {
+      slider.value = cache.span;
+      update(cache.span);
+      stopPlay();
+      return;
+    }
+    slider.value = days;
+    update(days);
+    raf = requestAnimationFrame(tick);
+  }
+  playBtn.addEventListener("click", () => {
+    if (playing) { stopPlay(); return; }
+    const cache = (state.skyFrames || {})[p.id || state.profileId];
+    if (!cache || !cache.span) return;
+    // с конца прогона — начать заново с рождения
+    if (+slider.value >= cache.span) { slider.value = 0; update(0); }
+    // Кадры ещё грузятся — планета «замирает» на последнем загруженном,
+    // пока следующий не придёт. Ждём готовности перед проигрыванием:
+    // прогон идёт по полным кадрам, без рывков.
+    const start = () => {
+      playing = true;
+      lastT = 0;
+      playBtn.textContent = "❚❚";
+      playBtn.title = "Пауза";
+      update(+slider.value);   // включает гашение аспектов (.travel) на время движения
+      raf = requestAnimationFrame(tick);
+    };
+    if (cache.ready) { start(); return; }
+    // Кадры ещё не все: подождём готовности, но не дольше 3 с — если сеть
+    // медленная, прогон начнётся по тем кадрам, что успели прийти.
+    playBtn.textContent = "…";
+    playBtn.title = "Загрузка неба";
+    const t0 = Date.now();
+    const waitReady = () => {
+      if (cache.ready || Date.now() - t0 > 3000) {
+        playBtn.textContent = "▶";
+        playBtn.title = "Проиграть небо от рождения до сегодня";
+        start();
+        return;
+      }
+      setTimeout(waitReady, 120);
+    };
+    cache.promise.then(waitReady).catch(waitReady);
+  });
+  slider.addEventListener("input", () => {
+    if (playing) stopPlay();
+    update(+slider.value);
+    // во время ручного движения ползунка аспекты гаснут (история карты
+    // рождения), но это временно: на паузе и в конце прогона они возвращаются
+    if (wheel) wheel.classList.toggle("travel", +slider.value > 0);
+  });
+  resetBtn.addEventListener("click", () => {
+    stopPlay();
+    slider.value = 0;
+    update(0);
+  });
 }
 
 // Простые слова вместо цифр. Для каждой оси три уровня: слабее / умеренно / сильно.
@@ -498,7 +1358,11 @@ function traitRow(a, lvl, base) {
 
   const bar = document.createElement("div");
   bar.className = "bar" + (lvl === 0 ? " low" : "");
-  bar.innerHTML = `<i style="width:${a.mean}%"></i>`;
+  // Засечка — твоя обычная мера (среднее по чертам): видно, выше или ниже
+  // своей нормы черта, не читая числа. Число и расшифровка — под стрелкой.
+  bar.innerHTML = `<i style="width:${a.mean}%"></i>` +
+    `<u class="barTick" style="left:${Math.round(base)}%"` +
+    ` title="твоя обычная мера: ${Math.round(base)}"></u>`;
   row.appendChild(bar);
 
   const det = document.createElement("details");
@@ -553,7 +1417,14 @@ function renderTraits(axes, title) {
     cap1.className = "traitCap";
     cap1.textContent = "Что у тебя сильнее всего";
     el.appendChild(cap1);
-    for (const a of strong) el.appendChild(traitRow(a, 2, base));
+    // Топ-3 — те же строки списка, что и остальные черты (полоса + «откуда
+    // это»), только с ярким словом «сильно»: единый список читается легче,
+    // чем три рамки, за которыми идут обычные линии.
+    strong.forEach((a) => {
+      const row = traitRow(a, 2, base);
+      row.classList.add("traitTop");
+      el.appendChild(row);
+    });
   }
 
   if (weak.length) {
@@ -584,10 +1455,10 @@ const MATRIX_KEYS = [
   ["father_female", "Род · отец (ж)"], ["mother_female", "Род · мать (ж)"],
 ];
 
-function mcell(label, a, pointKey) {
+function mcell(label, a, pointKey, main) {
   const point = g("matrix", pointKey);
   const arc = g("arcana", String(a.value));
-  return `<div class="mcell">
+  return `<div class="mcell${main ? " main" : ""}">
     <div class="k has-tip"${tip(label, point)}>${esc(label)}</div>
     <div class="v has-tip"${tip(`${a.value} ${a.name}`, arc)}>${a.value} <em>${esc(a.name)}</em></div>
     <div class="m">${esc(a.meaning)}</div>
@@ -615,16 +1486,29 @@ function renderMatrix(matrix, rd) {
   if (rd) {
     const read = document.createElement("div");
     read.className = "blockRead";
-    read.innerHTML = "<b>Вывод.</b> " + esc(rd);
+    read.textContent = rd;
     el.appendChild(read);
   }
+
+  // Примечание о связи с героем — без кнопки: переход к карте и так виден,
+  // а кнопка «Показать на карте» утяжеляла блок (решение владельца).
+  const link = document.createElement("div");
+  link.className = "skyLink";
+  link.innerHTML =
+    `<span class="note">то же небо, что в герое вверху страницы, — ` +
+    `с ползунком времени</span>`;
+  el.appendChild(link);
 
   const grid = document.createElement("div");
   grid.className = "matrix-grid";
   const L = matrix.labels;
+  // Три ключевые позиции в рамке — те, на которые указывает предисловие
+  // (центр, комфорт, занятость); остальные ячейки спокойнее, чтобы сетка
+  // читалась как иерархия, а не как шифр из равных чисел.
+  const MAIN_KEYS = { center: 1, comfort: 1, career: 1 };
   let html = "";
   for (const [k, label] of MATRIX_KEYS) {
-    if (L[k]) html += mcell(label, L[k], k);
+    if (L[k]) html += mcell(label, L[k], k, !!MAIN_KEYS[k]);
   }
   L.talents.forEach((t, i) => { html += mcell("Талант " + (i + 1), t, "talents"); });
   grid.innerHTML = html;
@@ -791,14 +1675,26 @@ function renderChinese(c) {
 
 function renderName(n, rd) {
   const el = card("Тайна имени", n.letter_count + " букв");
+
+  // Акцентная карточка: имя крупно, значение и число — тем же крупным шрифтом.
+  // Имя — самая личная часть анкеты, оно должно читаться как «твоя история»,
+  // а не как строка таблицы. Число берётся из stats (total_r) и подписано
+  // так же, как в расшифровке ниже.
+  const hero = document.createElement("div");
+  hero.className = "nameHero";
+  const heroLetters = (n.meanings || []).map((l) =>
+    `<span class="nameHeroL">${esc(l.letter.toUpperCase())}</span>`).join("");
+  hero.innerHTML =
+    `<div class="nameHeroLetters">${heroLetters}</div>` +
+    `<div class="nameHeroMean">${esc(n.etymology.meaning)}</div>` +
+    `<div class="nameHeroNum"><b>${n.stats.total_r}</b><span>число имени</span></div>`;
+  el.appendChild(hero);
+
   const top = document.createElement("div");
   top.className = "name-top";
 
-  const et = document.createElement("div");
-  et.className = "name-etym";
-  et.innerHTML = `<div class="orig">${esc(n.etymology.origin)}</div>
-                  <div class="mean">${esc(n.etymology.meaning)}</div>`;
-
+  // Этимология уже показана в акцентной карточке выше (.nameHeroMean) —
+  // здесь остаются только три числа имени.
   const nums = document.createElement("div");
   nums.className = "nums";
   const nn = (k) => g("name_numbers", String(n.stats[k]));
@@ -810,7 +1706,7 @@ function renderName(n, rd) {
      <div class="num has-tip"${tip("Число личности", nn("personality_r"))}>
        <div class="k">Личность</div><div class="v">${n.stats.personality_r}</div></div>`;
 
-  top.append(et, nums);
+  top.append(nums);
   el.appendChild(top);
 
   // Вывод по имени: что оно значит и что говорит его число. Тот же текст
@@ -886,6 +1782,18 @@ function renderForecast() {
   });
   el.querySelector("#fcDate").addEventListener("change", loadForecast);
   el.querySelector("#fcDate").value = localIso();
+  // Планета в тексте прогноза — ссылка на карту рождения: клик прокручивает
+  // к герою и открывает карточку этой планеты (та же, что по клику на карте).
+  el.addEventListener("click", (e) => {
+    const pl = e.target.closest && e.target.closest(".fcPlanet");
+    if (!pl) return;
+    gotoWheel();
+    const cardEl = document.querySelector(".heroWheel .bw-card");
+    if (cardEl && state.profile) {
+      showWheelCard(state.profile, pl.dataset.key, cardEl);
+      cardEl.dataset.key = pl.dataset.key;
+    }
+  });
   return el;
 }
 
@@ -916,6 +1824,18 @@ function paintForecast(box, f) {
 
   box.innerHTML = "";
 
+  // Яркая полоса «небо сейчас»: фаза Луны и стихия дня крупно — день
+  // показывается как событие, а не как строчка отчёта.
+  const sky = document.createElement("div");
+  sky.className = "fcSky";
+  const pg = PHASE_GLYPHS[f.moon && f.moon.phase] || "🌙";
+  sky.innerHTML =
+    `<span class="fcSkyMoon">${pg}</span>` +
+    `<span class="fcSkyMain"><b>${esc(String((f.moon && f.moon.phase) || "Луна"))}` +
+    ` в ${esc(String((f.moon && f.moon.sign) || ""))}</b>` +
+    `<small>стихия дня — ${esc(String(f.dominant_element || ""))}</small></span>`;
+  box.appendChild(sky);
+
   // --- простая версия: что делать сегодня, без астрологического жаргона ---
   if (f.simple) {
     const s = f.simple;
@@ -938,7 +1858,7 @@ function paintForecast(box, f) {
       lists.innerHTML += `<div class="muted">${esc(s.phase)}</div>`;
     }
     if (s.retro) {
-      lists.innerHTML += `<div class="muted">${esc(s.retro)}</div>`;
+      lists.innerHTML += `<div class="muted">${planetLink(esc(s.retro))}</div>`;
     }
     box.appendChild(lists);
   }
@@ -949,7 +1869,7 @@ function paintForecast(box, f) {
     const pb = document.createElement("div");
     pb.className = "fcPersonal";
     pb.innerHTML = `<div class="fcPersonalHead">Тебе лично</div>` +
-      pers.map((x) => `<div class="fcPersonalLine">${esc(x)}</div>`).join("");
+      pers.map((x) => `<div class="fcPersonalLine">${planetLink(esc(x))}</div>`).join("");
     box.appendChild(pb);
   }
 
@@ -967,8 +1887,8 @@ function paintForecast(box, f) {
   for (const bl of blocks) {
     const sec = document.createElement("div");
     sec.className = "fcExplBlock";
-    sec.innerHTML = `<div class="fcExplTitle">${esc(bl.title)}</div>` +
-      `<p>${esc(bl.text)}</p>`;
+    sec.innerHTML = `<div class="fcExplTitle">${planetLink(esc(bl.title))}</div>` +
+      `<p>${planetLink(esc(bl.text))}</p>`;
     body.appendChild(sec);
   }
 
@@ -1022,14 +1942,17 @@ function renderProfile(p, container, guest) {
   layers.appendChild(head);
   const wrap = document.createElement("div");
   wrap.className = "layersBody";
-  for (const el of [
+  // Каждая группа (матрица, небо, календарь, имя) получает свой цвет
+  // заголовка и цветную точку — группы видны сразу, без рамок.
+  [
     renderMatrix(p.matrix, p.readings && p.readings.matrix),
     renderSky(p),
     renderChinese(p.chinese),
     renderName(p.name, p.readings && p.readings.name),
-  ]) {
+  ].forEach((el, i) => {
+    el.classList.add("layer-" + i);
     wrap.appendChild(el);
-  }
+  });
   layers.appendChild(wrap);
   parts.push(layers);
   // Приглашение в семью — самой первой карточкой: ребёнку не нужна
@@ -1063,7 +1986,7 @@ function renderDanger() {
        страницей, которая печатается через Ctrl+P. Удаление аккаунта
        убирает все анкеты сразу и гасит вход на всех устройствах.</p>
     <div class="exportBtns">
-      <button type="button" class="ghost" id="expFull">Скачать полный разбор</button>
+      <button type="button" class="primary exportFull" id="expFull">Скачать полный разбор</button>
     </div>
     <div class="dangerBtns">
       <button type="button" class="danger" id="delAccountBtn">Удалить аккаунт</button>

@@ -46,6 +46,8 @@ from core import alerts                                            # noqa: E402
 from core import api_auth                                          # noqa: E402
 from core import ext                                               # noqa: E402
 from core import readings                                          # noqa: E402
+from core import symbols                                            # noqa: E402
+from core.birth import aspects as birth_aspects                    # noqa: E402
 
 
 WEB = os.path.join(HERE, "web")
@@ -637,6 +639,9 @@ class Handler(BaseHTTPRequestHandler):
         # поменяться. Расчёт детерминированный и дешёвый, зато одна дверь
         # закрывает всех — и вкладку «Профиль», и выгрузку в Word.
         prof["readings"] = readings.build(prof)
+        # Аспекты карты — для звёздной карты неба рождения во вкладке
+        # «Профиль». У старых анкет поля нет, пересчитываем здесь же.
+        prof["aspects"] = birth_aspects(prof.get("sky") or {})
         if not MULTIUSER:
             return prof
         user = self._user()
@@ -1246,6 +1251,19 @@ class Handler(BaseHTTPRequestHandler):
             # ETag для кэширования (находка П3 аудита: no-store без ETag).
             data = glossary.dump()
             etag = '"glossary-' + hashlib.sha1(repr(data).encode()).hexdigest()[:12] + '"'
+            return self._json(data, etag=etag)
+
+        if path == "/api/symbols":
+            # Паспорт смысла для звёздной карты героя (планеты и фазы Луны):
+            # источник один — core/symbols.py, у фронта второй набор фраз нет.
+            # Отдаём только то, что нужно карточке точки: имя, смысл и «почему».
+            data = {
+                "planets": {k: {"name": v["name"], "meaning": v["meaning"],
+                                "why": v["why"]} for k, v in symbols.PLANETS.items()},
+                "moon_phases": {k: {"meaning": v["meaning"]}
+                                for k, v in symbols.MOON_PHASES.items()},
+            }
+            etag = '"symbols-' + hashlib.sha1(repr(data).encode()).hexdigest()[:12] + '"'
             return self._json(data, etag=etag)
 
         if path == "/api/cities":
@@ -2518,6 +2536,7 @@ class Handler(BaseHTTPRequestHandler):
             # Импорт принимает файл с другого компьютера, а в нём может не
             # быть выводов по слоям — досчитываем, как при чтении анкеты.
             prof["readings"] = readings.build(prof)
+            prof["aspects"] = birth_aspects(prof.get("sky") or {})
             if MULTIUSER and uid:
                 accounts.use_slot(uid)
             return self._json(prof)

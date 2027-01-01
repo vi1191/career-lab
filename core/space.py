@@ -10,7 +10,10 @@ Planets use the JPL "approximate positions" Keplerian elements
 Table 1 is used whenever the date falls inside its own interval, so
 nothing a user saw before ever changes. Outside it the code silently
 switches to table 2 instead of extrapolating a fit that JPL declares
-invalid. The Moon uses Meeus' low-precision series (a few arcminutes).
+invalid. The Moon uses the same series as the natal chart
+(core.birth.moon_longitude — equation of the centre, variation, annual
+equation and other terms; a few arcminutes), so the time machine and
+the 3D scene never drift from the natal Moon.
 The Sun reuses the existing formula.
 
 Everything is computed locally from the birth date/time/place:
@@ -331,15 +334,23 @@ def _orbit_points(el, rate, T: float, n: int = 140):
 
 
 def _moon(jd: float):
-    """Moon longitude/latitude/distance (Meeus, low precision)."""
+    """Moon longitude/latitude/distance.
+
+    Долгота — тот же точный ряд, что и у натальной карты
+    (`core.birth.moon_longitude`: уравнение центра, вариация, годовое
+    уравнение и др. члены). Раньше здесь стоял упрощённый вариант только с
+    уравнением центра: он расходился с натальной картой и с эфемеридами NASA
+    до ~2°, и Луна машины времени «плыла» относительно натальной карты.
+    Широта и расстояние — как раньше (они идут в горизонтальные координаты
+    и подпись, а не в долготу зодиака).
+    """
+    lon = moon_longitude(jd)
     d = jd - 2451545.0
-    L = 218.316 + 13.176396 * d
     M = math.radians(134.963 + 13.064993 * d)
     F = math.radians(93.272 + 13.229350 * d)
-    lon = _norm360(L + 6.289 * math.sin(M))
     lat = 5.128 * math.sin(F)
     dist = 385001.0 - 20905.0 * math.cos(M)
-    return lon, lat, dist
+    return _norm360(lon), lat, dist
 
 
 def _equatorial(lon: float, lat: float):

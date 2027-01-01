@@ -138,9 +138,16 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
 .dangerBtns button { font-size: 12px; padding: 8px 12px; }
 
 /* Выгрузка разбора. Отдельно от удаления: это полезное действие, а не
-   опасное, и красить его в красный незачем. */
+   опасное, и красить его в красный незачем. Кнопка выделена цветом —
+   это единственное действие блока, которое проект хочет видеть нажатым. */
 .exportBtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .exportBtns button { font-size: 12px; padding: 8px 12px; }
+.exportBtns .exportFull {
+  background: linear-gradient(90deg, var(--accent), var(--violet));
+  border: 0; color: #04121f; font-weight: 700;
+  box-shadow: 0 3px 14px rgba(56, 189, 248, .3);
+}
+.exportBtns .exportFull:hover { filter: brightness(1.1); transform: translateY(-1px); }
 
 /* -------------------------------------------------------- гость и подсказки */
 
@@ -756,26 +763,216 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 /* -------------------------------------------------------------- hero */
 
 .hero {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr);
   gap: 24px; align-items: center;
+  overflow: visible;   /* карточка планеты может выходить за правый край */
   background:
     radial-gradient(500px 200px at 0% 0%, rgba(56, 189, 248, .12), transparent 70%),
     var(--panel);
 }
 /* Имя и подпись — левая колонка. */
 .heroMain { min-width: 0; }
-/* Солнечная система справа: та же, что на регистрации, но уменьшенная
-   (--os), чтобы влезала в правую колонку карточки. Блок фиксированной
-   ширины: орбиты центрируются по солнцу, а система — по своей колонке,
-   поэтому имя, кружок и система стоят на одной линии. */
-.heroSolar { margin-right: 0; }
-.heroSolar .guestSolar { --os: .62; min-height: 280px; width: 300px; margin: 0 auto; }
+/* Звёздная карта неба рождения справа: фиксированная ширина, прижата к
+   правому краю; карточка смысла планеты появляется справа от неё. */
+.heroWheel { width: 330px; margin: 0 0 0 auto; justify-self: end; position: relative; }
+.birthWheel { display: block; width: 100%; height: auto; }
+.bw-cap { text-align: center; color: var(--muted); font-size: 11px;
+          margin-top: 7px; line-height: 1.4; }
+
+/* ---------------------------------- карта неба: сборка и «звёздность»
+   Планеты появляются по одной, линии аспектов прорисовываются,
+   кольцо зодиака проявляется — небо собирается примерно за две секунды. */
+.bw-pt {
+  transform-box: fill-box; transform-origin: center;
+  animation: bwPop .5s cubic-bezier(.2, .8, .3, 1.2) both;
+}
+@keyframes bwPop { from { opacity: 0; transform: scale(0); } }
+.bw-aspects line {
+  stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: bwDraw .9s ease forwards;
+}
+@keyframes bwDraw { to { stroke-dashoffset: 0; } }
+.bw-zod { animation: bwFade .8s ease both; }
+.bw-stars { animation: bwFade 1.2s ease both; }
+.bw-center { animation: bwFade 1.4s ease both; }
+@keyframes bwFade { from { opacity: 0; } }
+/* Мерцание — у каждой четвёртой звезды, с разным сдвигом. */
+.birthWheel .tw { animation: bwTwinkle 3.5s ease-in-out infinite; }
+@keyframes bwTwinkle { 0%, 100% { opacity: .12; } 50% { opacity: .65; } }
+/* Когда герой ушёл из вида, анимации останавливаются (IntersectionObserver
+   в renderHero ставит .paused) — кадры не идут на длинной странице. */
+.birthWheel.paused, .birthWheel.paused * { animation-play-state: paused; }
+/* Карта чуть наклоняется за курсором — глубина без 3D-движка; настоящее 3D
+   живёт во вкладке «Космос» и открывается из навигации, на карте кнопки нет. */
+.birthWheel {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .25s ease-out;
+}
+.bw-pt { cursor: pointer; }
+/* Гало Солнца и Луны пульсирует — главные точки дышат. */
+.bw-halo {
+  transform-box: fill-box; transform-origin: center;
+  animation: bwHalo 3.2s ease-in-out infinite;
+}
+@keyframes bwHalo {
+  0%, 100% { opacity: .12; transform: scale(1); }
+  50%      { opacity: .4;  transform: scale(1.3); }
+}
+/* Метеоры: редкие вспышки; внешний g задаёт старт, внутренний летит. */
+.bw-meteor { animation: bwMeteor 11s linear infinite; opacity: 0; }
+.bw-meteor.m2 { animation-duration: 17s; animation-delay: 6s; }
+@keyframes bwMeteor {
+  0%   { opacity: 0; transform: translate(0, 0); }
+  4%   { opacity: .9; }
+  10%  { opacity: 0; transform: translate(90px, 70px); }
+  100% { opacity: 0; transform: translate(90px, 70px); }
+}
+/* Наведение на планету: её аспекты остаются яркими, остальные гаснут. */
+.birthWheel.focus .bw-aspects line { opacity: .1; }
+.birthWheel.focus .bw-aspects line.hot { opacity: 1; stroke-width: 1.8; }
+.bw-card {
+  position: absolute; right: -320px; top: 0; width: 300px;
+  margin-top: 0; padding: 10px 12px; text-align: left;
+  border: 1px solid rgba(56, 189, 248, .25); border-radius: 12px;
+  background: var(--panel-2); font-size: 12px; line-height: 1.5;
+  z-index: 10;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+.bw-card h4 { margin: 0 0 4px; font-size: 13px; }
+/* Крестик закрытия карточки смысла: карточка также закрывается повторным
+   кликом по той же планете (проводка в renderHero). */
+.bwClose {
+  position: absolute; top: 6px; right: 8px; width: 22px; height: 22px;
+  border: 0; border-radius: 50%; background: rgba(148, 163, 184, .12);
+  color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.bwClose:hover { background: rgba(248, 113, 113, .18); color: #fecaca; }
+/* Кольцо зодиака отзывается на курсор: сектор подсвечивается, glyph знака
+   увеличивается. Точного попадания в маленький glyph не требуется. */
+.bw-zodHit { cursor: pointer; transition: fill .2s ease; }
+.bw-zodSign {
+  transform-box: fill-box; transform-origin: center;
+  transition: transform .25s ease, filter .25s ease;
+}
+/* Подсветка символа знака при наведении: символ увеличивается и светится
+   своим собственным цветом (через CSS-переменную --sign-color, которая
+   проставляется в JS из ZODIAC_WHEEL). */
+.bw-zodSign.hot {
+  transform: scale(1.5);
+  filter: drop-shadow(0 0 8px var(--sign-color, rgba(226, 232, 240, .8)));
+}
+/* Вспышка карты при переходе к ней из других блоков («Небо», планеты
+   прогноза): показывает, о чём речь, без единого лишнего клика. */
+.birthWheel.flash { animation: bwFlash 1.6s ease; }
+@keyframes bwFlash {
+  0% { filter: brightness(1); }
+  25% { filter: brightness(1.55) drop-shadow(0 0 22px rgba(56, 189, 248, .55)); }
+  100% { filter: brightness(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bw-pt, .bw-aspects line, .bw-zod, .bw-stars, .bw-center,
+  .birthWheel .tw, .bw-halo, .bw-meteor, .birthWheel.flash { animation: none; }
+  .bw-aspects line { stroke-dashoffset: 0; }
+  .birthWheel { transform: none; }
+  .birthWheel .bw-aspects, .bw-horizon { transition: none; }
+  .bw-zodSign { transition: none; }
+}
+.bwPlay:hover, .bwReset:hover {
+  border-color: rgba(56, 189, 248, .5); background: rgba(56, 189, 248, .12);
+}
+.bwSlider {
+  flex: 1; min-width: 0; height: 30px; margin: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.bwHint {
+  text-align: center; color: var(--muted); font-size: 10.5px;
+  margin-top: 6px; line-height: 1.45;
+}
+/* Движение: аспекты (история карты рождения) гаснут, линия горизонта
+   подсвечивается — система координат едет вместе с датой. */
+.birthWheel .bw-aspects { transition: opacity .6s ease; }
+.birthWheel.travel .bw-aspects { opacity: 0; }
+.bw-horizon { transition: stroke .6s ease; }
+.birthWheel.travel .bw-horizon { stroke: rgba(52, 211, 153, .4); }
+@media (prefers-reduced-motion: reduce) {
+  .bw-pt, .bw-aspects line, .bw-zod, .bw-stars, .bw-center,
+  .birthWheel .tw, .bw-halo, .bw-meteor { animation: none; }
+  .bw-aspects line { stroke-dashoffset: 0; }
+  .birthWheel { transform: none; }
+  .birthWheel .bw-aspects, .bw-horizon { transition: none; }
+}
+
+/* ---------------------------------- машина времени неба (ползунок)
+   Проводка — wireTimeMachine в web/app.js: блок скрыт, пока кадры неба
+   грузятся; после загрузки показывает ▶, ползунок и ↺. */
+.bwTime { margin-top: 10px; }
+.bwTimeRow { display: flex; align-items: center; gap: 8px; }
+.bwPlay, .bwReset {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .08);
+  color: var(--text); font-size: 12px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.bwPlay { font-size: 11px; }
+/* Переключатель скорости прогона (×1/×2/×3): три маленькие кнопки в ряд
+   справа от ↺; активная — залита акцентом. */
+.bwSpeed { display: flex; gap: 3px; margin-left: auto; }
+.bwSp {
+  flex: none; min-width: 30px; height: 24px; padding: 0 6px;
+  border: 1px solid rgba(148, 163, 184, .3); border-radius: 8px;
+  background: rgba(148, 163, 184, .08); color: var(--muted);
+  font-size: 10.5px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.bwSp:hover { color: var(--text); }
+.bwSp.on { background: rgba(56, 189, 248, .18); border-color: var(--accent);
+           color: var(--accent); }
+
+/* ------------------------- акцент имени: имя крупно, без рамки
+   Имя — самая личная часть анкеты: буквы в ряд, значение и число имени
+   тем же крупным шрифтом. Рамка убрана по решению владельца — контент
+   сам по себе акцентен, рамка его только утяжеляла. */
+.nameHero { margin: 4px 0 14px; }
+.nameHeroLetters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.nameHeroL {
+  font-size: 30px; font-weight: 800; line-height: 1.1; color: var(--text);
+  text-shadow: 0 0 18px rgba(56, 189, 248, .45);
+}
+.nameHeroMean { font-size: 13px; color: var(--muted); line-height: 1.5; }
+.nameHeroNum { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+.nameHeroNum b {
+  font-size: 26px; font-weight: 800; line-height: 1;
+  background: linear-gradient(90deg, var(--accent), var(--violet));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.nameHeroNum span { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+
+/* ------------------------ полоса «небо сейчас» в прогнозе
+   Фаза Луны крупным glyph + «Луна в знаке» + стихия дня. Панель-фон убрана
+   по решению владельца — glyph и текст читаются и без рамки. */
+.fcSky {
+  display: flex; align-items: center; gap: 12px;
+  margin: 0 0 12px;
+}
+.fcSkyMoon {
+  font-size: 34px; line-height: 1;
+}
+.fcSkyMain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fcSkyMain b { font-size: 14.5px; }
+.fcSkyMain small { font-size: 11.5px; color: var(--muted); }
+
 
 .hero-name { font-size: 34px; font-weight: 800; line-height: 1.15; }
 .hero-sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
 
-/* Кружок согласованности — по центру героя, между именем и системой. */
-.gauge { justify-self: center; display: flex; align-items: center; gap: 13px; }
+/* Кружок согласованности — сразу за именем, одной группой с ним: раньше
+   он стоял по центру широкой колонки, и между именем и картой была пустота.
+   Подпись — колонкой: кружок сверху, текст под ним (иначе подпись растягивает
+   колонку на сотни пикселей и рвёт композицию). */
+.gauge { justify-self: start; margin-left: 16px;
+         display: flex; flex-direction: column; align-items: center; gap: 6px;
+         text-align: center; }
 
 .gauge-ring {
   --p: 0; width: 88px; height: 88px; border-radius: 50%;
@@ -790,10 +987,6 @@ button.danger:hover { background: rgba(248, 113, 113, .12); }
 
 .gauge-ring span { position: relative; z-index: 1; font-size: 20px; font-weight: 800; }
 .gauge-cap { font-size: 11px; color: var(--muted); max-width: 125px; line-height: 1.4; }
-/* Короткая строка под кружком: число само по себе читается только с
-   подсказкой — подпись говорит, что оно значит. */
-.gauge-note { font-size: 11.5px; color: var(--muted); max-width: 125px;
-              line-height: 1.4; margin-top: 4px; }
 
 .verdict {
   margin-top: 13px; padding: 10px 13px; border-radius: 10px;
@@ -828,10 +1021,16 @@ table.sens td:first-child { color: inherit; width: auto; }
 .axis-name { font-size: 12.5px; }
 .axis-name small { display: block; color: var(--muted); font-size: 10.5px; }
 
-.bar { height: 9px; border-radius: 99px; background: rgba(148, 163, 184, .14); overflow: hidden; }
+.bar { height: 9px; border-radius: 99px; background: rgba(148, 163, 184, .14); overflow: hidden; position: relative; }
 .bar > i { display: block; height: 100%; border-radius: 99px;
   background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
 .bar.low > i { background: linear-gradient(90deg, #b45309, #fbbf24); }
+/* Засечка «твоя обычная мера» на полосе черт: заполнение сравнивается с ней
+   глазами, числа не нужны. */
+.barTick {
+  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+  background: rgba(231, 238, 251, .75); border-radius: 1px;
+}
 
 .axis-val { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
 
@@ -850,6 +1049,10 @@ table.sens td:first-child { color: inherit; width: auto; }
 .traitWord { color: var(--accent); font-weight: 700; font-size: 12px; }
 .traitPlain { color: var(--muted); font-size: 12.5px; }
 .trait .bar { margin-top: 7px; }
+
+/* Топ-3 черты — те же строки списка, что и остальные, только ярким словом
+   «сильно»: единый список читается легче, чем три рамки за обычными линиями. */
+.traitTop .traitHead b { font-size: 14.5px; }
 
 .traitWhy { margin-top: 6px; }
 .traitWhy summary {
@@ -896,6 +1099,23 @@ table.sens td:first-child { color: inherit; width: auto; }
   display: flex; align-items: baseline; gap: 7px; }
 .mcell .v em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--accent); }
 .mcell .m { font-size: 10.5px; color: var(--muted); }
+/* Ключевые позиции матрицы (центр, комфорт, занятость) выделены только
+   цветом заголовка — рамка и фон утяжеляли сетку (решение владельца). */
+.matrix-grid .mcell.main .k { color: #7dd3fc; }
+
+/* ------------------------------------- связи блоков страницы с картой неба */
+/* «Показать на карте» в блоке «Небо» и планеты-ссылки в прогнозе: обе ведут
+   к герою, обе подписаны как ссылки. */
+.skyLink {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+.skyLink button { font-size: 11.5px; }
+.fcPlanet {
+  color: var(--accent); cursor: pointer; font-weight: 600;
+  border-bottom: 1px dashed rgba(56, 189, 248, .55);
+}
+.fcPlanet:hover { color: #7dd3fc; border-bottom-style: solid; }
 
 /* -------------------------------------------------------------- sky */
 
@@ -931,7 +1151,22 @@ table.sens td:first-child { color: inherit; width: auto; }
 
 /* ---------------------------------------------------------- forecast */
 
-.fcCard { border-color: rgba(160, 148, 255, .28); }
+/* Прогноз выделен цветом: голубой заголовок с точкой и подчёркиванием —
+   тот же приём, что у групп «Слои данных», но свой цвет (голубой). */
+.fcCard > h3 {
+  position: relative; padding-left: 18px; padding-bottom: 7px;
+  color: var(--accent); text-shadow: 0 0 14px rgba(56, 189, 248, .55);
+}
+.fcCard > h3::before {
+  content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent);
+}
+.fcCard > h3::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent 75%);
+}
 /* Дата и кнопка — в одну строку и без растягивания: общее правило
    `input { width: 100% }` раздувало карточку прогноза на всю ширину,
    и до текста дня человек не доходил без прокрутки. */
@@ -968,9 +1203,36 @@ table.sens td:first-child { color: inherit; width: auto; }
 }
 .layersCard .layersHead b { font-size: 15px; }
 .layersCard .layersHead .note { margin: 0; }
-.layersCard .layersBody { display: flex; flex-direction: column; gap: 14px;
-                           padding: 0 18px 18px; }
+.layersCard .layersBody { display: flex; flex-direction: column; gap: 44px;
+                           padding: 0; }
 .layersCard .layersBody > .card { margin: 0; }
+/* Группы «Слои данных» (матрица, небо, календарь, имя) разделены: у каждой
+   свой цвет заголовка, цветная точка и подчёркивание сверху. Нижние
+   цветные полоски убраны по решению владельца — заголовков достаточно. */
+.layersCard .layersBody > .card > h3 {
+  position: relative; padding-left: 18px; padding-bottom: 7px;
+  font-size: 13.5px; letter-spacing: .12em;
+}
+.layersCard .layersBody > .card > h3::before {
+  content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 8px; height: 8px; border-radius: 50%;
+}
+.layersCard .layersBody > .card > h3::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  border-radius: 2px;
+}
+.layersCard .layersBody > .layer-0 > h3 { color: var(--accent); text-shadow: 0 0 14px rgba(56, 189, 248, .55); }
+.layersCard .layersBody > .layer-0 > h3::before { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.layersCard .layersBody > .layer-0 > h3::after { background: linear-gradient(90deg, var(--accent), transparent 75%); }
+.layersCard .layersBody > .layer-1 > h3 { color: var(--violet); text-shadow: 0 0 14px rgba(167, 139, 250, .55); }
+.layersCard .layersBody > .layer-1 > h3::before { background: var(--violet); box-shadow: 0 0 10px var(--violet); }
+.layersCard .layersBody > .layer-1 > h3::after { background: linear-gradient(90deg, var(--violet), transparent 75%); }
+.layersCard .layersBody > .layer-2 > h3 { color: var(--gold); text-shadow: 0 0 14px rgba(255, 212, 121, .5); }
+.layersCard .layersBody > .layer-2 > h3::before { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+.layersCard .layersBody > .layer-2 > h3::after { background: linear-gradient(90deg, var(--gold), transparent 75%); }
+.layersCard .layersBody > .layer-3 > h3 { color: var(--ok); text-shadow: 0 0 14px rgba(52, 211, 153, .5); }
+.layersCard .layersBody > .layer-3 > h3::before { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.layersCard .layersBody > .layer-3 > h3::after { background: linear-gradient(90deg, var(--ok), transparent 75%); }
 .fcChips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
 .fcChip {
   font-size: 12px; padding: 5px 10px; border-radius: 999px;
@@ -2982,12 +3244,13 @@ label.check input[type="checkbox"] {
                 --o1: 70px; --o2: 95px; --o3: 120px; --o4: 145px;
                 --o5: 180px; --o6: 220px; --o7: 260px; --o8: 300px; }
   .guestSolar .sun { width: 40px; height: 40px; }
-  /* Герой «Профиля» на телефоне: система под текстом. Сдвиг вправо
-     (margin-right: -80px) убран — на узком экране он давал бы
-     горизонтальную прокрутку. */
+  /* Герой «Профиля» на телефоне: карта неба под текстом, по ширине экрана. */
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .heroSolar { margin-right: 0; }
-  .heroSolar .guestSolar { min-height: 260px; }
+  .heroWheel { width: min(330px, 88vw); margin: 0 auto; }
+  /* Карточка смысла планеты на телефоне: справа от колеса не влезает —
+     появляется снизу колеса, по всей его ширине. */
+  .bw-card { position: static; width: auto; right: auto; top: auto;
+             margin-top: 10px; }
   /* Скриншоты: одна колонка, наклон убирается — как в прототипе. */
   .showcaseGrid { grid-template-columns: 1fr; gap: 18px; }
   .showcaseCard, .showcaseCard:last-child { transform: none; }

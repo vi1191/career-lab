@@ -1056,14 +1056,17 @@ function paintSlim() {
   const busy = !!(state.newProfile)
     || !!(note && !note.hidden)
     || !!(plans && !plans.classList.contains("hidden"));
-  const logged = !!(auth.multiuser && auth.user);
   const hasProfile = !!(state.profiles && state.profiles.length);
-  const slim = logged && hasProfile && !busy;
+  // Колонка убирается, как только есть сохранённая анкета: после регистрации
+  // форма «Данные рождения» уже не нужна (решение владельца). Гость публичного
+  // сайта сохранённых анкет не имеет — форма ему остаётся. Кнопка «Новая
+  // анкета» (state.newProfile) возвращает колонку через busy.
+  const slim = hasProfile && !busy;
   layout.classList.toggle("slim", slim);
   // Флаг для ранней раскладки (early.js): «в прошлый раз человек открыл
   // страницу в slim-раскладке». По нему F5 применяет одну колонку до
-  // ответа сервера — без прыжка «две колонки → одна». Гостя с анкетой
-  // предпросмотра флаг не касается: logged сюда не входит.
+  // ответа сервера — без прыжка «две колонки → одна». Гость сохранённых
+  // анкет не имеет — slim у него false, флаг его не касается.
   try {
     if (slim) localStorage.setItem("careerlab.slim", "1");
     else localStorage.removeItem("careerlab.slim");
