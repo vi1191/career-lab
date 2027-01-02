@@ -311,58 +311,6 @@
       </form>
     </div>
 
-    <!-- Ввод кодов подтверждения. Младше 14 — два кода: свой (почта) и
-         родительский (согласие). С 14 лет — один код: он подтверждает
-         почту владельца, родительского поля в этом случае нет.
-         Каждый код — 4 отдельные клетки: цифры вводятся подряд, без
-         «стереть и набрать четыре в одном поле». -->
-    <div class="parentNote" id="parentNote" hidden>
-      <p class="hint" style="margin:0 0 8px">
-        <span id="parentNoteText">Введите два кода из писем — каждый
-        подтверждает свою часть. Коды приходят раздельно: вам и родителю.</span>
-        <button type="button" class="linkBtn" id="parentResend">Отправить заново</button>
-      </p>
-      <div class="codeLabel" id="childCodeLabel">
-        <span>Код из письма на вашу почту</span>
-        <div class="codeBoxes" id="childCode" role="group" aria-label="Код из письма на вашу почту">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Цифра 1">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 2">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 3">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 4">
-        </div>
-      </div>
-      <div class="codeLabel" id="parentCodeLabel">
-        <span>Код от родителя</span>
-        <div class="codeBoxes" id="parentCode" role="group" aria-label="Код от родителя">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Цифра 1">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 2">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 3">
-          <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 4">
-        </div>
-      </div>
-      <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
-      <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
-      <!-- Смена почты родителя: опечатка в адресе раньше запирала аккаунт
-           младше 14 навсегда — код согласия уходил не туда. Пока согласие
-           не подтверждено, адрес можно исправить; блок показывает сервер
-           (только для аккаунтов младше 14 без подтверждения). -->
-      <div id="parentEmailBox" hidden style="margin-top:12px">
-        <p class="hint" style="margin:0 0 6px">
-          Письмо родителю не пришло или адрес указан с ошибкой? Исправьте —
-          код согласия отправится заново на новый адрес.
-        </p>
-        <label class="codeLabel">
-          <span>Почта родителя</span>
-          <input id="parentEmailInput" type="email" placeholder="name@example.ru"
-                 autocomplete="email">
-        </label>
-        <button type="button" class="ghost" id="parentEmailSave">
-          Сохранить и отправить код заново
-        </button>
-        <p class="hint" id="parentEmailMsg" hidden style="margin:8px 0 0"></p>
-      </div>
-    </div>
-
     <!-- Тарифы: не окно поверх, а блок под анкетой в той же колонке.
          Карточки выбираются нажатием, оплата — одной кнопкой внизу.
          Отдельная страница /prices осталась для тех, кто читает условия
@@ -408,6 +356,60 @@
         будет оплачен, вы продолжите с того же места. Вопросы —
         <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>.
       </p>
+    </div>
+
+    <!-- Ввод кодов подтверждения. Вынесен из сайдбара в контент: раньше
+         блок кодов жил в левой колонке, и когда ждали код, сайдбар с формой
+         «Данные рождения» возвращался на экран (busy в paintSlim). Теперь
+         коды в контенте, сайдбар можно полностью скрыть. Младше 14 — два
+         кода: свой (почта) и родительский (согласие); каждый — отдельное
+         окно, рядом на компьютере и столбиком на телефоне. С 14 лет — одно. -->
+    <div class="card parentNote" id="parentNote" hidden>
+      <p class="hint" style="margin:0 0 8px">
+        <span id="parentNoteText">Введите два кода из писем — каждый
+        подтверждает свою часть. Коды приходят раздельно: вам и родителю.</span>
+        <button type="button" class="linkBtn" id="parentResend">Отправить заново</button>
+      </p>
+      <div class="parentCodes">
+        <div class="codeCard" id="childCodeLabel">
+          <span>Код из письма на вашу почту</span>
+          <div class="codeBoxes" id="childCode" role="group" aria-label="Код из письма на вашу почту">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Цифра 1">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 2">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 3">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 4">
+          </div>
+        </div>
+        <div class="codeCard" id="parentCodeLabel">
+          <span>Код от родителя</span>
+          <div class="codeBoxes" id="parentCode" role="group" aria-label="Код от родителя">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Цифра 1">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 2">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 3">
+            <input class="codeDigit" type="text" inputmode="numeric" maxlength="1" aria-label="Цифра 4">
+          </div>
+        </div>
+      </div>
+      <button type="button" class="primary" id="parentCodeSubmit">Подтвердить</button>
+      <p class="hint" id="parentCodeMsg" hidden style="margin:8px 0 0"></p>
+      <!-- Смена почты родителя: опечатка в адресе раньше запирала аккаунт
+           младше 14 навсегда — код согласия уходил не туда. Пока согласие
+           не подтверждено, адрес можно исправить. -->
+      <div id="parentEmailBox" hidden style="margin-top:12px">
+        <p class="hint" style="margin:0 0 6px">
+          Письмо родителю не пришло или адрес указан с ошибкой? Исправьте —
+          код согласия отправится заново на новый адрес.
+        </p>
+        <label class="codeLabel">
+          <span>Почта родителя</span>
+          <input id="parentEmailInput" type="email" placeholder="name@example.ru"
+                 autocomplete="email">
+        </label>
+        <button type="button" class="ghost" id="parentEmailSave">
+          Сохранить и отправить код заново
+        </button>
+        <p class="hint" id="parentEmailMsg" hidden style="margin:8px 0 0"></p>
+      </div>
     </div>
 
     <!-- ---------------------------------------------------- profile -->

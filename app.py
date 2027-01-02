@@ -239,12 +239,21 @@ _SITE_EXTRA = {
 }
 
 
-def _site_top(path: str) -> bytes:
+# Вкладки, которые гостю не положены: в приложении их скрывает
+# paintGuestTabs (web/account.js), а шапку статических страниц рисует
+# сервер — там список режется тем же правилом, иначе гость с /about видел
+# бы «Портрет», «Профессии» и «Матрицу» и попадал на них за стену
+# регистрации, чего в приложении ему не показывают.
+_SITE_GUEST_HIDDEN = ("portrait", "professions", "matrix")
+
+
+def _site_top(path: str, guest: bool = False) -> bytes:
     """Шапка статической страницы: эмблема и вкладки, как в приложении."""
     active = _SITE_ACTIVE.get(path, "")
     tabs = "".join(
         f'<a class="tab{" on" if key == active else ""}" href="{href}">{label}</a>'
-        for href, label, key in _SITE_TABS)
+        for href, label, key in _SITE_TABS
+        if not (guest and key in _SITE_GUEST_HIDDEN))
     extra = _SITE_EXTRA.get(path, "")
     tail = ("\n  " + extra) if extra else ""
     return (
@@ -282,14 +291,14 @@ def _site_foot() -> bytes:
     ).encode("utf-8")
 
 
-def _inject_chrome(data: bytes, path: str) -> bytes:
+def _inject_chrome(data: bytes, path: str, guest: bool = False) -> bytes:
     """Подставить общий хром в статическую страницу.
 
     Возвращает данные как есть, если меток в файле нет: хром нужен не всем
     страницам (лендинг под рекламу живёт отдельно).
     """
     if b"__SITE_TOP__" in data:
-        data = data.replace(b"__SITE_TOP__", _site_top(path))
+        data = data.replace(b"__SITE_TOP__", _site_top(path, guest))
     if b"__SITE_FOOT__" in data:
         data = data.replace(b"__SITE_FOOT__", _site_foot())
     return data
@@ -299,8 +308,12 @@ def _inject_chrome(data: bytes, path: str) -> bytes:
 # считается по файлу на диске: без этой метки правка вкладок оставила бы
 # браузеру 304 со старым хромом. Считается один раз — состав хрома в
 # рантайме не меняется, а на каждый запрос хэш считать незачем.
+# Два отпечатка: гость и вошедший видят разный список вкладок, поэтому
+# ETag обязан различаться — иначе браузер получил бы 304 с чужим хромом.
 _CHROME_STAMP = hashlib.sha1(
     _site_top("/") + _site_foot()).hexdigest()[:8]
+_CHROME_STAMP_GUEST = hashlib.sha1(
+    _site_top("/", True) + _site_foot()).hexdigest()[:8]
 
 
 # ----------------------------------------------------------------- analytics
@@ -1813,7 +1826,12 @@ class Handler(BaseHTTPRequestHandler):
         # страница будет уходить целиком при каждом заходе.
         origin = None
         etag = f'"{int(st.st_mtime):x}-{st.st_size:x}"'
+        guest = False
         if ext == ".html":
+            # Гость на сервере: шапка режет вкладки, недоступные гостю (те же
+            # portrait/professions/matrix, что paintGuestTabs скрывает в
+            # приложении). В локальном режиме аккаунтов нет — гостя не бывает.
+            guest = MULTIUSER and self._user() is None
             origin = self._origin()
             # Простая сумма байт, а не hash(): hash() в Python рандомизирован
             # между запусками, и после перезапуска сервера все браузеры зря
@@ -1832,7 +1850,8 @@ class Handler(BaseHTTPRequestHandler):
             # перескачают, зато правка вкладок доходит до всех сразу.
             etag = (etag[:-1] + "-" + format(stamp, "x") + "-"
                     + _asset_version() + "-" + str(len(professions.PROFESSIONS))
-                    + "-" + _CHROME_STAMP + '"')
+                    + "-" + (_CHROME_STAMP_GUEST if guest else _CHROME_STAMP)
+                    + '"')
 
         if self.headers.get("If-None-Match") == etag:
             return self._not_modified(etag, cache, extra)
@@ -1871,7 +1890,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # Общий хром (шапка и подвал) — из одного места на весь сайт.
         if ext == ".html" and (b"__SITE_TOP__" in data or b"__SITE_FOOT__" in data):
-            data = _inject_chrome(data, url_path)
+            data = _inject_chrome(data, url_path, guest)
 
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
                    cache, etag, extra=extra)

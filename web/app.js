@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿// Career Lab — profile, portrait, people. Тесты живут во вкладке «Портрет».
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1242,7 +1242,7 @@ function timeMachineHtml(p) {
 }
 
 // Проводка машины времени: ползунок — положение неба, ▶ — полный прогон от
-// рождения до сегодня (×1 ~200 с, ×2 ~150 с, ×3 ~100 с), ↺ — возврат. Аспекты
+// рождения до сегодня (×1 ~100 с, ×2 ~75 с, ×3 ~50 с), ↺ — возврат. Аспекты
 // при движении гаснут (они про карту рождения), подпись показывает дату.
 function wireTimeMachine(p, solar) {
   const box = solar.querySelector(".bwTime");
@@ -1256,10 +1256,10 @@ function wireTimeMachine(p, solar) {
   const capBirth = capEl ? capEl.textContent : "";
   const place = b.place || "местом рождения";
   let raf = 0, playing = false, lastT = 0;
-  // Скорость: ×1 — полный прогон 200 с, ×2 — 150 с, ×3 — 100 с. Значения
+  // Скорость: ×1 — полный прогон 100 с, ×2 — 75 с, ×3 — 50 с. Значения
   // явные (не деление базы): владелец задал именно эти три длительности.
   // Выбор хранится в localStorage — человек один раз выбрал, дальше как привык.
-  const SPEED_MS = [200000, 150000, 100000];
+  const SPEED_MS = [100000, 75000, 50000];
   let speed = 1;
   try { speed = Math.min(3, Math.max(1, +localStorage.getItem("careerlab.skySpeed") || 1)); } catch (_) {}
   let playMs = SPEED_MS[speed - 1];
@@ -4319,6 +4319,73 @@ const PROF_PAGE = 10;
 const SCORE_LABELS = [[80, "очень близко"], [65, "близко"], [50, "нейтрально"],
                       [0, "скорее не про тебя"]];
 
+// ---------------------------------------------------------- визуальный слой
+// Эмодзи направлений и порог цвета метки. Картинка понятнее слова и
+// школьнику, и взрослому: карточка профессии узнаётся за долю секунды,
+// ещё до чтения названия. Пороги меток — те же, что в SCORE_LABELS.
+const DIR_EMOJI = {
+  it: "💻", science: "🔬", engineering: "⚙️", medicine: "🩺", beauty: "💇",
+  management: "💼", finance: "💰", law: "⚖️", education: "🎓", arts: "🎭",
+  design: "🎨", marketing: "📣", sales: "🤝", logistics: "🚚",
+  construction: "🏗️", agriculture: "🌾", security: "🛡️", hospitality: "🧳",
+  social: "🫶", sports: "⚽", culinary: "🍳",
+};
+const dirEmoji = (id) => DIR_EMOJI[id] || "🧭";
+const scoreLv = (score) => (score >= 80 ? 4 : score >= 65 ? 3 : score >= 50 ? 2 : 1);
+
+// Цвет метки по шкале похожести: тот же порог, что у метки, — цвет и слово
+// не должны спорить друг с другом.
+function scoreColor(score) {
+  const lv = scoreLv(score);
+  return lv === 4 ? "#38bdf8" : lv === 3 ? "#a78bfa" : lv === 2 ? "#8ba0c0" : "#55627a";
+}
+
+// Кольцо-шкала «насколько близко» (путь дуги для процента 0…97).
+function ringSvg(score, color) {
+  const t = Math.max(0, Math.min(1, score / 97));
+  const a = Math.PI * (1 - t);            // от левого края к правому
+  const x = (60 + 52 * Math.cos(a)).toFixed(1);
+  const y = (60 - 52 * Math.sin(a)).toFixed(1);
+  const large = t > 0.5 ? 1 : 0;
+  return `<svg class="profRing" viewBox="0 0 120 68" aria-hidden="true">
+    <path d="M 8 60 A 52 52 0 0 1 112 60" fill="none" stroke="rgba(148,163,184,.16)" stroke-width="9" stroke-linecap="round"/>
+    <path d="M 8 60 A 52 52 0 0 1 ${x} ${y}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="${x}" cy="${y}" r="6.5" fill="${color}"/>
+  </svg>`;
+}
+
+// Лёгкий 3D-наклон карточки героя за курсором. Слушатель один на блок,
+// карточка перерисовывается — вешаем на контейнер, а не на неё саму.
+function tiltHero(el) {
+  if (!el || el.dataset.tilt) return;
+  el.dataset.tilt = "1";
+  const fine = matchMedia("(pointer: fine)").matches;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!fine || calm) return;
+  el.addEventListener("mousemove", (e) => {
+    const b = el.getBoundingClientRect();
+    const rx = ((e.clientY - b.top) / b.height - .5) * -6;
+    const ry = ((e.clientX - b.left) / b.width - .5) * 8;
+    el.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+  });
+  el.addEventListener("mouseleave", () => { el.style.transform = ""; });
+}
+
+// Короткий тост: «добавлено в избранное» и тому подобное. Один тост за раз.
+function profToast(text) {
+  let t = $("#profToast");
+  if (!t) {
+    t = document.createElement("div");
+    t.id = "profToast";
+    t.className = "profToast";
+    document.body.appendChild(t);
+  }
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
 function scoreLabel(score) {
   for (const [min, text] of SCORE_LABELS) {
     if (score >= min) return text;
@@ -4365,30 +4432,86 @@ function renderProfMatches(matches) {
   const more = !profShowAll && profShown.length > PROF_PAGE
     ? `<button type="button" class="profMore" id="profMoreBtn">Показать все ${profShown.length}</button>`
     : "";
-  box.innerHTML = caution + rows.map((m, i) => {
-    const color = PROF_COLORS[i % PROF_COLORS.length];
-    // Полоса рисует честный процент. Раньше шкала начиналась с 50
-    // ((score-50)/50), из-за чего все профессии до 50% выглядели нулевыми:
-    // значение было в подписи, но не в полосе.
-    const bar = Math.max(0, Math.min(100, m.score));
-    // Дубли: одно и то же под разными названиями. Процент — у лучшего члена,
-    // остальные лежат за «N названий»: карточка одна, а список честный.
-    const variants = m.count > 1
-      ? `<details class="profVariants">
-           <summary class="profVarCap">${m.count} названия одной профессии · ${m.low}–${m.high}%</summary>
-           <div class="profChips">${m.members.map((n) =>
-             `<button type="button" class="chip profVarBtn" data-prof="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-         </details>`
-      : "";
-    return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии: ${m.score} %. Отклонения от личного среднего. 100 % — полное совпадение, 50 % — нейтрально (не похоже и не противоположно), 0 % — противоположность. Это не доля требований, которую человек закрывает. Точное число — в карточке профессии.">
-      <div class="profMatchHead">
-        <span class="profLabel" style="color:${color}">${scoreLabel(m.score)}</span>
-        <span class="profName">${esc(profTitle(m))}</span>
+  // Герой — только на первом экране общего списка: когда человек искал или
+  // фильтровал направление, лидер — это уже не «первое совпадение», а строка.
+  const heroOn = !profDir && !($("#profSearch").value || "").trim() && !profShowAll;
+  box.innerHTML = caution
+    + (heroOn ? profHeroHtml(profShown[0]) : "")
+    + `<div class="profList">${rows.map((m, i) => {
+        const color = scoreColor(m.score);
+        // Полоса рисует честный процент. Раньше шкала начиналась с 50
+        // ((score-50)/50), из-за чего все профессии до 50% выглядели нулевыми:
+        // значение было в подписи, но не в полосе.
+        const bar = Math.max(0, Math.min(100, m.score));
+        // Дубли: одно и то же под разными названиями. Процент — у лучшего члена,
+        // остальные лежат за «N названий»: карточка одна, а список честный.
+        const variants = m.count > 1
+          ? `<details class="profVariants">
+               <summary class="profVarCap">${m.count} названия одной профессии · ${m.low}–${m.high}%</summary>
+               <div class="profChips">${m.members.map((n) =>
+                 `<button type="button" class="chip profVarBtn" data-prof="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+             </details>`
+          : "";
+        return `<div class="profMatch" data-idx="${i}" title="Похожесть формы профиля на форму требований профессии: ${m.score} %. Отклонения от личного среднего. 100 % — полное совпадение, 50 % — нейтрально (не похоже и не противоположно), 0 % — противоположность. Это не доля требований, которую человек закрывает. Точное число — в карточке профессии.">
+          <span class="profMatchEmoji" aria-hidden="true">${dirEmoji(m.direction)}</span>
+          <span class="profMatchText">
+            <span class="profMatchHead">
+              <span class="profName">${esc(profTitle(m))}</span>
+              <span class="profLabel" style="color:${color}">${scoreLabel(m.score)}</span>
+            </span>
+            <span class="profBar"><i style="width:${bar}%;background:${color}"></i></span>
+          </span>
+          ${variants}
+        </div>`;
+      }).join("")}</div>` + more;
+  tiltHero(box.querySelector(".profHeroCard"));
+  // Клик по карточке героя — та же карточка профессии.
+  const hero = box.querySelector(".profHeroCard");
+  if (hero) hero.addEventListener("click", () => showProfModal(profShown[0]));
+  // Анимация строк — лёгкой волной, не все сразу.
+  box.querySelectorAll(".profMatch").forEach((el, i) => {
+    el.style.animationDelay = Math.min(i * 30, 300) + "ms";
+  });
+}
+
+// Карточка героя: первое совпадение крупно — эмодзи направления, название,
+// кольцо-шкала и первая обязанность из каталога. Обязанности в лёгком
+// списке нет, поэтому тянем её одним запросом карточки и вставляем,
+// когда придёт; название и шкала рисуются сразу из данных списка.
+function profHeroHtml(m) {
+  if (!m) return "";
+  const color = scoreColor(m.score);
+  return `<div class="profHero" style="--c:${color}">
+    <div class="profHeroCap">Первое совпадение — самое близкое из ${profShown.length}</div>
+    <div class="profHeroCard" data-prof="${esc(m.name)}">
+      <span class="profHeroEmoji" aria-hidden="true">${dirEmoji(m.direction)}</span>
+      <div class="profHeroBody">
+        <div class="profHeroName">${esc(profTitle(m))}</div>
+        <div class="profHeroDir">${esc(m.direction_name || "")}</div>
+        <div class="profHeroGauge">
+          ${ringSvg(m.score, color)}
+          <div class="profHeroVerdict">
+            <b style="color:${color}">${scoreLabel(m.score)}</b>
+            <span>насколько профессия похожа на тебя</span>
+          </div>
+        </div>
+        <div class="profHeroDuty" data-duty>Загружаю, чем заняты в этой профессии…</div>
+        <div class="profHeroOpen">Открыть карточку →</div>
       </div>
-      <div class="profBar"><i style="width:${bar}%;background:${color}"></i></div>
-      ${variants}
-    </div>`;
-  }).join("") + more;
+    </div>
+  </div>`;
+}
+
+// Подставить первую обязанность в карточку героя, когда карточка грузится.
+// Профиль мог смениться, пока летел запрос, — сверяем имя.
+function profFillHeroDuty(name) {
+  const slot = document.querySelector(".profHeroDuty[data-duty]");
+  const card = document.querySelector(".profHeroCard");
+  if (!slot || !card || card.dataset.prof !== name) return;
+  loadProfCard(name).then((full) => {
+    const d = full && (full.duties || [])[0];
+    if (d) slot.textContent = d;
+  }).catch(() => { slot.remove(); });
 }
 
 // ---------------------------------------------------------------- профессии:
@@ -4621,9 +4744,20 @@ function showProfModal(m) {
     .join("");
 
   body.innerHTML = `
-    <h3 class="profModalTitle">${esc(profTitle(m))}</h3>
+    <div class="profModalHero" style="--c:${scoreColor(m.score)}">
+      <span class="profModalEmoji" aria-hidden="true">${dirEmoji(m.direction)}</span>
+      <div class="profModalHeroBody">
+        <h3 class="profModalTitle">${esc(profTitle(m))}</h3>
+        <div class="profModalGauge">
+          ${ringSvg(m.score, scoreColor(m.score))}
+          <div class="profHeroVerdict">
+            <b style="color:${scoreColor(m.score)}">${scoreLabel(m.score)}</b>
+            <span>насколько профессия похожа на тебя</span>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="profModalMeta">
-      <span class="chip" style="color:#38bdf8" title="Похожесть формы профиля на форму требований. 50 % — нейтрально, а не половина. 100 % не бывает: потолок 97 %.">похожесть ${m.score}%</span>
       ${dir ? `<span class="chip">${esc(dir)}</span>` : ""}
       <span class="chip">оси ${m.axes_score}%${m.riasec_score == null ? "" : ` · interests ${m.riasec_score}%`}</span>
     </div>
@@ -4831,6 +4965,8 @@ async function initProfessions() {
     renderProfDirections();
     renderDirMenu(d.directions || []);
     applyDirFilter();
+    // Обязанность героя подставим из карточки, когда запрос доедет.
+    profFillHeroDuty((profShown[0] || {}).name);
 
     st.textContent = profMatchesAll.length + " из " + (d.total || profMatchesAll.length);
     st.className = "tag ok";
@@ -4869,6 +5005,7 @@ function renderProfDirections() {
       .join("");
     return `<div class="profDirCard" data-dir="${esc(d.id)}" title="Оценка направления по типовому профилю — не зависит от числа профессий в нём">
       <div class="profDirHead">
+        <span class="profDirEmoji" aria-hidden="true">${dirEmoji(d.id)}</span>
         <span class="profDirName">${esc(d.name)}</span>
         <span class="profDirCount">${wordProf(d.count || 0)}</span>
       </div>
@@ -4998,7 +5135,7 @@ function renderDirMenu(directions) {
     <div class="dirRow${d.id === profDir ? " on" : ""}" role="option"
          tabindex="-1" data-dir="${esc(d.id)}"
          title="Оценка направления по типовому профилю — от числа профессий в нём не зависит (${d.count})">
-      <span class="dirName">${esc(d.name)}</span>
+      <span class="dirName">${dirEmoji(d.id)} ${esc(d.name)}</span>
       <span class="dirCount">${d.count}</span>
       <span class="dirBar"><i style="width:${w}%;background:${dirColor(w)}"></i></span>
     </div>`;
@@ -5015,7 +5152,7 @@ function applyDirFilter() {
   const btn = $("#profDirBtn");
   const lab = btn.querySelector(".dirBtnLab");
   const d = profDirList.find((x) => x.id === profDir);
-  lab.textContent = d ? d.name : "Все направления";
+  lab.textContent = d ? dirEmoji(d.id) + " " + d.name : "Все направления";
   // Смена направления сбрасывает семейство: у каждого своё.
   profFam = "";
   // И полный список: «показать все» относилось к прежнему направлению.

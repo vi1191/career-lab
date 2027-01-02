@@ -136,7 +136,7 @@ a.brand:hover { color: var(--text); opacity: .85; }
 
 /* Панель «Данные рождения» нужна только на вкладке «Профиль». На остальных
    вкладках она занимает четверть ширины и мешает читать. */
-.layout.hide-sidebar { grid-template-columns: minmax(0, 1fr); }
+.layout.hide-sidebar { grid-template-columns: minmax(0, 1fr); max-width: 1120px; }
 .layout.hide-sidebar .sidebar { display: none; }
 
 /* Гость видит только герой-экран: форма данных рождения прямо в нём, без
@@ -2135,7 +2135,8 @@ label.check input[type="checkbox"] {
   transition: border-color .12s, background .12s;
 }
 .profDirCard:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .06); }
-.profDirHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.profDirHead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.profDirEmoji { font-size: 17px; line-height: 1; flex: none; }
 .profDirName { flex: 1; font-weight: 600; font-size: 13px; color: var(--text); }
 .profDirCount { color: var(--muted); font-size: 11px; }
 .profDirBar {
@@ -2153,6 +2154,68 @@ label.check input[type="checkbox"] {
 
 .profTop { margin-top: 12px; }
 
+/* ----------------------------------------------- карточка героя в списке
+   Первое совпадение крупно: эмодзи направления, название, кольцо-шкала и
+   первая обязанность. Кольцо и слово говорят одно и то же — «насколько
+   близко», — поэтому шкала читается без объяснений. */
+.profHero { margin-bottom: 14px; }
+.profHeroCap {
+  font-size: 12px; font-weight: 600; color: var(--muted);
+  margin-bottom: 8px; letter-spacing: .02em;
+}
+.profHeroCard {
+  display: flex; gap: 18px; align-items: center;
+  padding: 20px 22px; border-radius: 18px; cursor: pointer;
+  background:
+    radial-gradient(420px 200px at 12% 0%, color-mix(in srgb, var(--c) 10%, transparent), transparent 65%),
+    var(--panel-2);
+  border: 1px solid color-mix(in srgb, var(--c) 38%, var(--line));
+  box-shadow: 0 14px 44px rgba(0, 0, 0, .38), 0 0 30px color-mix(in srgb, var(--c) 10%, transparent);
+  transition: transform .18s ease, box-shadow .25s, border-color .25s;
+  transform-style: preserve-3d;
+  animation: profHeroIn .55s cubic-bezier(.2, .7, .3, 1) both;
+}
+@keyframes profHeroIn {
+  from { opacity: 0; transform: translateY(14px) scale(.98); }
+}
+.profHeroCard:hover {
+  border-color: color-mix(in srgb, var(--c) 60%, transparent);
+  box-shadow: 0 18px 56px rgba(0, 0, 0, .45), 0 0 42px color-mix(in srgb, var(--c) 18%, transparent);
+}
+.profHeroEmoji {
+  flex: none; width: 86px; height: 86px; border-radius: 26px; font-size: 42px;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--c) 13%, var(--panel-2));
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--c) 22%, transparent);
+}
+.profHeroBody { flex: 1; min-width: 0; }
+.profHeroName { font-size: clamp(19px, 2.4vw, 26px); font-weight: 800; letter-spacing: -.01em; }
+.profHeroDir { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.profHeroGauge { display: flex; align-items: center; gap: 14px; margin: 10px 0 8px; }
+.profRing { width: 128px; height: auto; display: block; flex: none; }
+.profHeroVerdict b { display: block; font-size: 14px; }
+.profHeroVerdict span { font-size: 12px; color: var(--muted); }
+.profHeroDuty {
+  font-size: 13px; color: var(--text); line-height: 1.5;
+  background: rgba(148, 163, 184, .07);
+  border-left: 2px solid var(--c);
+  padding: 8px 12px; border-radius: 0 10px 10px 0;
+}
+.profHeroOpen { margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--c); }
+
+/* Короткий тост (избранное и тому подобное). */
+.profToast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 400;
+  transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+  padding: 10px 18px; border-radius: 99px; font-size: 13px; font-weight: 600;
+  background: rgba(17, 26, 44, .95); color: var(--text);
+  border: 1px solid rgba(56, 189, 248, .45);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .5);
+  transition: opacity .25s, transform .25s;
+}
+.profToast.show { opacity: 1; transform: translate(-50%, 0); }
+
 /* Блок «аркан занятости» во вкладке «Профессии»: ведёт в карточку аркана
    на вкладке «Матрица». Тот же зелёный акцент, что и .arcWork. */
 .profMatrixNote {
@@ -2166,12 +2229,26 @@ label.check input[type="checkbox"] {
 .profMatrixNote a:hover { text-decoration: underline; }
 
 .profMatch {
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--panel-2);
   border: 1px solid var(--line);
-  padding: 10px 12px;
+  padding: 10px 14px;
   margin-bottom: 8px;
+  display: flex; align-items: center; gap: 12px;
+  animation: profRowIn .4s cubic-bezier(.2, .7, .3, 1) both;
 }
+@keyframes profRowIn {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.profMatchEmoji {
+  flex: none; width: 40px; height: 40px; border-radius: 12px; font-size: 20px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(148, 163, 184, .08);
+  border: 1px solid var(--line);
+}
+
+.profMatchText { flex: 1; min-width: 0; }
 
 .profMatchHead {
   display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
@@ -2234,8 +2311,11 @@ label.check input[type="checkbox"] {
 .profVariants[open] .profVarCap::before { content: "▾ "; }
 .profVarBtn { cursor: pointer; }
 
-.profMatch { cursor: pointer; transition: border-color .12s, background .12s; }
-.profMatch:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .06); }
+.profMatch { cursor: pointer; transition: border-color .12s, background .12s, transform .15s; }
+.profMatch:hover {
+  border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .06);
+  transform: translateX(3px);
+}
 
 /* ------------------------------------------------------- profession modal */
 
@@ -2298,6 +2378,23 @@ label.check input[type="checkbox"] {
   font-size: 19px; font-weight: 700; color: var(--text);
   margin: 0 34px 4px 0;
 }
+
+/* Шапка карточки профессии: эмодзи направления + кольцо-шкала — тот же
+   язык, что у героя списка: карточка узнаётся до чтения названия. */
+.profModalHero {
+  display: flex; align-items: center; gap: 16px; margin-bottom: 12px;
+}
+.profModalEmoji {
+  flex: none; width: 62px; height: 62px; border-radius: 18px; font-size: 30px;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--c) 13%, var(--panel-2));
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--c) 20%, transparent);
+}
+.profModalHeroBody { flex: 1; min-width: 0; }
+.profModalHero .profModalTitle { margin-bottom: 6px; }
+.profModalGauge { display: flex; align-items: center; gap: 12px; }
+.profModalGauge .profRing { width: 96px; }
 
 .profModalMeta {
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
@@ -3119,6 +3216,21 @@ label.check input[type="checkbox"] {
   width: 100%; letter-spacing: 6px; font-size: 18px; font-weight: 700;
   text-align: center; padding: 8px 10px;
 }
+/* Два окна кодов рядом: свой код и код родителя. На компьютере в ряд, на
+   телефоне столбиком (auto-fit + minmax). Каждое окно — отдельная карточка
+   с подписью: коды приходят из разных писем, и их важно не путать. */
+.parentCodes {
+  display: grid; gap: 12px; margin: 0 0 12px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+.parentCodes .codeCard {
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+  background: var(--panel-2);
+}
+.parentCodes .codeCard > span {
+  display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px;
+}
+.parentCodes .codeCard[hidden] { display: none; }
 .codeBoxes { display: flex; gap: 7px; }
 .codeBoxes .codeDigit {
   /* flex:1 1 0 — четыре клетки делят ширину колонки; min-width:0 убирает

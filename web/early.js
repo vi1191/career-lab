@@ -64,8 +64,24 @@
     // (hide-sidebar) — но это происходит уже после загрузки JS, и при F5
     // контент сначала рисуется в двух колонках, потом перестраивается в
     // одну. Раннее состояние скрывает сайдбар сразу: прыжка нет.
+    // max-width должен совпадать с .hide-sidebar в style.css — иначе
+    // при передаче управления от early.js к paintView контент «дёргается».
     "html.early-" + view + " .layout {" +
-    " grid-template-columns: minmax(0, 1fr); }" +
+    " grid-template-columns: minmax(0, 1fr); max-width: 1120px; }" +
     "html.early-" + view + " .layout .sidebar { display: none; }";
   document.head.appendChild(st);
+  // «Космос» — полноэкранный режим (cosmos-mode в cosmos.css): display:block,
+  // max-width:none, padding:0. Без этого раннего стиля при F5 на «Космосе»
+  // сначала рисуется обычная раскладка с сайдбаром, потом перестройка —
+  // скачок +566 px. Отдельный <style> с !important: специфичность та же,
+  // но порядок добавления не гарантирует переопределение при += к textContent.
+  if (view === "cosmos") {
+    var stCosmos = document.createElement("style");
+    stCosmos.id = "earlyCosmosStyle";
+    stCosmos.textContent =
+      "html.early-cosmos .layout {" +
+      " display: block !important; max-width: none !important;" +
+      " padding: 0 !important; gap: 0 !important; }";
+    document.head.appendChild(stCosmos);
+  }
 })();
