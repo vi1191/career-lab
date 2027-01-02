@@ -206,8 +206,12 @@ def main() -> int:
               f"до кода доступ закрыт (reason={acc.get('reason')})")
         call("/api/auth/forgot", {"email": "zabyl@example.test"}, method="POST")
         text = Path(log_path).read_text(encoding="utf-8")
-        reset = re.search(r"\?reset=([A-Za-z0-9_\-]+)", text.splitlines()[-1])
-        check(bool(reset), "ссылка сброса найдена")
+        # С находки Б4 вместо ссылки ?reset= приходит голый токен —
+        # последнее поле строки; старый формат поддержан на случай отката.
+        last = text.splitlines()[-1]
+        reset = (re.search(r"\?reset=([A-Za-z0-9_\-]+)", last)
+                 or re.search(r"([A-Za-z0-9_\-]{20,})\s*$", last))
+        check(bool(reset), "код сброса найден")
         if reset:
             code, r, _ = call("/api/auth/reset",
                               {"token": reset.group(1),

@@ -82,10 +82,16 @@ def _check_masked_log(data_dir: str):
 
         os.environ.pop("KL_RESET_LOG_FULL", None)
         mailer._log("kim@test.ru", link)
+        # Находка Б4: вместо ссылки теперь приходит голый токен (без «=»).
+        # Старое обрезание по «=» писало его в файл целиком — проверяем,
+        # что и этот случай маскируется.
+        mailer._log("kim@test.ru", "golyj-token-123456789012345")
         with open(mailer.LOG, encoding="utf-8") as f:
             masked = f.read()
         check("sekretnyj-token-123456" not in masked,
               "в reset.log нет полного токена")
+        check("golyj-token-123456789012345" not in masked,
+              "голый токен в reset.log не пишется целиком")
         check("kim@test.ru" in masked, "в reset.log виден адрес получателя")
 
         os.environ["KL_RESET_LOG_FULL"] = "1"
@@ -142,14 +148,22 @@ def confirm_email(data_dir: str, email: str) -> None:
 
 
 def reset_token_from_log(data_dir: str) -> str:
-    """Достать токен из data/reset.log — там ссылка, куда не ушло письмо."""
+    """Достать токен из data/reset.log — там код, куда не ушло письмо.
+
+    С находки Б4 вместо ссылки с ?reset= приходит голый токен (последнее
+    поле строки); старая ссылка остаётся поддержанной на случай отката.
+    """
     path = os.path.join(data_dir, "reset.log")
     for _ in range(40):
         try:
             with open(path, encoding="utf-8") as f:
                 lines = [ln for ln in f.read().splitlines() if ln.strip()]
-            if lines:
-                m = re.search(r"[?&]reset=(\S+)", lines[-1])
+            for line in reversed(lines):
+                m = re.search(r"[?&]reset=(\S+)", line)
+                if not m:
+                    # Голый токен: длинная base64url-строка в конце строки.
+                    # Коды почты — 4 цифры, под это правило не подпадают.
+                    m = re.search(r"([A-Za-z0-9_\-]{20,})\s*$", line)
                 if m:
                     return m.group(1)
         except OSError:

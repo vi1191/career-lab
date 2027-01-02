@@ -3832,6 +3832,19 @@ async function boot() {
   // иначе после регистрации человек оказался бы в пустом приложении и должен
   // был бы искать тариф заново.
   const planParam = new URLSearchParams(location.search).get("plan");
+  // ?plan= — одноразовый параметр: стираем из адреса сразу, иначе каждый F5
+  // на /?plan=adult заново зовёт startCheckout и плодит новый заказ (и
+  // перекидывает на страницу оплаты). Намерение гостя сохраняется в
+  // careerlab.pendingPlan ниже, зарегистрированному хватает переменной
+  // planParam — поэтому стирать можно сразу, ничего не потеряв.
+  if (planParam) {
+    const pq = new URLSearchParams(location.search);
+    pq.delete("plan");
+    try {
+      history.replaceState(null, "", location.pathname
+        + (pq.toString() ? "?" + pq.toString() : "") + location.hash);
+    } catch (_) { /* история недоступна — параметр просто останется в URL */ }
+  }
   // Подтверждение почты из письма (ребёнок): показать тост.
   if (new URLSearchParams(location.search).get("confirmed") === "1") {
     notify("Почта подтверждена. Добро пожаловать!");

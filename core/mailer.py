@@ -471,7 +471,16 @@ def _log(to_email: str, link: str) -> None:
             if full:
                 f.write(f"{db.now()} {to_email} {link}\n")
             else:
-                head, _, _ = link.rpartition("=")
-                f.write(f"{db.now()} {to_email} {head or link}=…\n")
+                # Секрет может быть голым токеном без «=» (вместо ссылки
+                # приходит код — находка Б4), и тогда р.partition по «=»
+                # дал бы пустую head и токен лёг бы в файл целиком.
+                # Обрезаем сам секрет: от ссылки остаётся начало, от
+                # голых токена — первые несколько символов.
+                head, sep, secret = link.rpartition("=")
+                if sep:
+                    shown = head + "=…"
+                else:
+                    shown = (secret[:6] + "…") if secret else "…"
+                f.write(f"{db.now()} {to_email} {shown}\n")
     except OSError:
         pass

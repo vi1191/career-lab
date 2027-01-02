@@ -386,6 +386,20 @@ def load_profile(pid: str) -> dict | None:
         return None
 
 
+def find_profile_id_by_prefix(prefix: str) -> str | None:
+    """id первой анкеты, которая начинается с данного префикса.
+
+    Префикс — детерминированная часть id профиля (транслит имени + дата);
+    у самого id есть случайный суффикс (находка Б1), поэтому точное
+    совпадение по id не работает. Префикс содержит только [a-z0-9-],
+    символов-шаблонов LIKE в нём нет.
+    """
+    row = _connect().execute(
+        "SELECT id FROM profiles WHERE id LIKE ? LIMIT 1",
+        (prefix + "%",)).fetchone()
+    return row["id"] if row else None
+
+
 def profile_version(pid: str) -> str:
     """Версия анкеты для кэша расчётов: время последнего сохранения.
 
