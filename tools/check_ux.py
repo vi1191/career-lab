@@ -235,7 +235,7 @@ def main() -> int:
                   "у страницы есть превью для мессенджеров")
             check(page.locator("script[src*='faq.js']").count() == 1,
                   "аккордеон подключён файлом, а не inline-скриптом (CSP)")
-            check(page.locator(".legalFoot").inner_text().strip() != "",
+            check(page.locator(".siteFoot").inner_text().strip() != "",
                   "на странице есть подвал с реквизитами")
             # Ссылка на таблицу арканов живёт и на самой странице /kuda.
             check(page.locator('a[href="/matrica-professii"]').count() >= 1,
@@ -274,7 +274,7 @@ def main() -> int:
                 qs = []
             check(qs == names and len(names) == 5,
                   "вопросы FAQPage совпадают с видимыми вопросами")
-            check(page.locator(".legalFoot").inner_text().strip() != "",
+            check(page.locator(".siteFoot").inner_text().strip() != "",
                   "на странице про арканы есть подвал с реквизитами")
             # Правый край страницы на телефоне: четыре колонки таблицы не
             # должны растягивать её вбок.
@@ -323,7 +323,7 @@ def main() -> int:
                       f"{addr}: аккордеон подключён файлом (CSP)")
                 check(page.locator('.legal a.priceBtn[href="/"]').count() >= 1,
                       f"{addr}: есть кнопка в приложение")
-                check(page.locator(".legalFoot").inner_text().strip() != "",
+                check(page.locator(".siteFoot").inner_text().strip() != "",
                       f"{addr}: есть подвал с реквизитами")
                 check("__PRICE_" not in page.content()
                       and "__ASSET_V__" not in page.content()
@@ -382,7 +382,7 @@ def main() -> int:
                   f"на лендинге два примера результата ({shots})")
             check("__ASSET_V__" not in page.content(),
                   "метка версии картинок заменена сервером")
-            check(page.locator(".legalFoot").inner_text().strip() != "",
+            check(page.locator(".siteFoot").inner_text().strip() != "",
                   "на лендинге есть подвал с реквизитами")
 
             # Ссылка из подвала главной: страница должна находиться оттуда.
@@ -391,6 +391,25 @@ def main() -> int:
                   "из подвала главной есть ссылка на страницу")
             check(page.locator('.siteFoot a[href="/matrica-professii"]').count() == 1,
                   "из подвала главной есть ссылка на таблицу арканов")
+
+            # --------------------------------------------- общий хром сайта
+            # Шапка и подвал у всего сайта одинаковые: раньше у /about и
+            # /prices была своя шапка (точка вместо эмблемы, три-пять ссылок
+            # вместо вкладок приложения), и переход «О проекте» выглядел
+            # уходом на другой сайт. Разметка теперь одна — в app.py, а
+            # страницы подставляют её метками. Проверяем, что вкладки ведут в
+            # приложение, а не на текстовые страницы: с «О проекте» человек
+            # ждёт кнопку оплаты.
+            page.goto(srv.base + "/about", wait_until="networkidle")
+            check(page.locator("header.topbar img.brandMark").count() == 1,
+                  "у «О проекте» та же эмблема, что в приложении")
+            check(page.locator('header.topbar .tab.on').inner_text().strip()
+                  == "О проекте",
+                  "текущая вкладка подсвечена")
+            check(page.locator('header.topbar a[href="/?show=plans"]').count() == 1,
+                  "вкладка «Тарифы» ведёт в приложение, а не на /prices")
+            check(page.locator('header.topbar a[href="/?show=professions"]').count() == 1,
+                  "вкладки ведут на вкладки приложения (?show=…)")
 
             check(not errors, f"ошибок страницы нет: {errors[:2]}")
             browser.close()

@@ -196,6 +196,113 @@ def _inject_prices(data: bytes) -> bytes:
     return data
 
 
+# ---------------------------------------------------------------- общий хром
+# Шапка и подвал у всего сайта одинаковые. Раньше у статических страниц
+# (/about, /prices и остальные) была своя шапка — точка вместо эмблемы и три
+# ссылки вместо вкладок приложения, — и переход «О проекте» выглядел уходом на
+# другой сайт. Разметка живёт здесь одним куском, страницы подставляют её
+# метками __SITE_TOP__ и __SITE_FOOT__ (как __ORIGIN__ и __PROF_COUNT__):
+# править хром в двенадцати файлах по отдельности значило разойтись снова.
+#
+# Вкладки — ссылки, а не кнопки: на статической странице нет приложения,
+# которое их обрабатывает. ?show= открывает нужную вкладку при загрузке
+# (early.js читает этот параметр раньше первой отрисовки).
+# «Тарифы» ведут в приложение (`?show=plans`), а не на /prices: человек,
+# читающий /about, ждёт кнопку оплаты, а не ещё одной текстовой страницы.
+# /prices остаётся в подвале — это поисковая страница, ей нужен свой адрес.
+_SITE_TABS = (
+    ("/", "Профиль", "profile"),
+    ("/?show=portrait", "Портрет", "portrait"),
+    ("/?show=professions", "Профессии", "professions"),
+    ("/?show=matrix", "Матрица", "matrix"),
+    ("/?show=cosmos", "Космос", "cosmos"),
+    ("/?show=plans", "Тарифы", "plans"),
+    ("/about", "О проекте", "about"),
+)
+
+# Какая вкладка считается активной на каждой странице. Страницы, которым в
+# навигации приложения нет (документы, поисковые статьи), остаются без
+# подсветки: подсвечивать «Профессии» на /kuda-9-klass было бы неправдой —
+# это не вкладка приложения.
+_SITE_ACTIVE = {
+    "/prices": "plans",
+    "/about": "about",
+}
+
+# Правый слот шапки. Он нужен лендингу: тот идёт из рекламы, и кнопка «Пройти
+# бесплатно» в шапке — единственный способ вернуться к форме с любого экрана.
+# Остальным страницам слот не нужен: у них действие — сама форма на главной.
+_SITE_EXTRA = {
+    "/landing": '<div class="who">\n'
+                '    <a class="priceBtn lpTop" href="/">Пройти бесплатно</a>\n'
+                '  </div>',
+}
+
+
+def _site_top(path: str) -> bytes:
+    """Шапка статической страницы: эмблема и вкладки, как в приложении."""
+    active = _SITE_ACTIVE.get(path, "")
+    tabs = "".join(
+        f'<a class="tab{" on" if key == active else ""}" href="{href}">{label}</a>'
+        for href, label, key in _SITE_TABS)
+    extra = _SITE_EXTRA.get(path, "")
+    tail = ("\n  " + extra) if extra else ""
+    return (
+        '<header class="topbar">\n'
+        '  <a class="brand" href="/"><img class="brandMark" src="img/logo-mark.png"'
+        ' alt="" width="39" height="18"> CAREER&nbsp;LAB</a>\n'
+        f'  <nav class="tabs">\n    {tabs}\n  </nav>{tail}\n'
+        '</header>'
+    ).encode("utf-8")
+
+
+def _site_foot() -> bytes:
+    """Подвал сайта: реквизиты и ссылки на документы — на любой странице."""
+    return (
+        '<footer class="siteFoot">\n'
+        '  © 2026 Career Lab · ИП Иванов Валерий Евгеньевич ·\n'
+        '  ИНН 772978632816 · ОГРНИП 326774600927538 ·\n'
+        '  <a href="mailto:info@kariernayalab.ru">info@kariernayalab.ru</a>\n'
+        '  <span class="footAge" title="Сервис рассчитан на взрослых и школьников;'
+        ' согласие на обработку данных с 14 лет человек даёт сам, младше 14 —'
+        ' законный представитель">6+</span>\n'
+        '  <br>\n'
+        '  <a href="/prices">Тарифы</a> ·\n'
+        '  <a href="/offer">Публичная оферта</a> ·\n'
+        '  <a href="/privacy">Политика конфиденциальности</a> ·\n'
+        '  <a href="/contacts">Реквизиты и контакты</a> ·\n'
+        '  <a href="/kuda">Как выбрать профессию</a> ·\n'
+        '  <a href="/matrica-professii">Матрица судьбы и профессия</a> ·\n'
+        '  <a href="/kuda-9-klass">После 9 класса</a> ·\n'
+        '  <a href="/kuda-11-klass">После 11 класса</a> ·\n'
+        '  <a href="/professii-dlya-introvertov">Профессии для интровертов</a> ·\n'
+        '  <a href="/smena-professii">Сменить профессию</a> ·\n'
+        '  <a href="/about">О проекте</a>\n'
+        '</footer>'
+    ).encode("utf-8")
+
+
+def _inject_chrome(data: bytes, path: str) -> bytes:
+    """Подставить общий хром в статическую страницу.
+
+    Возвращает данные как есть, если меток в файле нет: хром нужен не всем
+    страницам (лендинг под рекламу живёт отдельно).
+    """
+    if b"__SITE_TOP__" in data:
+        data = data.replace(b"__SITE_TOP__", _site_top(path))
+    if b"__SITE_FOOT__" in data:
+        data = data.replace(b"__SITE_FOOT__", _site_foot())
+    return data
+
+
+# Отпечаток хрома для ETag страницы. Хром подставляется сервером, а ETag
+# считается по файлу на диске: без этой метки правка вкладок оставила бы
+# браузеру 304 со старым хромом. Считается один раз — состав хрома в
+# рантайме не меняется, а на каждый запрос хэш считать незачем.
+_CHROME_STAMP = hashlib.sha1(
+    _site_top("/") + _site_foot()).hexdigest()[:8]
+
+
 # ----------------------------------------------------------------- analytics
 # Источник визита определяется по переходу: с какой страницы человек пришёл.
 # Свой адрес отбрасываем — это ход по сайту изнутри, а не новая волна.
@@ -1658,12 +1765,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(prof)
 
         # Static files
+        url_path = path
         if path == "/":
             path = "/index.html"
 
         # Юридические страницы живут без .html в адресе: платёжные системы,
         # банки и покупатели ссылаются на «/offer», а не на «/offer.html».
         if path in PAGES:
+            # Адрес до подстановки имени файла нужен хрому: активная вкладка
+            # выбирается по «/about», а не по «/about.html».
+            url_path = path
             path = PAGES[path]
 
         # Визит считаем на сервере, при выдаче любой публичной HTML-страницы:
@@ -1714,9 +1825,14 @@ class Handler(BaseHTTPRequestHandler):
             # immutable на год. Поэтому версия ассетов входит в ETag страницы.
             # Там же число профессий из каталога: изменился каталог — страница
             # должна прийти заново, а не 304 со старой цифрой в тексте.
+            # И отпечаток общего хрома: шапку сервер подставляет сам, файла на
+            # диске он не меняет, поэтому без метки правка вкладок осталась бы
+            # невидимой — браузер получил бы 304 со старой шапкой. Отпечаток
+            # стоит во всех HTML: страницы без хрома от него только один раз
+            # перескачают, зато правка вкладок доходит до всех сразу.
             etag = (etag[:-1] + "-" + format(stamp, "x") + "-"
                     + _asset_version() + "-" + str(len(professions.PROFESSIONS))
-                    + '"')
+                    + "-" + _CHROME_STAMP + '"')
 
         if self.headers.get("If-None-Match") == etag:
             return self._not_modified(etag, cache, extra)
@@ -1752,6 +1868,10 @@ class Handler(BaseHTTPRequestHandler):
                               (b"__PROF_COUNT__", "nom")):
                 if tag in data:
                     data = data.replace(tag, professions.count_phrase(case).encode("utf-8"))
+
+        # Общий хром (шапка и подвал) — из одного места на весь сайт.
+        if ext == ".html" and (b"__SITE_TOP__" in data or b"__SITE_FOOT__" in data):
+            data = _inject_chrome(data, url_path)
 
         self._send(200, data, MIME.get(ext, "application/octet-stream"),
                    cache, etag, extra=extra)

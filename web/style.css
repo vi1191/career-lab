@@ -72,6 +72,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; color: 
   filter: drop-shadow(0 0 6px rgba(255, 212, 121, .35));
 }
 
+/* На статических страницах логотип — ссылка на приложение (в приложении он
+   не нажимается, там это <div>). Цвет и подчёркивание задаёт браузер сам, и
+   без этого правила логотип выглядел синей подчёркнутой ссылкой — как чужой
+   сайт, а не часть того же интерфейса. */
+a.brand { color: var(--text); text-decoration: none; }
+a.brand:hover { color: var(--text); opacity: .85; }
+
 .tabs { display: flex; gap: 3px; background: rgba(148, 163, 184, .1);
   border-radius: 10px; padding: 3px; }
 
